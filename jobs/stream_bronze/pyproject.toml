@@ -1,0 +1,7 @@
+[project]
+name = "stream-bronze"
+version = "0.1.0"
+description = "Job streaming Kafka ct.raw -> Iceberg bronze.ct_certs"
+requires-python = ">=3.11,<3.12"
+# Phiên bản PySpark phải khớp image Spark chung của P1 (docker/spark/); đổi theo image khi nó được ghim.
+dependencies = ["pyspark>=3.5,<3.6"]
