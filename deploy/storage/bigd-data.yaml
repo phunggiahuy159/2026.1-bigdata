@@ -69,3 +69,61 @@ spec:
   resources:
     requests:
       storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: bigd-data-mongodb
+  labels:
+    bigd.volume: mongodb
+spec:
+  storageClassName: bigd-data
+  capacity:
+    storage: 20Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /bigd-data/mongodb
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-data
+  namespace: data
+spec:
+  storageClassName: bigd-data
+  volumeName: bigd-data-mongodb
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: bigd-data-redis
+  labels:
+    bigd.volume: redis
+spec:
+  storageClassName: bigd-data
+  capacity:
+    storage: 2Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  hostPath:
+    path: /bigd-data/redis
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: data
+spec:
+  storageClassName: bigd-data
+  volumeName: bigd-data-redis
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi

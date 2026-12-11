@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tạo K8s Secret từ .env cho MinIO và Iceberg catalog.
+# Tạo K8s Secret từ .env cho MinIO, Iceberg catalog, MongoDB và Redis.
 #  - Không đọc .env bằng `source`: chỉ lấy các dòng KEY=VALUE, không chạy lệnh nào trong file.
 #  - Từ chối chạy nếu biến thiếu, rỗng hoặc còn giá trị mẫu `changeme-*`.
 #  - Không ghi đè Secret đã có: đổi mật khẩu hay khoá mã hoá sau khi DB đã khởi tạo làm hỏng
@@ -27,6 +27,7 @@ REQUIRED=(
   MINIO_ROOT_USER MINIO_ROOT_PASSWORD
   POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD POSTGRES_SUPERUSER_PASSWORD
   CATALOG_ENCRYPTION_KEY
+  MONGODB_ROOT_PASSWORD MONGODB_APP_PASSWORD REDIS_PASSWORD
 )
 
 declare -A V
@@ -76,3 +77,14 @@ create_secret iceberg catalog-postgres \
   "password=${V[POSTGRES_PASSWORD]}"
 create_secret iceberg catalog-encryption \
   "encryptionKey=${V[CATALOG_ENCRYPTION_KEY]}"
+create_secret data mongodb-credentials \
+  "MONGO_INITDB_ROOT_USERNAME=root" \
+  "MONGO_INITDB_ROOT_PASSWORD=${V[MONGODB_ROOT_PASSWORD]}"
+# User ứng dụng (readWrite trên database scamradar): chart đọc 3 biến này để tạo user ở lần khởi tạo
+# đầu; ứng dụng ở namespace khác tạo Secret riêng với cùng giá trị, không dùng root.
+create_secret data mongodb-app \
+  "MONGO_INITDB_DATABASE=scamradar" \
+  "USERDB_USER=scamradar_app" \
+  "USERDB_PASSWORD=${V[MONGODB_APP_PASSWORD]}"
+create_secret data redis-auth \
+  "auth.conf=requirepass ${V[REDIS_PASSWORD]}"

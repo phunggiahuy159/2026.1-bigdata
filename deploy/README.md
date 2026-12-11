@@ -15,8 +15,8 @@ CPU và RAM là requests (limits ở `services.yaml`); `values` = đã viết v�
 | Kafka KRaft, 1 node controller+broker, topic operator | 1 | CR `Kafka` + `KafkaNodePool` | `strimzi/kafka:1.3.0-kafka-4.2.2` | 1.1 | 3.25 GiB | 60 GiB | values |
 | MinIO standalone | 1 | `minio` 5.4.0 | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe723…`, `pgsty/mc:RELEASE.2026-10-18T00-00-00Z@sha256:6ecdaec7…` | 0.25 | 1 GiB | 150 GiB | values |
 | Iceberg REST catalog (Lakekeeper) + PostgreSQL | 1 | `lakekeeper` 0.12.0 (kèm `groundhog2k/postgres`) | `lakekeeper/catalog:v0.13.3`, `postgres:18.6` | 0.2 | 512 MiB | 5 GiB | values |
-| MongoDB | 2 | `groundhog2k/mongodb` 0.8.4 | `mongo:8.3.13` | 0.25 | 1 GiB | 20 GiB | ước lượng |
-| Redis (8.10 ≥ 6.2) | 2 | `groundhog2k/redis` 2.4.8 | `redis:8.10.2` | 0.1 | 256 MiB | 2 GiB | ước lượng |
+| MongoDB | 2 | `groundhog2k/mongodb` 0.8.4 | `mongo:8.3.18` | 0.25 | 1 GiB | 20 GiB | values |
+| Redis (8.10 ≥ 6.2) | 2 | `groundhog2k/redis` 2.4.8 | `redis:8.10.2` | 0.1 | 256 MiB | 2 GiB | values |
 | Spark Operator | 2 | `spark-operator` 2.5.2 | `kubeflow/spark-operator/controller:2.5.2` | 0.2 | 512 MiB | 0 | ước lượng |
 | Airflow | 3 | `airflow` 1.22.0 | `apache/airflow:3.2.2`, `postgres:18.6` | 1.1 | 4 GiB | 5 GiB | ước lượng |
 | Trino | 3 | `trino` 1.45.0 | `trinodb/trino:484` | 1.0 | 4 GiB | 0 | ước lượng |
@@ -82,6 +82,19 @@ resources và không tắt được bằng values; bootstrap sẽ làm tay hoặ
 
 Catalog REST trong cụm: `http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog`, warehouse `bigd`.
 Việc còn lại: cấu hình catalog `rest` trong image Spark và kiểm đọc/ghi bảng Iceberg thật từ Spark.
+
+## Tuần 2: MongoDB và Redis (namespace `data`)
+
+`make secrets deploy-mongo deploy-redis`. Secret nằm ở namespace `data`; ứng dụng ở namespace khác
+(Spark, Streamlit) tạo Secret riêng với cùng giá trị trong `.env`, không mount được Secret này.
+
+- MongoDB, database `scamradar`, user ứng dụng `scamradar_app` (readWrite, dbAdmin trên `scamradar`),
+  mật khẩu `MONGODB_APP_PASSWORD`. Không dùng `root` cho ứng dụng.
+  `mongodb://scamradar_app:<MONGODB_APP_PASSWORD>@mongodb.data.svc:27017/scamradar?authSource=scamradar`
+- Redis, mật khẩu `REDIS_PASSWORD`, không có user: `redis://:<REDIS_PASSWORD>@redis.data.svc:6379/0`.
+  `maxmemory-policy volatile-lru` chỉ đẩy khoá có TTL, nên mọi khoá ứng dụng ghi phải đặt TTL.
+- User ứng dụng chỉ được script init của chart tạo ở lần khởi tạo đầu trên volume trống. Volume đã
+  khởi tạo từ trước thì tạo tay bằng mongosh (`db.getSiblingDB("scamradar").createUser(...)`).
 
 ## Điểm cần Minh quyết định
 

@@ -1,0 +1,37 @@
+# helm upgrade --install mongodb groundhog2k/mongodb --version 0.8.4 -n data -f deploy/mongodb/values.yaml
+# MongoDB 8.3.18 (image chính thức), 1 node, namespace `data`, dịch vụ mongodb.data.svc:27017.
+# Tài khoản root lấy từ Secret mongodb-credentials (MONGO_INITDB_ROOT_USERNAME/PASSWORD) do
+# `make secrets` tạo từ .env. User ứng dụng `scamradar_app` (readWrite, dbAdmin trên database `scamradar`) lấy từ Secret
+# mongodb-app, được script init của chart tạo ở lần khởi tạo đầu trên volume trống.
+image:
+  tag: "8.3.18"
+
+extraEnvSecrets:
+  - mongodb-credentials
+  - mongodb-app # MONGO_INITDB_DATABASE=scamradar, USERDB_USER, USERDB_PASSWORD
+
+storage:
+  persistentVolumeClaimName: mongodb-data
+
+# WiredTiger cache nhỏ để vừa giới hạn bộ nhớ của pod
+customConfig: |
+  storage:
+    wiredTiger:
+      engineConfig:
+        cacheSizeGB: 0.5
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    cpu: "1"
+    memory: 1536Mi
+
+initResources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi

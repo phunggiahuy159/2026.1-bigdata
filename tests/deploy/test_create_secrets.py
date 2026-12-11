@@ -16,6 +16,9 @@ NAMES = (
     "POSTGRES_PASSWORD",
     "POSTGRES_SUPERUSER_PASSWORD",
     "CATALOG_ENCRYPTION_KEY",
+    "MONGODB_ROOT_PASSWORD",
+    "MONGODB_APP_PASSWORD",
+    "REDIS_PASSWORD",
 )
 # giá trị sinh từ tên biến, không có chuỗi giống khoá thật trong mã nguồn
 ENV_VALUES = {name: f"fake-{name.lower().replace('_', '-')}-v1" for name in NAMES}
@@ -71,7 +74,7 @@ def sandbox(tmp_path):
     return run
 
 
-def test_creates_three_secrets_with_private_temp_files(sandbox):
+def test_creates_five_secrets_with_private_temp_files(sandbox):
     result, read = sandbox()
     assert result.returncode == 0, result.stderr
     creates = [line for line in read["log"].splitlines() if line.startswith("create")]
@@ -79,6 +82,9 @@ def test_creates_three_secrets_with_private_temp_files(sandbox):
         "minio-credentials",
         "catalog-postgres",
         "catalog-encryption",
+        "mongodb-credentials",
+        "mongodb-app",
+        "redis-auth",
     ]
     assert set(read["modes"].split()) == {"600"}
     assert f"rootPassword={ENV_VALUES['MINIO_ROOT_PASSWORD']}" in read["capture"]
@@ -89,7 +95,14 @@ def test_creates_three_secrets_with_private_temp_files(sandbox):
 def test_passwords_never_appear_in_kubectl_argv(sandbox):
     result, read = sandbox()
     assert result.returncode == 0, result.stderr
-    for name in ("MINIO_ROOT_PASSWORD", "POSTGRES_PASSWORD", "POSTGRES_SUPERUSER_PASSWORD"):
+    for name in (
+        "MINIO_ROOT_PASSWORD",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_SUPERUSER_PASSWORD",
+        "MONGODB_ROOT_PASSWORD",
+        "MONGODB_APP_PASSWORD",
+        "REDIS_PASSWORD",
+    ):
         assert ENV_VALUES[name] not in read["log"]
     assert ENV_VALUES["CATALOG_ENCRYPTION_KEY"] not in read["log"]
     assert "--from-literal" not in read["log"]
@@ -99,7 +112,7 @@ def test_existing_secret_is_not_overwritten(sandbox):
     result, read = sandbox(existing=["catalog-encryption", "catalog-postgres"])
     assert result.returncode == 0, result.stderr
     created = [line.split()[3] for line in read["log"].splitlines() if line.startswith("create")]
-    assert created == ["minio-credentials"]
+    assert created == ["minio-credentials", "mongodb-credentials", "mongodb-app", "redis-auth"]
     assert "bỏ qua" in result.stdout
     assert ENV_VALUES["CATALOG_ENCRYPTION_KEY"] not in read["capture"]
 

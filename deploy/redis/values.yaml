@@ -1,0 +1,34 @@
+# helm upgrade --install redis groundhog2k/redis --version 2.4.8 -n data -f deploy/redis/values.yaml
+# Redis 8.10.2 (>= 6.2), 1 node, namespace `data`, dịch vụ redis.data.svc:6379.
+# Mật khẩu: Secret redis-auth, file auth.conf (`requirepass ...`) do `make secrets` tạo từ .env,
+# chart nối vào redis.conf; không đặt mật khẩu trong args.
+image:
+  tag: "8.10.2"
+
+extraSecretRedisConfigs: redis-auth
+
+storage:
+  persistentVolumeClaimName: redis-data
+
+# Dữ liệu là bộ đếm và top-k có hạn dùng. `volatile-lru` chỉ đẩy khoá có TTL: mọi khoá do
+# ứng dụng ghi (vd cnt:{brand}:{phút}, top:suspicious:1h) PHẢI đặt TTL, nếu không khi đầy 320 MB
+# Redis từ chối ghi.
+redisConfig: |
+  maxmemory 320mb
+  maxmemory-policy volatile-lru
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+initResources:
+  requests:
+    cpu: 10m
+    memory: 16Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
