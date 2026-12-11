@@ -67,24 +67,26 @@ services:
   - name: mongodb
     week: 2
     namespace: data
+    values: deploy/mongodb/values.yaml
     chart: {repo: https://groundhog2k.github.io/helm-charts/, name: mongodb, version: 0.8.4}
     images: [docker.io/mongo:8.3.13]
     requests: {cpu: 250, memory: 1024}
     limits: {cpu: 1000, memory: 1536}
     disk_gib: 20
     images_checked: true
-    resources_source: estimate
+    resources_source: values
 
   - name: redis
     week: 2
     namespace: data
+    values: deploy/redis/values.yaml
     chart: {repo: https://groundhog2k.github.io/helm-charts/, name: redis, version: 2.4.8}
     images: [docker.io/redis:8.10.2]
     requests: {cpu: 100, memory: 256}
     limits: {cpu: 500, memory: 512}
     disk_gib: 2
     images_checked: true
-    resources_source: estimate
+    resources_source: values
 
   - name: spark-operator
     week: 2
