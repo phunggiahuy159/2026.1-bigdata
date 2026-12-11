@@ -183,3 +183,5 @@ def test_data_services_use_secrets_and_their_own_volume(name):
         values["extraEnvSecrets"] if name == "mongodb" else values["extraSecretRedisConfigs"]
     )
     assert secret_ref
+    if name == "mongodb":
+        assert "mongodb-app" in secret_ref

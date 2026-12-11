@@ -83,6 +83,19 @@ resources và không tắt được bằng values; bootstrap sẽ làm tay hoặ
 Catalog REST trong cụm: `http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog`, warehouse `bigd`.
 Việc còn lại: cấu hình catalog `rest` trong image Spark và kiểm đọc/ghi bảng Iceberg thật từ Spark.
 
+## Tuần 2: MongoDB và Redis (namespace `data`)
+
+`make secrets deploy-mongo deploy-redis`. Secret nằm ở namespace `data`; ứng dụng ở namespace khác
+(Spark, Streamlit) tạo Secret riêng với cùng giá trị trong `.env`, không mount được Secret này.
+
+- MongoDB, database `scamradar`, user ứng dụng `scamradar_app` (readWrite, dbAdmin trên `scamradar`),
+  mật khẩu `MONGODB_APP_PASSWORD`. Không dùng `root` cho ứng dụng.
+  `mongodb://scamradar_app:<MONGODB_APP_PASSWORD>@mongodb.data.svc:27017/scamradar?authSource=scamradar`
+- Redis, mật khẩu `REDIS_PASSWORD`, không có user: `redis://:<REDIS_PASSWORD>@redis.data.svc:6379/0`.
+  `maxmemory-policy volatile-lru` chỉ đẩy khoá có TTL, nên mọi khoá ứng dụng ghi phải đặt TTL.
+- User ứng dụng chỉ được script init của chart tạo ở lần khởi tạo đầu trên volume trống. Volume đã
+  khởi tạo từ trước thì tạo tay bằng mongosh (`db.getSiblingDB("scamradar").createUser(...)`).
+
 ## Điểm cần Minh quyết định
 
 1. **MinIO**: `quay.io/minio/minio` và `quay.io/minio/mc` (mặc định của chart 5.4.0) không còn

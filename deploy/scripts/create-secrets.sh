@@ -27,7 +27,7 @@ REQUIRED=(
   MINIO_ROOT_USER MINIO_ROOT_PASSWORD
   POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD POSTGRES_SUPERUSER_PASSWORD
   CATALOG_ENCRYPTION_KEY
-  MONGODB_ROOT_PASSWORD REDIS_PASSWORD
+  MONGODB_ROOT_PASSWORD MONGODB_APP_PASSWORD REDIS_PASSWORD
 )
 
 declare -A V
@@ -80,5 +80,11 @@ create_secret iceberg catalog-encryption \
 create_secret data mongodb-credentials \
   "MONGO_INITDB_ROOT_USERNAME=root" \
   "MONGO_INITDB_ROOT_PASSWORD=${V[MONGODB_ROOT_PASSWORD]}"
+# User ứng dụng (readWrite trên database scamradar): chart đọc 3 biến này để tạo user ở lần khởi tạo
+# đầu; ứng dụng ở namespace khác tạo Secret riêng với cùng giá trị, không dùng root.
+create_secret data mongodb-app \
+  "MONGO_INITDB_DATABASE=scamradar" \
+  "USERDB_USER=scamradar_app" \
+  "USERDB_PASSWORD=${V[MONGODB_APP_PASSWORD]}"
 create_secret data redis-auth \
   "auth.conf=requirepass ${V[REDIS_PASSWORD]}"

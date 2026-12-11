@@ -10,7 +10,9 @@ extraSecretRedisConfigs: redis-auth
 storage:
   persistentVolumeClaimName: redis-data
 
-# Dữ liệu là bộ đếm và top-k có hạn dùng (contracts/redis): giới hạn bộ nhớ, đẩy bớt khoá có TTL khi đầy
+# Dữ liệu là bộ đếm và top-k có hạn dùng. `volatile-lru` chỉ đẩy khoá có TTL: mọi khoá do
+# ứng dụng ghi (vd cnt:{brand}:{phút}, top:suspicious:1h) PHẢI đặt TTL, nếu không khi đầy 320 MB
+# Redis từ chối ghi.
 redisConfig: |
   maxmemory 320mb
   maxmemory-policy volatile-lru
