@@ -17,6 +17,11 @@ jobs:
         with:
           version: "0.13.5"
           enable-cache: true
+      # pyspark 3.5 / Hadoop cần Java 17; runner mặc định Java mới hơn (getSubject bị gỡ)
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
       - run: uv sync --frozen --all-packages
       - run: uv run ruff check .
       - run: uv run ruff format --check .
