@@ -4,15 +4,19 @@ BIGD_DATA ?= $(HOME)/bigd/data
 STRIMZI_VERSION := 1.3.0
 MINIO_VERSION := 5.4.0
 LAKEKEEPER_VERSION := 0.12.0
+MONGODB_VERSION := 0.8.4
+REDIS_VERSION := 2.4.8
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
-	deploy-catalog bootstrap-catalog deploy-topics deploy-core
+	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
 	@echo "storage-dirs   tạo thư mục dữ liệu trên máy chủ (không đụng cụm)"
 	@echo "secrets        tạo K8s Secret từ .env, không ghi đè Secret đã có (đụng cụm)"
 	@echo "bootstrap-catalog  bootstrap Lakekeeper, tạo warehouse bigd trỏ MinIO (đụng cụm)"
+	@echo "deploy-mongo   cài MongoDB (đụng cụm)"
+	@echo "deploy-redis   cài Redis (đụng cụm)"
 	@echo "deploy-topics  tạo KafkaTopic ct.raw, ct.dlq, alerts.v1 (đụng cụm)"
 	@echo "deploy-core    cài namespace, storage, Kafka, MinIO, catalog, topic (đụng cụm)"
 
@@ -20,6 +24,7 @@ helm-repos:
 	helm repo add strimzi https://strimzi.io/charts/
 	helm repo add minio https://charts.min.io/
 	helm repo add lakekeeper https://lakekeeper.github.io/lakekeeper-charts/
+	helm repo add groundhog2k https://groundhog2k.github.io/helm-charts/
 	helm repo update
 
 render-core:
@@ -29,11 +34,16 @@ render-core:
 		-f deploy/minio/values.yaml > /dev/null
 	helm template iceberg-catalog lakekeeper/lakekeeper --version $(LAKEKEEPER_VERSION) -n iceberg \
 		-f deploy/iceberg-catalog/values.yaml > /dev/null
+	helm template mongodb groundhog2k/mongodb --version $(MONGODB_VERSION) -n data \
+		-f deploy/mongodb/values.yaml > /dev/null
+	helm template redis groundhog2k/redis --version $(REDIS_VERSION) -n data \
+		-f deploy/redis/values.yaml > /dev/null
 
 storage-dirs:
 	mkdir -p $(BIGD_DATA)
 	chmod 0700 $(BIGD_DATA)
-	mkdir -p -m 0777 $(BIGD_DATA)/kafka $(BIGD_DATA)/minio $(BIGD_DATA)/catalog-postgres
+	mkdir -p -m 0777 $(BIGD_DATA)/kafka $(BIGD_DATA)/minio $(BIGD_DATA)/catalog-postgres \
+		$(BIGD_DATA)/mongodb $(BIGD_DATA)/redis
 
 secrets:
 	bash deploy/scripts/create-secrets.sh
@@ -64,4 +74,12 @@ deploy-topics:
 	kubectl wait kafkatopic/ct.raw kafkatopic/ct.dlq kafkatopic/alerts.v1 -n kafka \
 		--for=condition=Ready --timeout=2m
 
-deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics
+deploy-mongo:
+	helm upgrade --install mongodb groundhog2k/mongodb --version $(MONGODB_VERSION) -n data \
+		-f deploy/mongodb/values.yaml --wait --timeout 5m
+
+deploy-redis:
+	helm upgrade --install redis groundhog2k/redis --version $(REDIS_VERSION) -n data \
+		-f deploy/redis/values.yaml --wait --timeout 5m
+
+deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis

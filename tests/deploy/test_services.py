@@ -85,6 +85,8 @@ def test_makefile_versions_match_services():
         "STRIMZI_VERSION": by_name["strimzi-operator"],
         "MINIO_VERSION": by_name["minio"],
         "LAKEKEEPER_VERSION": by_name["iceberg-catalog"],
+        "MONGODB_VERSION": by_name["mongodb"],
+        "REDIS_VERSION": by_name["redis"],
     }
 
 
@@ -118,6 +120,8 @@ def test_volume_sizes_match_declared_disk():
         "kafka": disk["kafka"],
         "minio": disk["minio"],
         "catalog-postgres": disk["iceberg-catalog"],
+        "mongodb": disk["mongodb"],
+        "redis": disk["redis"],
     }
 
 
@@ -162,3 +166,20 @@ def test_bootstrap_script_keeps_s3_keys_out_of_argv():
             assert "SECRET_KEY" not in line and "ACCESS_KEY" not in line
     for line in script.splitlines():
         assert not line.lstrip().startswith(("source ", ". ")), line
+
+
+@pytest.mark.parametrize("name", ["mongodb", "redis"])
+def test_data_services_use_secrets_and_their_own_volume(name):
+    values = yaml.safe_load((DEPLOY / name / "values.yaml").read_text())
+    assert values["storage"]["persistentVolumeClaimName"] == f"{name}-data"
+    service = next(s for s in SERVICES if s["name"] == name)
+    assert (
+        f"docker.io/{'mongo' if name == 'mongodb' else name}:{values['image']['tag']}"
+        in (service["images"])
+    )
+    assert service["resources_source"] == "values"
+    assert values["resources"]["limits"]["memory"] and values["initResources"]["limits"]["memory"]
+    secret_ref = (
+        values["extraEnvSecrets"] if name == "mongodb" else values["extraSecretRedisConfigs"]
+    )
+    assert secret_ref
