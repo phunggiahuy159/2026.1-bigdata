@@ -69,7 +69,7 @@ services:
     namespace: data
     values: deploy/mongodb/values.yaml
     chart: {repo: https://groundhog2k.github.io/helm-charts/, name: mongodb, version: 0.8.4}
-    images: [docker.io/mongo:8.3.13]
+    images: [docker.io/mongo:8.3.18]
     requests: {cpu: 250, memory: 1024}
     limits: {cpu: 1000, memory: 1536}
     disk_gib: 20

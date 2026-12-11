@@ -15,8 +15,8 @@ CPU và RAM là requests (limits ở `services.yaml`); `values` = đã viết v�
 | Kafka KRaft, 1 node controller+broker, topic operator | 1 | CR `Kafka` + `KafkaNodePool` | `strimzi/kafka:1.3.0-kafka-4.2.2` | 1.1 | 3.25 GiB | 60 GiB | values |
 | MinIO standalone | 1 | `minio` 5.4.0 | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe723…`, `pgsty/mc:RELEASE.2026-10-18T00-00-00Z@sha256:6ecdaec7…` | 0.25 | 1 GiB | 150 GiB | values |
 | Iceberg REST catalog (Lakekeeper) + PostgreSQL | 1 | `lakekeeper` 0.12.0 (kèm `groundhog2k/postgres`) | `lakekeeper/catalog:v0.13.3`, `postgres:18.6` | 0.2 | 512 MiB | 5 GiB | values |
-| MongoDB | 2 | `groundhog2k/mongodb` 0.8.4 | `mongo:8.3.13` | 0.25 | 1 GiB | 20 GiB | ước lượng |
-| Redis (8.10 ≥ 6.2) | 2 | `groundhog2k/redis` 2.4.8 | `redis:8.10.2` | 0.1 | 256 MiB | 2 GiB | ước lượng |
+| MongoDB | 2 | `groundhog2k/mongodb` 0.8.4 | `mongo:8.3.18` | 0.25 | 1 GiB | 20 GiB | values |
+| Redis (8.10 ≥ 6.2) | 2 | `groundhog2k/redis` 2.4.8 | `redis:8.10.2` | 0.1 | 256 MiB | 2 GiB | values |
 | Spark Operator | 2 | `spark-operator` 2.5.2 | `kubeflow/spark-operator/controller:2.5.2` | 0.2 | 512 MiB | 0 | ước lượng |
 | Airflow | 3 | `airflow` 1.22.0 | `apache/airflow:3.2.2`, `postgres:18.6` | 1.1 | 4 GiB | 5 GiB | ước lượng |
 | Trino | 3 | `trino` 1.45.0 | `trinodb/trino:484` | 1.0 | 4 GiB | 0 | ước lượng |
