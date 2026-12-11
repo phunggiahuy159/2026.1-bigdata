@@ -6,9 +6,12 @@ MINIO_VERSION := 5.4.0
 LAKEKEEPER_VERSION := 0.12.0
 MONGODB_VERSION := 0.8.4
 REDIS_VERSION := 2.4.8
+KIND_CLUSTER ?= bigd
+COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
-	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core
+	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
+	build-collector load-collector deploy-collector
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
@@ -18,6 +21,9 @@ help:
 	@echo "deploy-mongo   cài MongoDB (đụng cụm)"
 	@echo "deploy-redis   cài Redis (đụng cụm)"
 	@echo "deploy-topics  tạo KafkaTopic ct.raw, ct.dlq, alerts.v1 (đụng cụm)"
+	@echo "build-collector  docker build image bigd/collector:$(COLLECTOR_TAG) (không đụng cụm)"
+	@echo "load-collector   kind load image collector vào cụm $(KIND_CLUSTER) (đụng cụm)"
+	@echo "deploy-collector áp Deployment collector, thay image theo COLLECTOR_TAG (đụng cụm)"
 	@echo "deploy-core    cài namespace, storage, Kafka, MinIO, catalog, topic (đụng cụm)"
 
 helm-repos:
@@ -83,3 +89,13 @@ deploy-redis:
 		-f deploy/redis/values.yaml --wait --timeout 5m
 
 deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis
+
+build-collector:
+	docker build -f ingestion/Dockerfile -t bigd/collector:$(COLLECTOR_TAG) .
+
+load-collector:
+	kind load docker-image bigd/collector:$(COLLECTOR_TAG) --name $(KIND_CLUSTER)
+
+deploy-collector:
+	sed 's|bigd/collector:dev|bigd/collector:$(COLLECTOR_TAG)|' ingestion/k8s/collector.yaml | kubectl apply -f -
+	kubectl rollout status deployment/collector -n ingestion --timeout=3m

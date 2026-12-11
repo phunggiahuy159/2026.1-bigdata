@@ -1,0 +1,60 @@
+# make deploy-collector  (kubectl apply, thay image theo COLLECTOR_TAG). 1 replica: CertStream.dev cho
+# tối đa 2 kết nối mỗi IP, và cả cụm kind ra ngoài chung một IP.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingestion
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector
+  namespace: ingestion
+  labels:
+    app: collector
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate  # không để hai pod cùng kết nối lúc rolling update
+  selector:
+    matchLabels:
+      app: collector
+  template:
+    metadata:
+      labels:
+        app: collector
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: collector
+          image: bigd/collector:dev  # make deploy-collector thay bằng tag thật
+          imagePullPolicy: IfNotPresent  # image nạp vào kind bằng `kind load`
+          args:
+            - --sink=kafka:bigd-kafka-kafka-bootstrap.kafka.svc:9092
+            - --collector-id=$(POD_NAME)
+            - --metrics-port=9100
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: metrics
+              containerPort: 9100
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 4
+          readinessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
