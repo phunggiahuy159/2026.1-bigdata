@@ -107,12 +107,9 @@ def step_train(
 ) -> None:
     df = training_frame(spark, sources).persist(StorageLevel.MEMORY_AND_DISK)
     if holdout_sb:
+        test = sb_holdout(spark, with_derived(spark.read.table(FEATURES_TABLE)))
         ids = test.select("registered_domain").distinct()
         train = df.join(ids, "registered_domain", "left_anti")
-        test = sb_holdout(spark, with_derived(spark.read.table(FEATURES_TABLE)))
-        train = df.join(
-            test.select("registered_domain").distinct(), "registered_domain", "left_anti"
-        )
         test_days, split_mode = [], "safe_browsing_holdout"
     else:
         train, test, test_days, split_mode = time_split(df, test_dates)
