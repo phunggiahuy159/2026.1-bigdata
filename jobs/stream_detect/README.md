@@ -9,10 +9,11 @@ Luồng: `parse_ct_raw` → `withWatermark(event_time)` + `dropDuplicatesWithinW
 
 | Truy vấn | Output mode | Vì sao | Sink |
 | --- | --- | --- | --- |
-| alerts | update | state phát ra dòng khi domain mới hoặc điểm tăng, không cần chờ hết watermark | `foreachBatch`: Kafka + MongoDB + Redis |
+| alerts | append | mỗi dòng là cảnh báo đã chốt, không bao giờ bị sửa lại; state phát dòng ngay khi domain mới hoặc điểm tăng | `foreachBatch`: Kafka + MongoDB + Redis |
 | counts | update | chỉ ghi các cặp (thương hiệu, phút) đổi giá trị, `SET` tuyệt đối nên ghi lại vô hại; append sẽ chờ hết watermark, complete ghi lại mọi cặp | `foreachBatch`: Redis |
+| totals (`ENABLE_TOTALS=1`) | complete | bảng tổng nhỏ theo thương hiệu x giờ, ghi lại toàn bộ mỗi batch; complete giữ mọi nhóm trong state nên chỉ dùng khi số nhóm chặn trên | `foreachBatch`: in top 10 ra log |
 
-Checkpoint: `$CHECKPOINT_BASE/alerts` và `$CHECKPOINT_BASE/counts`. `spark.sql.shuffle.partitions`
+Checkpoint: `$CHECKPOINT_BASE/{alerts,counts,totals}`; đổi output mode thì phải dùng checkpoint mới. `spark.sql.shuffle.partitions`
 (6) quyết định số state store, không đổi được khi đã có checkpoint: muốn đổi thì xoá checkpoint.
 Biến môi trường: xem docstring của `job.py`. Chạy trên cụm: `make secrets-stream-detect deploy-stream-detect`.
 Python của image là 3.10: không dùng `datetime.UTC` và cú pháp 3.11 trong code chạy trên executor.
