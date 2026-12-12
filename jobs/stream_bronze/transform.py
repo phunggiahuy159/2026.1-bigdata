@@ -112,9 +112,9 @@ def with_validation(parsed: DataFrame) -> DataFrame:
         *[F.when(r.getField(c.split(".")[0]).isNull(), F.lit(c)) for c in REQUIRED if "." not in c],
         *[F.when(r["source"].getField(c).isNull(), F.lit(f"source.{c}")) for c in ("name", "url")],
     )
-    bad_domains = (F.size(r["all_domains"]) == 0) | F.exists(
-        r["all_domains"], lambda d: d.isNull() | (d == "")
-    )
+    # cert không có tên (client auth, S/MIME...) là dữ liệu hợp lệ nên vẫn vào bronze với mảng rỗng;
+    # chỉ phần tử null hoặc rỗng mới là lỗi
+    bad_domains = F.exists(r["all_domains"], lambda d: d.isNull() | (d == ""))
     invalid = F.concat_ws(
         ",",
         F.when(~F.coalesce(r["sha256"].rlike("^[0-9a-f]{64}$"), F.lit(True)), F.lit("sha256")),
