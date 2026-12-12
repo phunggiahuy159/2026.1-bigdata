@@ -35,3 +35,31 @@ Result on 2026-12-12 (model `gbt-v1`, best CrossValidator model by PR-AUC): 282,
 
 ## Time series (`jobs/batch_timeseries`)
 Alerts per brand per hour from MongoDB `alerts` (30-day TTL), gaps filled with 0, rolling baseline over the previous 24 hours, spike when z >= 3, count >= 5 and at least 6 hours of history. Run on 2026-12-12 over the last 30 days: 269 brand-hour rows written to `gold.alert_hourly`, **0 spikes**. The alerts in MongoDB cover only the days the collector has run, with no data around 11 November, so the spike analysis for that date is not done and stays open.
+
+
+## Safe Browsing labels (12 December 2026)
+Query: `labeling/sb_label.py`, Lookup API `threatMatches:find`, batches of up to 500 URLs at least 1 s apart. Only the URL string goes to Google's API; no domain was opened, fetched or resolved by us, and the raw responses were not kept (the reduced CSV stays outside the repository). Sample: 8,419 distinct domains that have an alert in MongoDB plus 3,000 domains with a low batch score and no alert (fixed seed).
+
+| Result | Count |
+| --- | --- |
+| Domains queried | 11,419 |
+| Flagged `SOCIAL_ENGINEERING` | 11 (0.10%) |
+| Written to `silver.labels` as `safe_browsing` | 3,008 rows: 11 phishing, 2,997 benign (confidence 0.7, weak) |
+
+A domain with an alert that Google does not flag gets **no** label ("not flagged" is not "clean"); only the low-score sample is written as `benign`. Brand-new certificate domains are usually not yet in Google's lists, which is why so few were flagged.
+
+### Does independent labelling reduce the label leak?
+Two runs, same pipeline and CrossValidator as above.
+
+| Run | Train labels | Test | Test positives | Result |
+| --- | --- | --- | --- | --- |
+| Rule only, Safe Browsing held out | rule + official, without the 3,008 SB domains | the SB-labelled domains that have features (3,000 rows) | 3 | GBT: recall 0/3, ROC-AUC 0.33. LR without rule signals: recall 0/3, 27 false positives, ROC-AUC 0.53 |
+| Combined labels | rule + official + safe_browsing (142,872 train rows) | domain-hash split, 35,785 rows | 62 | GBT PR-AUC 1.000, precision 0.984 (1 FP), recall 1.0. LR PR-AUC 0.997. LR without rule signals: PR-AUC 0.262, precision 0.80, recall 0.19 |
+
+The LR "full" row of the SB-held-out run was not recorded, so it is not reported.
+
+Reading, without overclaiming:
+- **The leak is not fixed.** Safe Browsing added 11 positives to 292 rule positives and 2,997 weak negatives, so the combined training set is almost the rule-labelled one and the combined numbers look like the earlier ones (same split, same near-perfect scores).
+- **The one independent signal we have points the wrong way.** Measured against Google's labels, the rule-trained models found none of the 3 positives that have features. This is consistent with "the model reproduces the rules", but 3 positives cannot estimate recall or PR-AUC; no figure from this test should be quoted as detection accuracy.
+- In the combined run the SB-labelled part of the test set has 621 rows and **0 positives**, so it cannot discriminate either.
+- To get a usable independent test we need more flagged positives: re-query the same domains after a few days (Google lists lag behind new certificates) and add the hand-labelled CSV with a second annotator (`labeling/RULES.md`). Until then the honest statement is the one from the previous section: metrics measure agreement with rules.

@@ -18,3 +18,11 @@ def test_normalises_case_and_space():
 def test_unknown_label_rejected():
     with pytest.raises(ValueError):
         to_silver_label("benign")
+
+
+def test_verdict_to_label_unflagged_candidate_is_not_benign():
+    from labeling.labels import verdict_to_label
+
+    assert verdict_to_label(True, benign_sample=False) == ("phishing", 1.0)
+    assert verdict_to_label(False, benign_sample=False) is None  # chưa bị đánh dấu != sạch
+    assert verdict_to_label(False, benign_sample=True) == ("benign", 0.7)
