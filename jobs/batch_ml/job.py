@@ -62,7 +62,10 @@ def step_label(spark: SparkSession, start: date, end: date) -> None:
 
 def step_sb_labels(spark: SparkSession, csv_path: str) -> None:
     """CSV Safe Browsing -> silver.labels (label_source = safe_browsing)."""
-    merge_labels(spark, sb_labels(spark, csv_path))
+    labels = sb_labels(spark, csv_path)
+    # Nguồn CSV nhỏ (vài nghìn dòng). MERGE trực tiếp từ nguồn CSV lỗi với Iceberg ("Couldn't find
+    # label_source" do cột _file của nguồn), nên đưa qua driver thành DataFrame trong bộ nhớ.
+    merge_labels(spark, spark.createDataFrame(labels.collect(), labels.schema))
 
 
 def training_frame(spark: SparkSession, sources: list[str] | None = None):
