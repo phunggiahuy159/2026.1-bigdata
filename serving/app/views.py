@@ -74,3 +74,31 @@ def vn_rows(domains: list[Doc]) -> list[dict]:
             }
         )
     return sorted(rows, key=lambda r: r["Điểm"], reverse=True)
+
+
+def alert_options(alerts: list[Doc]) -> dict[str, str]:
+    """Nhãn hiển thị (đã vô hiệu hoá) sang `_id` của cảnh báo, mới nhất trước."""
+    options: dict[str, str] = {}
+    for alert in alerts:
+        label = (
+            f"{fmt_ts(alert['alert_ts'])} · {display_domain(alert['domain'])} · {alert['score']}"
+        )
+        options[label] = alert["_id"]
+    return options
+
+
+def alert_detail(alert: Doc, domain_doc: Doc | None = None) -> dict:
+    """Chi tiết một cảnh báo; nếu có document `domains` tương ứng thì kèm điểm hiệu lực."""
+    detail = {
+        "domain": display_domain(alert["domain"]),
+        "fqdn": display_domain(alert["fqdn"]) if alert.get("fqdn") else "",
+        "brand": alert.get("brand_id") or "",
+        "score": alert["score"],
+        "reasons": defang_value(alert["reasons"]),
+        "alert_time": fmt_ts(alert["alert_ts"]),
+        "effective": None,
+    }
+    if domain_doc is not None:
+        score, _, source = effective(domain_doc)
+        detail["effective"] = {"score": score, "source": source}
+    return detail
