@@ -49,9 +49,10 @@ def main() -> None:
         .config("spark.sql.session.timeZone", "UTC")
         .getOrCreate()
     )
+    table = os.environ.get("BRONZE_TABLE", "bronze.ct_certs")
     if os.environ.get("ENSURE_TABLE", "1") == "1":
-        ensure_table(spark)  # bronze.ct_certs theo contracts/iceberg, chỉ tạo khi chưa có
-    sink = IcebergSink(spark, os.environ.get("BRONZE_TABLE", "bronze.ct_certs"), JOB_NAME)
+        ensure_table(spark, table)  # schema theo contracts/iceberg, chỉ tạo khi chưa có
+    sink = IcebergSink(spark, table, JOB_NAME)
     dlq = kafka_dlq_writer(bootstrap, os.environ.get("DLQ_TOPIC", "ct.dlq"))
 
     def handle(df, batch_id):
