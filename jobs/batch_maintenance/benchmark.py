@@ -56,6 +56,7 @@ def session(warehouse: str) -> SparkSession:
 
 
 def shuffle_bytes(spark: SparkSession) -> int:
+    time.sleep(0.5)  # số đo stage cập nhật bất đồng bộ vào REST API
     url = f"{spark.sparkContext.uiWebUrl}/api/v1/applications/{spark.sparkContext.applicationId}/stages"
     with urllib.request.urlopen(url, timeout=10) as r:  # noqa: S310  (UI cục bộ của chính phiên này)
         stages = json.load(r)
@@ -145,147 +146,159 @@ def render(title: str, desc: str, rows: list[tuple[str, dict, DataFrame | None]]
     return "\n".join(out)
 
 
-def exp_broadcast(spark, certs, dim, repeat):
-    small = dim.where("age_days = 0").limit(4000)  # bảng nhỏ ~4 nghìn dòng
-    smj = certs.join(small.hint("merge"), "registered_domain").groupBy("brand_id").count()
-    bhj = certs.join(F.broadcast(small), "registered_domain").groupBy("brand_id").count()
-    rows = [
-        ("sort-merge join (hint merge)", measure(spark, smj.collect, repeat), smj),
-        ("broadcast hash join (broadcast)", measure(spark, bhj.collect, repeat), bhj),
-    ]
+def to_parquet(spark: SparkSession, root: str, rows: int, domains: int) -> tuple[str, str]:
+    certs, dim = make_data(spark, rows, domains)
+    certs.write.mode("overwrite").parquet(f"{root}/certs")
+    dim.write.mode("overwrite").parquet(f"{root}/dim")
+    return f"{root}/certs", f"{root}/dim"
+
+
+def row(name: str, spark: SparkSession, build, repeat: int):
+    """Một dòng kết quả. `build` dựng lại DataFrame mỗi lần: Spark dùng lại file shuffle của cùng
+    một DataFrame giữa hai action (stage bị bỏ qua), làm thời gian lần sau nhỏ giả tạo."""
+    return name, measure(spark, lambda: build().collect(), repeat), build()
+
+
+def exp_broadcast(spark, certs_path, dim_path, repeat):
+    def q(kind):
+        def build():
+            certs, dim = spark.read.parquet(certs_path), spark.read.parquet(dim_path)
+            small = dim.where("age_days = 0").limit(4000)  # bảng nhỏ ~4 nghìn dòng
+            small = F.broadcast(small) if kind == "bhj" else small.hint("merge")
+            return certs.join(small, "registered_domain").groupBy("brand_id").count()
+
+        return build
+
+    n = spark.read.parquet(certs_path).count()
     return render(
         "1. Broadcast hash join so với sort-merge join",
-        f"Bảng lớn {certs.count():,} dòng join bảng nhỏ khoảng 4.000 dòng trên `registered_domain`, rồi `groupBy(brand_id).count()`. "
-        "Tắt AQE và `autoBroadcastJoinThreshold` để plan chỉ đổi theo hint.",
-        rows,
+        f"Bảng lớn {n:,} dòng join bảng nhỏ khoảng 4.000 dòng trên `registered_domain`, rồi "
+        "`groupBy(brand_id).count()`. Đọc từ Parquet; tắt AQE và `autoBroadcastJoinThreshold` "
+        "để plan chỉ đổi theo hint.",
+        [
+            row("sort-merge join (hint merge)", spark, q("smj"), repeat),
+            row("broadcast hash join (broadcast)", spark, q("bhj"), repeat),
+        ],
     )
 
 
-def exp_bucketing(spark, certs, dim, repeat):
+def create_iceberg(spark, name: str, path: str, part: str, order: str) -> None:
+    spark.sql(f"DROP TABLE IF EXISTS local.bench.{name}")
+    spark.read.parquet(path).createOrReplaceTempView("src")
+    spark.sql(
+        f"CREATE TABLE local.bench.{name} USING iceberg {part} AS SELECT * FROM src ORDER BY {order}"
+    )
+
+
+def exp_bucketing(spark, certs_path, dim_path, repeat):
     spark.sql("CREATE NAMESPACE IF NOT EXISTS local.bench")
-    for name, d, bucketed in [
-        ("c_b", certs, True),
-        ("d_b", dim, True),
-        ("c_p", certs, False),
-        ("d_p", dim, False),
-    ]:
-        spark.sql(f"DROP TABLE IF EXISTS local.bench.{name}")
-        part = "PARTITIONED BY (bucket(32, registered_domain))" if bucketed else ""
-        d.createOrReplaceTempView("src")
-        spark.sql(
-            f"CREATE TABLE local.bench.{name} USING iceberg {part} AS SELECT * FROM src ORDER BY registered_domain"
-            if bucketed
-            else f"CREATE TABLE local.bench.{name} USING iceberg AS SELECT * FROM src"
-        )
+    bucket = "PARTITIONED BY (bucket(32, registered_domain))"
+    create_iceberg(spark, "c_b", certs_path, bucket, "registered_domain")
+    create_iceberg(spark, "d_b", dim_path, bucket, "registered_domain")
+    create_iceberg(spark, "c_p", certs_path, "", "registered_domain")
+    create_iceberg(spark, "d_p", dim_path, "", "registered_domain")
 
     def q(c, d):
-        return (
-            spark.table(f"local.bench.{c}")
-            .join(spark.table(f"local.bench.{d}"), "registered_domain")
-            .groupBy("brand_id")
-            .count()
-        )
+        def build():
+            j = spark.table(f"local.bench.{c}").join(
+                spark.table(f"local.bench.{d}"), "registered_domain"
+            )
+            return j.groupBy("brand_id").count()
 
-    plain, buck = q("c_p", "d_p"), q("c_b", "d_b")
-    rows = [
-        (
-            "không bucket (hai bảng Iceberg không partition)",
-            measure(spark, plain.collect, repeat),
-            plain,
-        ),
-        (
-            "bucket(32, registered_domain) cả hai bảng (storage-partitioned join)",
-            measure(spark, buck.collect, repeat),
-            buck,
-        ),
-    ]
+        return build
+
     return render(
         "2. Bucketing",
-        "Hai bảng lớn join trên `registered_domain` (bảng dim cùng số dòng với số domain). Bảng bucket dùng "
+        "Hai bảng lớn join trên `registered_domain` (bảng dim có mỗi domain một dòng). Bảng bucket dùng "
         "`bucket(32, registered_domain)` như `silver.cert_domains` và `gold.domain_history`; bật "
         "`spark.sql.sources.v2.bucketing.enabled` và `spark.sql.iceberg.planning.preserve-data-grouping`.",
-        rows,
+        [
+            row("không bucket (hai bảng Iceberg không partition)", spark, q("c_p", "d_p"), repeat),
+            row(
+                "bucket(32, registered_domain) cả hai bảng (storage-partitioned join)",
+                spark,
+                q("c_b", "d_b"),
+                repeat,
+            ),
+        ],
     )
 
 
-def exp_pruning(spark, certs, repeat):
-    for name, part in [("p_days", "PARTITIONED BY (days(cert_ts))"), ("p_none", "")]:
-        spark.sql(f"DROP TABLE IF EXISTS local.bench.{name}")
-        certs.createOrReplaceTempView("src")
-        spark.sql(
-            f"CREATE TABLE local.bench.{name} USING iceberg {part} AS SELECT * FROM src ORDER BY cert_ts"
-        )
-    lo, hi = "2025-12-13 00:00:00", "2025-12-14 00:00:00"
+def exp_pruning(spark, certs_path, repeat):
+    create_iceberg(spark, "p_days", certs_path, "PARTITIONED BY (days(cert_ts))", "cert_ts")
+    create_iceberg(
+        spark, "p_none", certs_path, "", "registered_domain"
+    )  # min/max không loại được file
+    cond = "cert_ts >= TIMESTAMP'2025-12-13 00:00:00' AND cert_ts < TIMESTAMP'2025-12-14 00:00:00'"
 
     def q(t):
-        return (
-            spark.table(f"local.bench.{t}")
-            .where(f"cert_ts >= TIMESTAMP'{lo}' AND cert_ts < TIMESTAMP'{hi}'")
-            .groupBy("issuer_o")
-            .count()
-        )
+        return lambda: spark.table(f"local.bench.{t}").where(cond).groupBy("issuer_o").count()
 
-    pruned, full = q("p_days"), q("p_none")
-    files = {
-        t: len(
-            spark.table(f"local.bench.{t}")
-            .where(f"cert_ts >= TIMESTAMP'{lo}' AND cert_ts < TIMESTAMP'{hi}'")
-            .inputFiles()
-        )
-        for t in ("p_days", "p_none")
-    }
     total = {
         t: spark.sql(f"SELECT count(*) FROM local.bench.{t}.files").first()[0]
         for t in ("p_days", "p_none")
     }
-    rows = [
-        (
-            f"bảng không partition (đọc {files['p_none']}/{total['p_none']} file)",
-            measure(spark, full.collect, repeat),
-            full,
-        ),
-        (
-            f"bảng days(cert_ts) (đọc {files['p_days']}/{total['p_days']} file)",
-            measure(spark, pruned.collect, repeat),
-            pruned,
-        ),
-    ]
+    day_files = spark.sql(
+        "SELECT count(*) FROM local.bench.p_days.files WHERE partition.cert_ts_day = DATE'2025-12-13'"
+    ).first()[0]
+    files = {"p_days": day_files, "p_none": total["p_none"]}  # p_none: file nào cũng chứa ngày đó
     return render(
         "3. Partition pruning",
         "Lọc một ngày trong 14 ngày bằng điều kiện trực tiếp trên `cert_ts` rồi `groupBy(issuer_o).count()`. "
-        "Số file đọc lấy từ `DataFrame.inputFiles()` sau khi Iceberg cắt partition.",
-        rows,
+        "Số file đọc: bảng days chỉ đọc file của partition ngày được chọn; bảng không partition sắp theo domain "
+        "nên min/max của `cert_ts` không loại được file nào.",
+        [
+            row(
+                f"bảng không partition (đọc {files['p_none']}/{total['p_none']} file)",
+                spark,
+                q("p_none"),
+                repeat,
+            ),
+            row(
+                f"bảng days(cert_ts) (đọc {files['p_days']}/{total['p_days']} file)",
+                spark,
+                q("p_days"),
+                repeat,
+            ),
+        ],
     )
 
 
-def exp_cache(spark, certs, repeat):
-    base = certs.groupBy("registered_domain", "issuer_o").agg(
-        F.count("*").alias("n"), F.sum("san_count").alias("s")
-    )
+def exp_cache(spark, certs_path, dim_path, repeat):
+    def base():
+        certs = spark.read.parquet(certs_path)
+        dim = spark.read.parquet(dim_path).hint("merge")
+        j = certs.join(dim, "registered_domain")  # bước tốn kém: join + shuffle
+        return j.groupBy("registered_domain", "issuer_o").agg(
+            F.count("*").alias("n"), F.sum("san_count").alias("s")
+        )
 
-    def three(df):
-        def run():
-            df.groupBy("issuer_o").agg(F.sum("n")).collect()
-            df.agg(F.countDistinct("registered_domain")).collect()
-            df.where("n > 1").count()
+    def three(get):
+        def run():  # ba action, mỗi action lấy DataFrame từ `get`
+            get().groupBy("issuer_o").agg(F.sum("n")).collect()
+            get().agg(F.countDistinct("registered_domain")).collect()
+            get().where("n > 1").count()
 
         return run
 
-    cached = base.cache()
+    # đo bản không cache TRƯỚC: logic plan giống hệt nên Spark sẽ tự dùng cache nếu nó đã tồn tại
+    plain = measure(spark, three(base), repeat)
+    plain_plan = base()
+    cached = base().cache()
     cached.count()  # nạp cache một lần, ngoài phép đo
     rows = [
-        ("không cache (tính lại groupBy ba lần)", measure(spark, three(base), repeat), None),
+        ("không cache (tính lại join + groupBy ở mỗi action)", plain, plain_plan),
         (
             "cache() rồi dùng lại ba lần (đã nạp cache)",
-            measure(spark, three(cached), repeat),
+            measure(spark, three(lambda: cached), repeat),
             cached,
         ),
     ]
     cached.unpersist()
     return render(
         "4. Caching",
-        "Một DataFrame đã `groupBy` (domain, CA) được dùng cho ba phép tổng hợp liên tiếp, như bước "
-        "tính đặc trưng dùng lại bảng đã gộp. Thời gian nạp cache (một lần) không tính trong bảng.",
+        "Một DataFrame đã join + `groupBy` (domain, CA) được dùng cho ba action liên tiếp, như bước tính đặc "
+        "trưng dùng lại bảng đã gộp. Thời gian nạp cache (một lần) không tính trong bảng.",
         rows,
     )
 
@@ -298,14 +311,16 @@ def main() -> None:
     p.add_argument("--out", required=True)
     a = p.parse_args()
     spark = session(tempfile.mkdtemp(prefix="bench-wh-"))
-    certs, dim = make_data(spark, a.rows, a.domains)
+    certs_path, dim_path = to_parquet(
+        spark, tempfile.mkdtemp(prefix="bench-data-"), a.rows, a.domains
+    )
     parts = [
         f"Dữ liệu tổng hợp: {a.rows:,} cert, {a.domains:,} domain, 14 ngày; local[2], driver 2g, "
         f"AQE tắt, shuffle.partitions=32, mỗi cấu hình {a.repeat} lần lấy trung vị (sau 1 lần khởi động).\n",
-        exp_broadcast(spark, certs, dim, a.repeat),
-        exp_bucketing(spark, certs, dim, a.repeat),
-        exp_pruning(spark, certs, a.repeat),
-        exp_cache(spark, certs, a.repeat),
+        exp_broadcast(spark, certs_path, dim_path, a.repeat),
+        exp_bucketing(spark, certs_path, dim_path, a.repeat),
+        exp_pruning(spark, certs_path, a.repeat),
+        exp_cache(spark, certs_path, dim_path, a.repeat),
     ]
     with open(a.out, "w", encoding="utf-8") as f:
         f.write("\n".join(parts))

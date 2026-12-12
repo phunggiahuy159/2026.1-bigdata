@@ -31,3 +31,17 @@ def spark():
 
 
 needs_graphframes = pytest.mark.skipif(not JARS, reason="đặt GRAPHFRAMES_JARS để chạy GraphFrames")
+
+
+@pytest.fixture(autouse=True)
+def _jars_loaded(request):
+    """SparkContext là singleton của tiến trình: nếu module khác khởi tạo trước mà không có jar thì
+    bỏ qua thay vì lỗi (chạy riêng `pytest tests/batch_graph` để kiểm GraphFrames)."""
+    if request.node.get_closest_marker("skipif") and JARS:
+        from pyspark import SparkContext
+
+        sc = SparkContext._active_spark_context
+        if sc is not None and "graphframes" not in sc.getConf().get("spark.jars", ""):
+            pytest.skip(
+                "SparkContext đã khởi tạo không kèm jar GraphFrames; chạy riêng tests/batch_graph"
+            )
