@@ -7,7 +7,7 @@ LAKEKEEPER_VERSION := 0.12.0
 MONGODB_VERSION := 0.8.4
 REDIS_VERSION := 2.4.8
 SPARK_OPERATOR_VERSION := 2.5.2
-SPARK_IMAGE_TAG := 3.5.9-1
+SPARK_IMAGE_TAG := 3.5.9-2
 SPARK_IMAGE := bigd/spark:$(SPARK_IMAGE_TAG)
 KIND_CLUSTER ?= bigd
 COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
@@ -15,7 +15,8 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector \
-	build-spark load-spark deploy-spark-operator smoke-spark
+	build-spark load-spark deploy-spark-operator smoke-spark \
+	secrets-stream-detect deploy-stream-detect
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
@@ -110,6 +111,14 @@ deploy-spark-operator:
 smoke-spark:
 	kubectl delete sparkapplication smoke-iceberg -n spark --ignore-not-found
 	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
+
+# Secret stream-detect (namespace spark): chép từ Secret của MongoDB và Redis ở namespace data
+secrets-stream-detect:
+	deploy/scripts/stream-detect-secret.sh
+
+deploy-stream-detect:
+	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
+	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/stream-detect.yaml | kubectl apply -f -
 
 deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis
 
