@@ -1,0 +1,58 @@
+# Chạy MỘT LẦN: silver -> gold.domain_history, gold.brand_daily, gold.vn_daily cho một ngày UTC.
+# Chạy sau batch-silver và batch-features của cùng ngày, từng lần một (driver 1g, 1 executor 1g).
+#   sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-2#' -e 's#@DAY@#2026-12-12#g' \
+#       jobs/batch_features/k8s/batch-gold.yaml | kubectl apply -f -
+#   kubectl -n spark delete sparkapplication batch-gold
+# Khối sparkConf sao nguyên từ deploy/spark/smoke-iceberg.yaml.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: batch-gold
+  namespace: spark
+spec:
+  type: Python
+  mode: cluster
+  image: "@SPARK_IMAGE@"
+  imagePullPolicy: Never
+  sparkVersion: "3.5.9"
+  mainApplicationFile: local:///opt/app/jobs/batch_features/gold_job.py
+  arguments: ["--start", "@DAY@", "--end", "@DAY@"]
+  sparkConf:
+    spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    spark.sql.defaultCatalog: lakekeeper
+    spark.sql.catalog.lakekeeper: org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.lakekeeper.type: rest
+    spark.sql.catalog.lakekeeper.uri: http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog
+    spark.sql.catalog.lakekeeper.warehouse: bigd
+    spark.sql.catalog.lakekeeper.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+    spark.sql.catalog.lakekeeper.s3.endpoint: http://minio.minio.svc:9000
+    spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
+    spark.sql.catalog.lakekeeper.client.region: us-east-1
+    spark.sql.session.timeZone: UTC
+    spark.hadoop.fs.s3a.endpoint: http://minio.minio.svc:9000
+    spark.hadoop.fs.s3a.path.style.access: "true"
+    spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+    spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+    spark.sql.shuffle.partitions: "4"
+    spark.sql.adaptive.enabled: "true"
+    spark.ui.enabled: "false"
+  restartPolicy:
+    type: Never
+  driver:
+    cores: 1
+    coreLimit: "1"
+    memory: 1g
+    memoryOverhead: 384m
+    serviceAccount: spark-operator-spark
+    envFrom:
+      - secretRef:
+          name: spark-s3
+  executor:
+    instances: 1
+    cores: 1
+    coreLimit: "1"
+    memory: 1g
+    memoryOverhead: 1g # worker Python (UDF), buffer Parquet/S3 nằm ngoài heap; 512m bị OOMKilled
+    envFrom:
+      - secretRef:
+          name: spark-s3
