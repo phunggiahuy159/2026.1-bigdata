@@ -1,0 +1,90 @@
+# Nguồn CertStream tự chạy thay CertStream.dev (đã yêu cầu API key và đóng ngày 13/12/2026).
+# certstream-server-rust (MIT, https://github.com/reloading01/certstream-server-rust) đọc thẳng các CT log và
+# phát cùng định dạng lite; "/" là luồng lite. Cụm tự kéo image theo digest, không build hay pull ở máy.
+# Nạp: make deploy-certstream-server. 1 replica; trạng thái đọc log nằm ở emptyDir, mất khi pod khởi động
+# lại thì server bắt đầu lại từ đỉnh log (CERTSTREAM_CT_LOG_STATE_RECOVERY=fresh), chấp nhận vì collector
+# không cần lịch sử (backfill lịch sử đọc tile riêng).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingestion
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: certstream-server
+  namespace: ingestion
+  labels:
+    app: certstream-server
+spec:
+  selector:
+    app: certstream-server
+  ports:
+    - name: ws
+      port: 8080
+      targetPort: ws
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: certstream-server
+  namespace: ingestion
+  labels:
+    app: certstream-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: certstream-server
+  template:
+    metadata:
+      labels:
+        app: certstream-server
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: certstream-server
+          image: ghcr.io/reloading01/certstream-server-rust@sha256:9bb0166189f57ad04305b95060ef925644a1bb9f3e4c7e207dd5fa104abf147f
+          env:
+            - name: CERTSTREAM_HOST
+              value: 0.0.0.0
+            - name: CERTSTREAM_PORT
+              value: "8080"
+            - name: CERTSTREAM_CT_LOG_STATE_FILE
+              value: /data/state.json
+            - name: CERTSTREAM_CT_LOG_STATE_RECOVERY
+              value: fresh
+            - name: CERTSTREAM_STREAM_FULL_ENABLED  # collector chỉ cần lite; full tốn băng thông
+              value: "false"
+            - name: CERTSTREAM_STREAM_DOMAINS_ONLY_ENABLED
+              value: "false"
+          ports:
+            - name: ws
+              containerPort: 8080
+          volumeMounts:
+            - name: state
+              mountPath: /data
+          readinessProbe:
+            httpGet: {path: /health, port: ws}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: ws}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+      volumes:
+        - name: state
+          emptyDir: {}
