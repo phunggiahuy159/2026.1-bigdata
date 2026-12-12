@@ -63,7 +63,7 @@ def training_frame(spark: SparkSession):
 
 def step_train(spark: SparkSession, model_path: str, test_dates: int) -> None:
     df = training_frame(spark).cache()
-    train, test, test_days = time_split(df, test_dates)
+    train, test, test_days, split_mode = time_split(df, test_dates)
     runs = {}
     for kind, feature_set in [("lr", "full"), ("gbt", "full"), ("lr", "no_rule_signals")]:
         model = fit_cv(train, kind, feature_set)
@@ -73,6 +73,7 @@ def step_train(spark: SparkSession, model_path: str, test_dates: int) -> None:
     best = max((k for k in runs if k.endswith("/full")), key=lambda k: runs[k][1]["auc_pr"] or 0.0)
     report = {
         "best": best,
+        "split": split_mode,
         "train_rows": train.count(),
         "test_days": [str(d) for d in test_days],
         "runs": {k: v[1] for k, v in runs.items()},

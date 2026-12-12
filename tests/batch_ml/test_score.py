@@ -17,7 +17,7 @@ class FakeColl:
 
 def test_score_frame_columns_and_range(spark):
     df = make(spark)
-    train, test, _ = time_split(df)
+    train, test, _, _ = time_split(df)
     model = fit_cv(train, "lr", "full", folds=2)
     rows = score_frame(model, test.drop("y"), "v1", NOW).collect()
     assert len(rows) == 40

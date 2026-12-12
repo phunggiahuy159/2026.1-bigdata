@@ -50,17 +50,24 @@ def feature_columns(feature_set: str) -> list[str]:
     return cols
 
 
-def time_split(df: DataFrame, test_dates: int = 1) -> tuple[DataFrame, DataFrame, list[date]]:
-    """Train = mọi ngày trước `test_dates` ngày muộn nhất; test = các ngày muộn nhất."""
+def time_split(df: DataFrame, test_dates: int = 1) -> tuple[DataFrame, DataFrame, list[date], str]:
+    """Train = mọi ngày trước `test_dates` ngày muộn nhất; test = các ngày muộn nhất.
+
+    Chỉ có một ngày đặc trưng thì không có thứ tự thời gian để chia: lùi về chia theo băm domain
+    (khoảng 20% domain làm test, domain không xuất hiện ở cả hai tập). Chế độ trả về cuối cùng
+    (`time` | `domain_hash`) phải được ghi cạnh chỉ số vì hai chế độ không so sánh được với nhau.
+    """
     dates = sorted(r[0] for r in df.select("feature_date").distinct().collect())
     if len(dates) < 2:
-        raise ValueError(f"cần ít nhất 2 ngày đặc trưng để chia theo thời gian, có {len(dates)}")
+        bucket = F.abs(F.hash("registered_domain")) % 5
+        return df.where(bucket != 0), df.where(bucket == 0), dates, "domain_hash"
     test_dates = min(test_dates, len(dates) - 1)
     cutoff = dates[-test_dates]
     return (
         df.where(F.col("feature_date") < F.lit(cutoff)),
         df.where(F.col("feature_date") >= F.lit(cutoff)),
         dates[-test_dates:],
+        "time",
     )
 
 
