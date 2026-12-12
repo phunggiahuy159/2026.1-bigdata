@@ -31,7 +31,13 @@ uv run pytest tests/batch_silver    # PSL kèm trong scamradar_core, không cầ
 
 Fixture `tests/fixtures/bronze_ct_certs.jsonl` sinh bằng `tests/batch_silver/make_fixture.py`; mọi tên miền là giả.
 
+## Trên cụm
+
+`k8s/batch-silver.yaml` là SparkApplication chạy một lần (driver 1g, 1 executor 1g, xem lệnh ở đầu file). Đọc bronze thật qua catalog Lakekeeper, tự tạo `silver.cert_domains` nếu chưa có. Bronze lớn nên chia một ngày theo giờ bằng `--hours H0-H1` (UTC, nửa mở); chia nhỏ không đổi kết quả vì MERGE hợp nhất theo khoá (có test). Chạy từng lần một.
+
+Kiểm với Iceberg thật cục bộ (catalog Hadoop, không cần cụm): `ICEBERG_JAR=<iceberg-spark-runtime-3.5_2.12-1.10.1.jar> uv run pytest tests/batch_silver/test_iceberg_local.py` — chạy từng ngày, chạy lại, chia theo giờ đều ra cùng bảng.
+
 ## Chưa làm / TODO
 
-- Đường ghi Iceberg (`run_iceberg`, `MERGE INTO`) chưa chạy được vì cụm chưa cài; test chỉ phủ phần biến đổi DataFrame.
+- Chưa đo trên bronze thật (số dòng, thời gian, RAM); sẽ ghi vào `docs/benchmarks/batch.md` sau lần chạy trên cụm.
 - Phiên bản PySpark (`pyproject.toml` của module) phải khớp image Spark của P1 khi image được ghim.

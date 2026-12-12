@@ -1,35 +1,77 @@
-"""Các trang Streamlit. Mỗi trang là một hàm không tham số để `st.navigation` và test gọi được."""
-
 import streamlit as st
 
-from serving.app.data import SampleRepository
-from serving.app.views import domain_detail, domain_options, feed_rows, vn_rows
+from serving.app.data import Repository, get_repository
+from serving.app.views import (
+    alert_detail,
+    alert_options,
+    domain_detail,
+    domain_options,
+    feed_rows,
+    vn_rows,
+)
 
 NOTE = "Domain hiển thị dạng vô hiệu hoá (hxxps://abc[.]com); không bấm, không mở."
+FEED_LIMIT = 200
 
 
 @st.cache_resource
-def repository() -> SampleRepository:
-    return SampleRepository()
+def repository() -> Repository:
+    return get_repository()
+
+
+def load(fetch):
+    """Gọi nguồn dữ liệu; lỗi kết nối chỉ báo chung, không in chuỗi kết nối hay mật khẩu."""
+    try:
+        return fetch(repository())
+    except Exception as exc:  # noqa: BLE001 - pymongo có nhiều lớp lỗi, ứng dụng chỉ cần báo lỗi
+        st.error(f"Không đọc được dữ liệu ({type(exc).__name__}). Thử lại sau.")
+        st.stop()
 
 
 def feed_page() -> None:
     st.title("Feed cảnh báo")
-    st.caption(NOTE + " Dữ liệu mẫu.")
-    alerts = repository().alerts()
-    brands = sorted({a["brand_id"] for a in alerts if a.get("brand_id")})
+    st.caption(f"{NOTE} Nguồn: {repository().source}.")
+    brands = load(lambda repo: repo.brands())
     left, right = st.columns(2)
     min_score = left.slider("Điểm tối thiểu", 0, 100, 50)
     brand = right.selectbox("Thương hiệu", ["(tất cả)", *brands])
-    rows = feed_rows(alerts, min_score=min_score, brand=None if brand == "(tất cả)" else brand)
+    alerts = load(
+        lambda repo: repo.alerts(
+            min_score=min_score, brand=None if brand == "(tất cả)" else brand, limit=FEED_LIMIT
+        )
+    )
+    rows = feed_rows(alerts)
     st.metric("Số cảnh báo", len(rows))
     st.dataframe(rows, hide_index=True, width="stretch")
+
+
+def alert_page() -> None:
+    st.title("Chi tiết cảnh báo")
+    st.caption(f"{NOTE} Nguồn: {repository().source}.")
+    alerts = load(lambda repo: repo.alerts(limit=100))
+    options = alert_options(alerts)
+    if not options:
+        st.info("Chưa có cảnh báo nào.")
+        return
+    choice = st.selectbox("Cảnh báo (mới nhất trước)", list(options))
+    alert = next(a for a in alerts if a["_id"] == options[choice])
+    detail = alert_detail(alert, load(lambda repo: repo.domain(alert["domain"])))
+    st.subheader(detail["domain"])
+    cols = st.columns(3)
+    cols[0].metric("Điểm cảnh báo", detail["score"])
+    effective = detail["effective"]
+    cols[1].metric("Điểm hiệu lực", "chưa có" if effective is None else effective["score"])
+    cols[2].metric("Nguồn điểm", "chưa có" if effective is None else effective["source"])
+    st.text(f"Thời điểm (UTC): {detail['alert_time']}")
+    st.text(f"Tên đầy đủ trong chứng chỉ: {detail['fqdn'] or 'không rõ'}")
+    st.text(f"Thương hiệu: {detail['brand'] or 'không rõ'}")
+    st.text("Lý do: " + ", ".join(detail["reasons"]))
 
 
 def domain_page() -> None:
     st.title("Chi tiết domain")
     st.caption(NOTE)
-    domains = repository().domains()
+    domains = load(lambda repo: repo.domains(limit=200))
     options = domain_options(domains)
     if not options:
         st.info("Chưa có domain nào.")
@@ -62,6 +104,6 @@ def domain_page() -> None:
 def vn_page() -> None:
     st.title("Domain .vn")
     st.caption(NOTE)
-    rows = vn_rows(repository().domains())
+    rows = vn_rows(load(lambda repo: repo.domains(limit=1000)))
     st.metric("Số domain .vn nghi vấn", len(rows))
     st.dataframe(rows, hide_index=True, width="stretch")

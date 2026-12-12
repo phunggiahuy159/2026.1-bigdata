@@ -1,0 +1,6 @@
+# BuildKit ưu tiên file này thay .dockerignore gốc (thuộc P1) khi build serving/Dockerfile.
+*
+!serving/__init__.py
+!serving/app/
+**/__pycache__
+**/*.pyc

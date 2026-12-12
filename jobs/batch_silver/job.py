@@ -1,13 +1,16 @@
 """Điểm vào job batch_silver: bronze.ct_certs -> silver.cert_domains.
 
-Trên cụm (Iceberg):
-    spark-submit jobs/batch_silver/job.py --start 2026-10-20 --end 2026-10-21
+Trên cụm (Iceberg, catalog mặc định là Lakekeeper; xem jobs/batch_silver/k8s/batch-silver.yaml):
+    spark-submit jobs/batch_silver/job.py --start 2026-12-12 --end 2026-12-12
+    # RAM nhỏ: chia một ngày theo giờ, mỗi lần một khoảng (MERGE hợp nhất nên không đổi kết quả)
+    spark-submit jobs/batch_silver/job.py --start 2026-12-12 --end 2026-12-12 --hours 0-6
 
 Chạy local trên file mẫu JSON Lines theo schema bronze.ct_certs, ghi Parquet:
     PYTHONPATH=.:libs python -m jobs.batch_silver.job --start 2026-10-20 --end 2026-10-22 \
         --source-json tests/fixtures/bronze_ct_certs.jsonl --sink-path /tmp/silver_cert_domains
 
-Cấu hình: BRONZE_TABLE, SILVER_TABLE (PSL: SCAMRADAR_PSL của scamradar_core). Bắt buộc
+Cấu hình: BRONZE_TABLE, SILVER_TABLE, ENSURE_TABLE (mặc định 1: tạo namespace và bảng silver nếu
+chưa có), PSL: SCAMRADAR_PSL của scamradar_core. Bắt buộc
 spark.sql.session.timeZone=UTC (contracts/iceberg/README.md). Executor phải import được `jobs` và
 `scamradar_core` (PYTHONPATH hoặc --py-files; chạy local đặt
 PYTHONPATH=.:libs, worker thừa hưởng từ driver).
@@ -26,6 +29,7 @@ from datetime import date
 from pyspark.sql import DataFrame, SparkSession
 
 from jobs.batch_silver.contract import ddl_schema
+from jobs.batch_silver.ddl import ensure_table
 from jobs.batch_silver.normalize import Normalizer, default_normalizer
 from jobs.batch_silver.transforms import build_cert_domains, merge_cert_domains
 
@@ -56,27 +60,53 @@ def merge_into_silver(spark: SparkSession, rows: DataFrame, table: str) -> None:
 
 
 def compute_updates(
-    bronze: DataFrame, silver: DataFrame, norm: Normalizer, start: date, end: date
+    bronze: DataFrame,
+    silver: DataFrame,
+    norm: Normalizer,
+    start: date,
+    end: date,
+    hours: tuple[int, int] | None = None,
 ) -> DataFrame:
-    """Các dòng cần MERGE vào silver cho khoảng ngày [start, end].
+    """Các dòng cần MERGE vào silver cho khoảng ngày [start, end] (hoặc giờ [h0, h1) của một ngày).
 
     `silver` là toàn bộ bảng đích, không lọc theo ngày: `merge_cert_domains` chỉ lấy dòng có khoá
     trùng với dòng mới. Lọc theo cert_ts sẽ bỏ sót dòng cũ và MERGE ghi đè mất dữ liệu đã có.
     """
-    return merge_cert_domains(silver, build_cert_domains(bronze, norm, start, end))
+    return merge_cert_domains(silver, build_cert_domains(bronze, norm, start, end, hours))
 
 
-def run_iceberg(spark: SparkSession, start: date, end: date, norm: Normalizer) -> None:
+def run_iceberg(
+    spark: SparkSession,
+    start: date,
+    end: date,
+    norm: Normalizer,
+    hours: tuple[int, int] | None = None,
+) -> None:
+    if os.environ.get("ENSURE_TABLE", "1") == "1":
+        ensure_table(spark)  # silver.cert_domains theo contracts/iceberg, chỉ tạo khi chưa có
     rows = compute_updates(
-        spark.read.table(BRONZE_TABLE), spark.read.table(SILVER_TABLE), norm, start, end
+        spark.read.table(BRONZE_TABLE), spark.read.table(SILVER_TABLE), norm, start, end, hours
     )
     merge_into_silver(spark, rows, SILVER_TABLE)
+    # count(*) trên Iceberg đọc từ metadata nên rẻ
+    print("SILVER_ROWS", SILVER_TABLE, spark.table(SILVER_TABLE).count(), flush=True)
+
+
+def parse_hours(text: str) -> tuple[int, int]:
+    h0, _, h1 = text.partition("-")
+    return int(h0), int(h1)
 
 
 def run_local(
-    spark: SparkSession, source_json: str, sink_path: str, start: date, end: date, norm: Normalizer
+    spark: SparkSession,
+    source_json: str,
+    sink_path: str,
+    start: date,
+    end: date,
+    norm: Normalizer,
+    hours: tuple[int, int] | None = None,
 ) -> None:
-    new = build_cert_domains(read_bronze_json(spark, source_json), norm, start, end)
+    new = build_cert_domains(read_bronze_json(spark, source_json), norm, start, end, hours)
     new.write.mode("overwrite").parquet(sink_path)
 
 
@@ -85,6 +115,11 @@ def main() -> None:
     p.add_argument("--start", type=date.fromisoformat, required=True, help="YYYY-MM-DD, UTC")
     p.add_argument(
         "--end", type=date.fromisoformat, required=True, help="YYYY-MM-DD, UTC, gồm cả ngày này"
+    )
+    p.add_argument(
+        "--hours",
+        type=parse_hours,
+        help="H0-H1 (UTC, nửa mở): chỉ xử lý các giờ này của ngày --start",
     )
     p.add_argument("--source-json", help="chạy local: file mẫu JSON Lines thay cho bảng bronze")
     p.add_argument("--sink-path", help="chạy local: thư mục Parquet đầu ra")
@@ -99,9 +134,9 @@ def main() -> None:
     spark = builder.getOrCreate()
     norm = default_normalizer()
     if args.source_json:
-        run_local(spark, args.source_json, args.sink_path, args.start, args.end, norm)
+        run_local(spark, args.source_json, args.sink_path, args.start, args.end, norm, args.hours)
     else:
-        run_iceberg(spark, args.start, args.end, norm)
+        run_iceberg(spark, args.start, args.end, norm, args.hours)
 
 
 if __name__ == "__main__":

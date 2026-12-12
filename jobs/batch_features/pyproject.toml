@@ -1,0 +1,11 @@
+[project]
+name = "batch-features"
+version = "0.1.0"
+description = "Job batch silver.cert_domains -> silver.domain_features"
+requires-python = ">=3.11,<3.12"
+# Phiên bản PySpark phải khớp image Spark chung của P1 (docker/spark/).
+dependencies = ["pyspark>=3.5,<3.6", "scamradar-core", "batch-silver"]
+
+[tool.uv.sources]
+scamradar-core = { workspace = true }
+batch-silver = { workspace = true }

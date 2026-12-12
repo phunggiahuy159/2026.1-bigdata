@@ -4,7 +4,8 @@ from streamlit.testing.v1 import AppTest
 
 from serving.app.data import SampleRepository
 
-APP = str(Path(__file__).resolve().parents[2] / "serving" / "app" / "main.py")
+APP_DIR = Path(__file__).resolve().parents[2] / "serving"
+APP = str(APP_DIR / "app" / "main.py")
 
 
 def _script(name):
@@ -81,7 +82,7 @@ def assert_clean(texts, where):
 
 
 def test_no_page_shows_a_clickable_link_or_raw_value():
-    for name in ("feed_page", "domain_page", "vn_page"):
+    for name in ("feed_page", "alert_page", "domain_page", "vn_page"):
         assert_clean(shown_text(run_page(name)), name)
 
 
@@ -100,11 +101,22 @@ def _empty_script(name):
     from serving.app import pages
 
     class Empty:
-        def alerts(self):
+        source = "rỗng"
+
+        def alerts(self, **_):
             return []
 
-        def domains(self):
+        def alert(self, _):
+            return None
+
+        def brands(self):
             return []
+
+        def domains(self, **_):
+            return []
+
+        def domain(self, _):
+            return None
 
     original = pages.repository
     pages.repository = lambda: Empty()
@@ -115,7 +127,7 @@ def _empty_script(name):
 
 
 def test_pages_survive_empty_data():
-    for name in ("feed_page", "domain_page", "vn_page"):
+    for name in ("feed_page", "alert_page", "domain_page", "vn_page"):
         at = AppTest.from_function(_empty_script, args=(name,), default_timeout=30).run()
         assert not at.exception, name
 
@@ -127,3 +139,61 @@ def test_domain_page_handles_batch_only_document():
     at = box.select(label).run()
     assert not at.exception
     assert at.metric[1].value == "chưa có"
+
+
+def _failing_script(name):
+    from serving.app import pages
+
+    class Broken:
+        source = "hỏng"
+
+        def __getattr__(self, _):
+            def fail(*_args, **_kwargs):
+                raise ConnectionError("mongodb://scamradar_app:s3cret@mongodb.data.svc:27017")
+
+            return fail
+
+    original = pages.repository
+    pages.repository = lambda: Broken()
+    try:
+        getattr(pages, name)()
+    finally:
+        pages.repository = original
+
+
+def test_connection_error_is_reported_without_leaking_the_uri():
+    for name in ("feed_page", "alert_page", "domain_page", "vn_page"):
+        at = AppTest.from_function(_failing_script, args=(name,), default_timeout=30).run()
+        assert not at.exception, name
+        assert at.error, name
+        assert "s3cret" not in at.error[0].value and "mongodb://" not in at.error[0].value
+
+
+def test_alert_page_shows_effective_score_and_is_clean():
+    at = run_page("alert_page")
+    assert not at.exception
+    assert at.subheader[0].value.startswith("hxxps://")
+    for label in at.selectbox[0].options:
+        at = at.selectbox[0].select(label).run()
+        assert not at.exception, label
+        assert_clean(shown_text(at), label)
+
+
+def test_manifest_has_small_resources_and_secret_ref():
+    import yaml
+
+    docs = list(yaml.safe_load_all((APP_DIR / "k8s" / "serving.yaml").read_text()))
+    deployment = next(d for d in docs if d["kind"] == "Deployment")
+    container = deployment["spec"]["template"]["spec"]["containers"][0]
+    assert container["resources"]["limits"]["memory"] == "384Mi"
+    assert container["resources"]["requests"]["memory"] == "128Mi"
+    secret_ref = next(e for e in container["env"] if e["name"] == "MONGODB_URI")
+    assert secret_ref["valueFrom"]["secretKeyRef"]["name"] == "serving"
+    assert {d["metadata"]["namespace"] for d in docs if d["kind"] != "Namespace"} == {"serving"}
+    assert container["securityContext"]["runAsNonRoot"] is True
+
+
+def test_secret_script_keeps_password_out_of_argv():
+    script = (APP_DIR / "scripts" / "serving-secret.sh").read_text()
+    assert "--from-env-file" in script and "--from-literal" not in script
+    assert "get secret serving" in script  # không ghi đè Secret đã có
