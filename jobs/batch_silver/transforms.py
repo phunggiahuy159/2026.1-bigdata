@@ -6,7 +6,7 @@ Mọi bước nhận và trả DataFrame, không có I/O. Quy tắc ghi/đọc t
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
@@ -15,6 +15,7 @@ from pyspark.sql.types import StringType, StructField, StructType
 from jobs.batch_silver.normalize import Normalizer
 
 # precert ngày D và cert cuối ngày D+1 vẫn gộp về một dòng; đến muộn hơn thì không gộp ở bảng này
+UTC = timezone.utc  # noqa: UP017  (image Spark chạy Python 3.10, chưa có datetime.UTC)
 LOOKBACK_DAYS = 1
 
 OUTPUT_COLUMNS = [

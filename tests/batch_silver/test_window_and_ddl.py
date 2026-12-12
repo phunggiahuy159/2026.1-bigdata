@@ -24,7 +24,10 @@ def test_ddl_matches_contract():
 
 def test_window_bounds_days_and_hours():
     lo, hi = window_bounds(D0, D1)
-    assert (lo, hi) == (datetime(2026, 10, 20, tzinfo=UTC), datetime(2026, 10, 22, tzinfo=UTC))
+    assert (lo, hi) == (
+        datetime(2026, 10, 20, tzinfo=UTC),
+        datetime(2026, 10, 22, tzinfo=UTC),
+    )
     lo, hi = window_bounds(D1, D1, (6, 12))
     assert (lo, hi) == (
         datetime(2026, 10, 21, 6, tzinfo=UTC),

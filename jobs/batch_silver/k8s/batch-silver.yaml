@@ -1,0 +1,59 @@
+# Chạy MỘT LẦN, không lặp: bronze.ct_certs -> silver.cert_domains cho một ngày UTC (hoặc vài giờ của ngày).
+# RAM nhỏ vì máy dùng chung: driver 1g, đúng 1 executor 1g. Chạy từng lần một, xong rồi xoá.
+#   sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-2#' -e 's#@DAY@#2026-12-12#' -e 's#@HOURS@#0-6#' \
+#       jobs/batch_silver/k8s/batch-silver.yaml | kubectl apply -f -
+#   kubectl -n spark delete sparkapplication batch-silver    # trước lần chạy kế tiếp
+# @HOURS@ dạng H0-H1 (UTC, nửa mở), ví dụ 0-6 hoặc 0-24 cho cả ngày; muốn ít RAM hơn thì chia nhỏ hơn,
+# kết quả không đổi (MERGE hợp nhất theo khoá). Khối sparkConf sao nguyên từ deploy/spark/smoke-iceberg.yaml.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: batch-silver
+  namespace: spark
+spec:
+  type: Python
+  mode: cluster
+  image: "@SPARK_IMAGE@"
+  imagePullPolicy: Never
+  sparkVersion: "3.5.9"
+  mainApplicationFile: local:///opt/app/jobs/batch_silver/job.py
+  arguments: ["--start", "@DAY@", "--end", "@DAY@", "--hours", "@HOURS@"]
+  sparkConf:
+    spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    spark.sql.defaultCatalog: lakekeeper
+    spark.sql.catalog.lakekeeper: org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.lakekeeper.type: rest
+    spark.sql.catalog.lakekeeper.uri: http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog
+    spark.sql.catalog.lakekeeper.warehouse: bigd
+    spark.sql.catalog.lakekeeper.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+    spark.sql.catalog.lakekeeper.s3.endpoint: http://minio.minio.svc:9000
+    spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
+    spark.sql.catalog.lakekeeper.client.region: us-east-1
+    spark.sql.session.timeZone: UTC
+    spark.hadoop.fs.s3a.endpoint: http://minio.minio.svc:9000
+    spark.hadoop.fs.s3a.path.style.access: "true"
+    spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+    spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+    spark.sql.shuffle.partitions: "4"
+    spark.sql.adaptive.enabled: "true"
+    spark.ui.enabled: "false"
+  restartPolicy:
+    type: Never
+  driver:
+    cores: 1
+    coreLimit: "1"
+    memory: 1g
+    memoryOverhead: 384m
+    serviceAccount: spark-operator-spark
+    envFrom:
+      - secretRef:
+          name: spark-s3
+  executor:
+    instances: 1
+    cores: 1
+    coreLimit: "1"
+    memory: 1g
+    memoryOverhead: 512m # worker Python (UDF tách tên miền) nằm ngoài heap
+    envFrom:
+      - secretRef:
+          name: spark-s3
