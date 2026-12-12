@@ -17,6 +17,7 @@ import time
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
+from jobs.batch_timeseries.ddl import ensure_table
 from jobs.batch_timeseries.transforms import densify, flag_spikes
 
 TABLE = os.environ.get("ALERT_HOURLY_TABLE", "gold.alert_hourly")
@@ -51,6 +52,8 @@ def main() -> None:
     p.add_argument("--min-count", type=int, default=5)
     args = p.parse_args()
     spark = SparkSession.builder.appName("batch_timeseries").getOrCreate()
+    if os.environ.get("ENSURE_TABLE", "1") == "1":
+        ensure_table(spark)
     since = int(time.time() * 1000) - args.days * 24 * HOUR_MS
     rows = mongo_hourly(os.environ["MONGODB_URI"], since)
     hourly = spark.createDataFrame(rows, "brand_id string, hour_ms long, alert_count long")

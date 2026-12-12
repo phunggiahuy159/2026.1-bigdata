@@ -23,6 +23,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
 from jobs.batch_ml.autolabel import pick_best_label, rule_labels
+from jobs.batch_ml.ddl import ensure_tables
 from jobs.batch_ml.model import evaluate, fit_cv, time_split, with_derived
 from jobs.batch_ml.score import score_frame, write_mongo
 
@@ -109,6 +110,8 @@ def main() -> None:
     c.add_argument("--version", default=None)
     args = p.parse_args()
     spark = SparkSession.builder.appName(f"batch_ml_{args.step}").getOrCreate()
+    if os.environ.get("ENSURE_TABLE", "1") == "1":
+        ensure_tables(spark)
     if args.step == "label":
         step_label(spark, args.start, args.end)
     elif args.step == "train":
