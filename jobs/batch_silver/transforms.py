@@ -6,7 +6,7 @@ Mọi bước nhận và trả DataFrame, không có I/O. Quy tắc ghi/đọc t
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
@@ -15,6 +15,7 @@ from pyspark.sql.types import StringType, StructField, StructType
 from jobs.batch_silver.normalize import Normalizer
 
 # precert ngày D và cert cuối ngày D+1 vẫn gộp về một dòng; đến muộn hơn thì không gộp ở bảng này
+UTC = timezone.utc  # noqa: UP017  (image Spark chạy Python 3.10, chưa có datetime.UTC)
 LOOKBACK_DAYS = 1
 
 OUTPUT_COLUMNS = [
@@ -37,16 +38,36 @@ _IPV4_RE = r"^\d{1,3}(\.\d{1,3}){3}$"
 _ASCII_RE = r"^[\x00-\x7F]*$"
 
 
-def filter_date_range(bronze: DataFrame, start: date, end: date) -> DataFrame:
-    """Giữ bản ghi có seen_ts trong [start, end] theo ngày UTC (cả hai đầu).
+def window_bounds(
+    start: date, end: date, hours: tuple[int, int] | None = None
+) -> tuple[datetime, datetime]:
+    """Khoảng [lo, hi) UTC của lần chạy: các ngày [start, end], hoặc giờ [h0, h1) của ngày `start`.
 
-    Lọc thẳng trên seen_ts, không qua cột dẫn xuất, để days(seen_ts) pruning có tác dụng.
+    Chia nhỏ một ngày theo giờ để chạy với ít RAM; MERGE hợp nhất theo khoá nên chia nhỏ không đổi
+    kết quả.
     """
     if end < start:
         raise ValueError(f"end {end} trước start {start}")
-    lo = datetime.combine(start, time.min, tzinfo=UTC)
-    hi = datetime.combine(end + timedelta(days=1), time.min, tzinfo=UTC)
+    day = datetime.combine(start, time.min, tzinfo=UTC)
+    if hours is None:
+        return day, datetime.combine(end + timedelta(days=1), time.min, tzinfo=UTC)
+    h0, h1 = hours
+    if start != end or not 0 <= h0 < h1 <= 24:
+        raise ValueError(f"hours {hours} chỉ dùng cho một ngày, với 0 <= h0 < h1 <= 24")
+    return day + timedelta(hours=h0), day + timedelta(hours=h1)
+
+
+def filter_time_range(bronze: DataFrame, lo: datetime, hi: datetime) -> DataFrame:
+    """Giữ bản ghi có seen_ts trong [lo, hi).
+
+    Lọc thẳng trên seen_ts, không qua cột dẫn xuất, để days(seen_ts) pruning có tác dụng.
+    """
     return bronze.where((F.col("seen_ts") >= F.lit(lo)) & (F.col("seen_ts") < F.lit(hi)))
+
+
+def filter_date_range(bronze: DataFrame, start: date, end: date) -> DataFrame:
+    """Giữ bản ghi có seen_ts trong [start, end] theo ngày UTC (cả hai đầu)."""
+    return filter_time_range(bronze, *window_bounds(start, end))
 
 
 def add_cert_key(df: DataFrame) -> DataFrame:
@@ -153,13 +174,20 @@ def regroup(rows: DataFrame) -> DataFrame:
     )
 
 
-def build_cert_domains(bronze: DataFrame, norm: Normalizer, start: date, end: date) -> DataFrame:
-    """bronze -> silver.cert_domains cho khoảng ngày [start, end].
+def build_cert_domains(
+    bronze: DataFrame,
+    norm: Normalizer,
+    start: date,
+    end: date,
+    hours: tuple[int, int] | None = None,
+) -> DataFrame:
+    """bronze -> silver.cert_domains cho khoảng ngày [start, end] (hoặc giờ [h0, h1) của một ngày).
 
-    Đọc bronze từ start - LOOKBACK_DAYS, nên kết quả có thể gồm dòng thuộc ngày trước `start`;
-    ghi vào bảng qua `merge_cert_domains` + MERGE, không ghi đè partition.
+    Đọc bronze lùi LOOKBACK_DAYS so với đầu khoảng, nên kết quả có thể gồm dòng thuộc ngày trước
+    `start`; ghi vào bảng qua `merge_cert_domains` + MERGE, không ghi đè partition.
     """
-    df = filter_date_range(bronze, start - timedelta(days=LOOKBACK_DAYS), end)
+    lo, hi = window_bounds(start, end, hours)
+    df = filter_time_range(bronze, lo - timedelta(days=LOOKBACK_DAYS), hi)
     df = add_cert_key(df)
     df = explode_names(df)
     df = to_ascii_fqdn(df, norm)
