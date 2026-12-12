@@ -10,9 +10,12 @@ SPARK_OPERATOR_VERSION := 2.5.2
 SPARK_IMAGE_TAG := 3.5.9-1
 SPARK_IMAGE := bigd/spark:$(SPARK_IMAGE_TAG)
 KIND_CLUSTER ?= bigd
+COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
-	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis build-spark load-spark deploy-spark-operator smoke-spark deploy-core
+	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
+	build-collector load-collector deploy-collector \
+	build-spark load-spark deploy-spark-operator smoke-spark
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
@@ -22,6 +25,9 @@ help:
 	@echo "deploy-mongo   cài MongoDB (đụng cụm)"
 	@echo "deploy-redis   cài Redis (đụng cụm)"
 	@echo "deploy-topics  tạo KafkaTopic ct.raw, ct.dlq, alerts.v1 (đụng cụm)"
+	@echo "build-collector  docker build image bigd/collector:$(COLLECTOR_TAG) (không đụng cụm)"
+	@echo "load-collector   kind load image collector vào cụm $(KIND_CLUSTER) (đụng cụm)"
+	@echo "deploy-collector áp Deployment collector, thay image theo COLLECTOR_TAG (đụng cụm)"
 	@echo "deploy-core    cài namespace, storage, Kafka, MinIO, catalog, topic (đụng cụm)"
 
 helm-repos:
@@ -106,3 +112,13 @@ smoke-spark:
 	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
 
 deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis
+
+build-collector:
+	docker build -f ingestion/Dockerfile -t bigd/collector:$(COLLECTOR_TAG) .
+
+load-collector:
+	kind load docker-image bigd/collector:$(COLLECTOR_TAG) --name $(KIND_CLUSTER)
+
+deploy-collector:
+	sed 's|bigd/collector:dev|bigd/collector:$(COLLECTOR_TAG)|' ingestion/k8s/collector.yaml | kubectl apply -f -
+	kubectl get deployment/collector -n ingestion

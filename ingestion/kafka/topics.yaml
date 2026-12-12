@@ -1,6 +1,9 @@
 # kubectl apply -f ingestion/kafka/topics.yaml  (sau khi deploy/kafka/kafka-cluster.yaml chạy; P1 apply lúc cài)
 # Cluster bigd-kafka, namespace kafka, 1 broker nên replicas 1. Partition, retention, nén theo contracts/kafka/README.md.
 # retention.ms: 48 giờ = 172800000, 7 ngày = 604800000. Nén zstd đặt ở mức topic (broker để compression.type=producer).
+# retention.bytes tính theo partition và Kafka chỉ xoá segment đã đóng, nên segment.bytes nhỏ để không vượt trần:
+# ct.raw: 6 x (768 MiB + một segment 128 MiB đang ghi) = 5,25 GiB < 6 GiB vì đĩa node chỉ còn ít chỗ. Với tốc độ
+# khoảng 380 cert/s thì giới hạn dung lượng chạm trước 48 giờ (ghi số đo ở docs/benchmarks/ingestion.md).
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:
@@ -13,6 +16,8 @@ spec:
   replicas: 1
   config:
     retention.ms: 172800000
+    retention.bytes: 805306368  # 768 MiB mỗi partition
+    segment.bytes: 134217728  # 128 MiB
     compression.type: zstd
 ---
 # Contract ghi "theo mặc định" cho ct.dlq: dùng num.partitions của broker (6).
@@ -28,6 +33,8 @@ spec:
   replicas: 1
   config:
     retention.ms: 604800000
+    retention.bytes: 268435456  # 256 MiB mỗi partition; DLQ chỉ để điều tra
+    segment.bytes: 67108864  # 64 MiB
     compression.type: zstd
 ---
 # P3 ghi alerts.v1; manifest nằm cùng file để P1 apply một lần.

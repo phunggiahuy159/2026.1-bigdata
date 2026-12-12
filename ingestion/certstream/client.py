@@ -51,8 +51,11 @@ class Collector:
         self.stable_after = stable_after  # kết nối sống đủ lâu thì reset backoff
         self.clock = clock
         self.stats = Stats()
+        self.connected = False
+        self.last_message = time.monotonic()  # lúc nhận khung gần nhất, cho metrics và healthz
 
     def handle(self, raw: str | bytes) -> None:
+        self.last_message = time.monotonic()
         ts = self.clock()
         try:
             rec = parse_message(raw, ts, self.collector_id)
@@ -77,6 +80,8 @@ class Collector:
                 self.stats.connects += 1
                 async with websockets.connect(self.url, max_size=None, open_timeout=20) as ws:
                     log.info("đã kết nối %s", self.url)
+                    self.connected = True
+                    self.last_message = time.monotonic()
                     while True:
                         left = None if deadline is None else deadline - time.monotonic()
                         timeout = None if left is None else max(0.1, left)
@@ -89,6 +94,7 @@ class Collector:
             except (websockets.ConnectionClosed, OSError, websockets.InvalidHandshake) as e:
                 log.warning("mất kết nối: %s", e)
             finally:
+                self.connected = False
                 self.sink.flush()
             if time.monotonic() - started >= self.stable_after:
                 attempt = 0
