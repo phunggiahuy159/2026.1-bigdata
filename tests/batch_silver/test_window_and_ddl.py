@@ -1,5 +1,5 @@
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -64,3 +64,13 @@ def test_running_a_day_in_hour_chunks_equals_whole_days(spark, bronze, norm):
             out = kept.unionByName(rows)
             silver = spark.createDataFrame(out.collect(), out.schema)
     assert keyed(silver) == keyed(reference)
+
+
+def test_fractional_hours_and_no_lookback_for_chunks(spark, bronze, norm):
+    assert parse_hours("6-6.25") == (6.0, 6.25)
+    lo, hi = window_bounds(D1, D1, (6, 6.25))
+    assert hi - lo == timedelta(minutes=15)
+    # lát cắt theo giờ chỉ đọc đúng khoảng của nó, không lùi 1 ngày như chạy theo ngày
+    chunk = build_cert_domains(bronze, norm, D1, D1, (0, 24))
+    day = build_cert_domains(bronze, norm, D1, D1)
+    assert 0 < chunk.count() < day.count()  # ngày có thêm dòng đọc lùi từ ngày trước

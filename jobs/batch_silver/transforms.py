@@ -39,7 +39,7 @@ _ASCII_RE = r"^[\x00-\x7F]*$"
 
 
 def window_bounds(
-    start: date, end: date, hours: tuple[int, int] | None = None
+    start: date, end: date, hours: tuple[float, float] | None = None
 ) -> tuple[datetime, datetime]:
     """Khoảng [lo, hi) UTC của lần chạy: các ngày [start, end], hoặc giờ [h0, h1) của ngày `start`.
 
@@ -179,15 +179,18 @@ def build_cert_domains(
     norm: Normalizer,
     start: date,
     end: date,
-    hours: tuple[int, int] | None = None,
+    hours: tuple[float, float] | None = None,
 ) -> DataFrame:
     """bronze -> silver.cert_domains cho khoảng ngày [start, end] (hoặc giờ [h0, h1) của một ngày).
 
-    Đọc bronze lùi LOOKBACK_DAYS so với đầu khoảng, nên kết quả có thể gồm dòng thuộc ngày trước
-    `start`; ghi vào bảng qua `merge_cert_domains` + MERGE, không ghi đè partition.
+    Chạy theo ngày: đọc bronze lùi LOOKBACK_DAYS so với đầu khoảng, nên kết quả có thể gồm dòng
+    thuộc ngày trước `start`. Chạy theo giờ: chỉ đọc đúng [h0, h1), không lùi (đọc lùi cả ngày
+    làm mỗi lát cắt nặng bằng cả ngày); precert đã ghi ở lát trước được hợp nhất theo khoá qua
+    `merge_cert_domains`. Ghi vào bảng bằng MERGE, không ghi đè partition.
     """
     lo, hi = window_bounds(start, end, hours)
-    df = filter_time_range(bronze, lo - timedelta(days=LOOKBACK_DAYS), hi)
+    back = timedelta(0) if hours else timedelta(days=LOOKBACK_DAYS)
+    df = filter_time_range(bronze, lo - back, hi)
     df = add_cert_key(df)
     df = explode_names(df)
     df = to_ascii_fqdn(df, norm)
