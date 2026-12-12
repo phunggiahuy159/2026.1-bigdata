@@ -42,7 +42,7 @@ SparkApplication `stream-bronze` (driver 768m, 1 executor 1536m + 512m overhead,
 | --- | --- |
 | Bronze sau khoảng 437 nghìn dòng | 55,3 MB trong 19 file Parquet zstd: khoảng 126 byte/dòng (ước lượng ban đầu là 57 byte/cert nên thực tế gấp đôi vì `all_domains`, issuer, URL log và cột truy vết Kafka) |
 | Ngoại suy theo 320 cert/giây | khoảng 40 KB/giây, khoảng 3,5 GB/ngày; giữ 3 ngày khoảng 10,4 GB |
-| Bản ghi lỗi | batch đầu có khoảng 1,2–3% bản ghi vào `ct.dlq` vì cert không có tên (CN/SAN rỗng, loại client auth/S/MIME); đã đổi: cert như vậy vào bronze với `all_domains` rỗng, chỉ phần tử null hoặc rỗng mới là lỗi. Sau đổi, các batch 7–27 đều `bad: 0` |
+| Bản ghi lỗi | ba batch đầu có 0,9–1,2% bản ghi vào `ct.dlq` (600, 232, 184 bản ghi) vì cert không có tên (CN/SAN rỗng, loại client auth/S/MIME); đã đổi: cert như vậy vào bronze với `all_domains` rỗng, chỉ phần tử null hoặc rỗng mới là lỗi. Sau đổi, các batch 7–27 đều `bad: 0` |
 | Tốc độ đuổi backlog | khoảng 20.000 dòng mỗi 30 giây (khoảng 660 dòng/giây), nhanh hơn collector (khoảng 320/giây) nên hết backlog sau khoảng 20 phút |
 | Kafka `ct.raw` | khoảng 314 MB trên đĩa sau 942 nghìn bản ghi (khoảng 330 byte/bản ghi gồm cả overhead segment) |
 | Checkpoint trên MinIO | khoảng 15 MB sau 27 batch |
