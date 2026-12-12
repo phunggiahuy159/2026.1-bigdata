@@ -14,7 +14,7 @@ spec:
   template:
     type: Python
     mode: cluster
-    image: "bigd/spark:3.5.9-1"
+    image: "@SPARK_IMAGE@"
     imagePullPolicy: Never
     sparkVersion: "3.5.9"
     mainApplicationFile: local:///opt/app/jobs/stream_bronze/maintenance.py

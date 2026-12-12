@@ -1,0 +1,17 @@
+[project]
+name = "stream-detect"
+version = "0.1.0"
+description = "Job streaming Kafka ct.raw -> chấm điểm -> Kafka alerts.v1 và MongoDB"
+requires-python = ">=3.11,<3.12"
+# Phiên bản phải khớp image Spark chung (docker/spark/Dockerfile, Python 3.10: pymongo 4.19+ cần 3.11).
+dependencies = [
+    "pyspark>=3.5,<3.6",
+    "pandas>=2.1,<2.2",
+    "pyarrow>=14,<15",
+    "pymongo>=4.10,<4.19",
+    "redis>=5,<6",
+    "scamradar-core",
+]
+
+[tool.uv.sources]
+scamradar-core = { workspace = true }

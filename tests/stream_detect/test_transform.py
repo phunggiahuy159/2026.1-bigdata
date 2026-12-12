@@ -1,0 +1,60 @@
+from scamradar_core import load_brands
+
+from jobs.stream_detect.transform import explode_names, parse_ct_raw, score_names
+from tests.stream_detect.helpers import T0, fang, kafka_value, record, sha
+
+
+def _brands_bc(spark):
+    from scamradar_core.brands import default_brands_path
+
+    return spark.sparkContext.broadcast(default_brands_path().read_text(encoding="utf-8"))
+
+
+def _kafka(spark, values):
+    return spark.createDataFrame([(v,) for v in values], "value binary")
+
+
+def test_parse_drops_broken_records(spark):
+    good = record("a", ["momo-khuyenmai[.]top"])
+    no_names = {**record("b", ["x[.]com"]), "all_domains": []}
+    bad_sha = {**record("c", ["x[.]com"]), "sha256": "XYZ"}
+    df = _kafka(
+        spark,
+        [kafka_value(good), b"{khong phai json", kafka_value(no_names), kafka_value(bad_sha)],
+    )
+    rows = parse_ct_raw(df).collect()
+    assert [r.sha256 for r in rows] == [sha("a")]
+    assert rows[0].event_time.timestamp() * 1000 == T0
+
+
+def test_explode_names_cleans_and_skips_ip(spark):
+    rec = record("a", ["*.Momo-KhuyenMai[.]top", "momo-khuyenmai[.]top.", "1.2.3.4", "localhost"])
+    df = parse_ct_raw(_kafka(spark, [kafka_value(rec)]))
+    names = sorted(r.fqdn for r in explode_names(df).collect())
+    assert names == ["momo-khuyenmai.top"]
+
+
+def test_score_names_keeps_only_suspicious(spark):
+    names = ["momo-khuyenmai[.]top", "www[.]momo[.]vn", "vietcombamk-login[.]xyz", "blog[.]example"]
+    df = parse_ct_raw(_kafka(spark, [kafka_value(record("a", names))]))
+    out = score_names(explode_names(df), _brands_bc(spark), min_score=40).collect()
+    by = {r.fqdn: r for r in out}
+    assert set(by) == {fang("momo-khuyenmai[.]top"), fang("vietcombamk-login[.]xyz")}
+    assert by["momo-khuyenmai.top"].brand_id == "momo"
+    assert by["momo-khuyenmai.top"].domain == "momo-khuyenmai.top"
+    assert 40 <= by["momo-khuyenmai.top"].score <= 100
+    assert by["momo-khuyenmai.top"].reasons
+
+
+def test_udf_matches_library(spark):
+    from scamradar_core import Scorer
+
+    scorer = Scorer(load_brands())
+    df = parse_ct_raw(_kafka(spark, [kafka_value(record("a", ["vietcombank-xacthuc[.]top"]))]))
+    row = score_names(explode_names(df), _brands_bc(spark), 0).first()
+    expect = scorer.score("vietcombank-xacthuc.top")
+    assert (row.score, row.brand_id, list(row.reasons)) == (
+        expect.score,
+        expect.brand_id,
+        list(expect.reasons),
+    )

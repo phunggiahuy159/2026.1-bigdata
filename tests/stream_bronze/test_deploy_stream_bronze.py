@@ -55,7 +55,7 @@ def test_stream_bronze_spark_conf_copied_from_template():
     app = load("stream-bronze.yaml")
     for key, value in smoke["spec"]["sparkConf"].items():
         assert app["spec"]["sparkConf"].get(key) == value, key
-    assert app["spec"]["image"] == "bigd/spark:3.5.9-1"
+    assert app["spec"]["image"] == "@SPARK_IMAGE@"  # make thay bằng tag chung của main
     assert app["spec"]["mainApplicationFile"] == "local:///opt/app/jobs/stream_bronze/job.py"
 
 
@@ -78,3 +78,11 @@ def test_maintenance_schedule():
     assert t["sparkConf"]["spark.sql.defaultCatalog"] == "lakekeeper"
     # remove_orphan_files cần Hadoop FS cho scheme s3:// của đường dẫn Iceberg
     assert t["sparkConf"]["spark.hadoop.fs.s3.impl"].endswith("S3AFileSystem")
+
+
+def test_image_placeholder_substituted_by_make():
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "@SPARK_IMAGE@" in load("bronze-maintenance.yaml")["spec"]["template"]["image"]
+    for target in ("deploy-stream-bronze", "deploy-bronze-maintenance"):
+        body = makefile.split(f"\n{target}:\n", 1)[1].split("\n\n", 1)[0]
+        assert "sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#'" in body, target

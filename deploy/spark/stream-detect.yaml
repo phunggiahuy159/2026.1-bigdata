@@ -1,0 +1,67 @@
+# Job streaming stream_detect (P3): ct.raw -> điểm -> alerts.v1, MongoDB, Redis.
+# Sao block sparkConf từ deploy/spark/smoke-iceberg.yaml (job không dùng Iceberg nhưng giữ nguyên để
+# cấu hình S3A cho checkpoint dùng chung một chỗ). MONGODB_URI và REDIS_URL lấy từ Secret
+# stream-detect ở namespace spark (tạo bằng `make secrets-stream-detect`, không nằm trong repo).
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: stream-detect
+  namespace: spark
+spec:
+  type: Python
+  mode: cluster
+  image: "@SPARK_IMAGE@"
+  imagePullPolicy: Never
+  sparkVersion: "3.5.9"
+  mainApplicationFile: local:///opt/app/jobs/stream_detect/job.py
+  sparkConf:
+    spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    spark.sql.defaultCatalog: lakekeeper
+    spark.sql.catalog.lakekeeper: org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.lakekeeper.type: rest
+    spark.sql.catalog.lakekeeper.uri: http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog
+    spark.sql.catalog.lakekeeper.warehouse: bigd
+    spark.sql.catalog.lakekeeper.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+    spark.sql.catalog.lakekeeper.s3.endpoint: http://minio.minio.svc:9000
+    spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
+    spark.sql.catalog.lakekeeper.client.region: us-east-1
+    spark.sql.session.timeZone: UTC
+    # state store theo partition shuffle: khớp 6 partition của ct.raw thay vì 200 mặc định (không đổi
+    # được khi đã có checkpoint)
+    spark.sql.shuffle.partitions: "6"
+    spark.sql.streaming.stateStore.providerClass: org.apache.spark.sql.execution.streaming.state.HDFSBackedStateStoreProvider
+    spark.hadoop.fs.s3a.endpoint: http://minio.minio.svc:9000
+    spark.hadoop.fs.s3a.path.style.access: "true"
+    spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+    spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+  restartPolicy:
+    type: Always
+    onFailureRetryInterval: 30
+    onSubmissionFailureRetryInterval: 30
+  driver:
+    cores: 1
+    coreLimit: "1"
+    memory: 768m
+    memoryOverhead: 384m
+    serviceAccount: spark-operator-spark
+    env:
+      - {name: CHECKPOINT_BASE, value: "s3a://checkpoints/stream_detect"}
+      - {name: STARTING_OFFSETS, value: "latest"}
+      - {name: WATERMARK, value: "5 minutes"}
+      - {name: MIN_SCORE, value: "40"}
+    envFrom:
+      - secretRef:
+          name: spark-s3
+      - secretRef:
+          name: stream-detect
+  executor:
+    instances: 1
+    cores: 1
+    coreLimit: "1"
+    memory: 1g
+    memoryOverhead: 1g
+    env:
+      - {name: SCAMRADAR_BRANDS, value: "/opt/app/data/reference/brands.yaml"}
+    envFrom:
+      - secretRef:
+          name: spark-s3

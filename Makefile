@@ -7,7 +7,7 @@ LAKEKEEPER_VERSION := 0.12.0
 MONGODB_VERSION := 0.8.4
 REDIS_VERSION := 2.4.8
 SPARK_OPERATOR_VERSION := 2.5.2
-SPARK_IMAGE_TAG := 3.5.9-1
+SPARK_IMAGE_TAG := 3.5.9-2
 SPARK_IMAGE := bigd/spark:$(SPARK_IMAGE_TAG)
 KIND_CLUSTER ?= bigd
 COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
@@ -16,6 +16,7 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
 	build-spark load-spark deploy-spark-operator smoke-spark \
+	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size
 
 help:
@@ -116,6 +117,14 @@ smoke-spark:
 	kubectl delete sparkapplication smoke-iceberg -n spark --ignore-not-found
 	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
 
+# Secret stream-detect (namespace spark): chép từ Secret của MongoDB và Redis ở namespace data
+secrets-stream-detect:
+	deploy/scripts/stream-detect-secret.sh
+
+deploy-stream-detect:
+	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
+	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/stream-detect.yaml | kubectl apply -f -
+
 deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis
 
 build-collector:
@@ -133,10 +142,11 @@ deploy-certstream-server:
 	kubectl rollout status deployment/certstream-server -n ingestion --timeout=5m
 
 deploy-stream-bronze:
-	kubectl apply -f jobs/stream_bronze/k8s/stream-bronze.yaml
+	kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
+	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
 
 deploy-bronze-maintenance:
-	kubectl apply -f jobs/stream_bronze/k8s/bronze-maintenance.yaml
+	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' jobs/stream_bronze/k8s/bronze-maintenance.yaml | kubectl apply -f -
 
 # Dung lượng (KB) của warehouse (gồm bronze.ct_certs), checkpoint trên MinIO và dữ liệu Kafka.
 # Đo mỗi giờ: 0 * * * * make -C <repo> bronze-size >> ~/bigd/work/p2/bronze-size.log
