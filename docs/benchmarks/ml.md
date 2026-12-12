@@ -37,7 +37,7 @@ Result on 2026-12-12 (model `gbt-v1`, best CrossValidator model by PR-AUC): 282,
 Alerts per brand per hour from MongoDB `alerts` (30-day TTL), gaps filled with 0, rolling baseline over the previous 24 hours, spike when z >= 3, count >= 5 and at least 6 hours of history. Run on 2026-12-12 over the last 30 days: 269 brand-hour rows written to `gold.alert_hourly`, **0 spikes**. The alerts in MongoDB cover only the days the collector has run, with no data around 11 November, so the spike analysis for that date is not done and stays open.
 
 
-## Safe Browsing labels (13 December 2026)
+## Safe Browsing labels (12 December 2026)
 Query: `labeling/sb_label.py`, Lookup API `threatMatches:find`, batches of up to 500 URLs at least 1 s apart. Only the URL string goes to Google's API; no domain was opened, fetched or resolved by us, and the raw responses were not kept (the reduced CSV stays outside the repository). Sample: 8,419 distinct domains that have an alert in MongoDB plus 3,000 domains with a low batch score and no alert (fixed seed).
 
 | Result | Count |
