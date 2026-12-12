@@ -61,6 +61,45 @@ Driver `stream-bronze` bị `OOMKilled` (giới hạn 1 GiB) sau khoảng 15 ph�
 
 Bảng iptoasn `ip2asn-combined` bản 01/11/2026, 719.149 dòng (579.453 khoảng có ASN sau khi bỏ "Not routed"). Nạp mất 3,4 giây, RAM đỉnh 56 MB. Tra thật một domain của IANA (`example.com`) qua resolver hệ thống: 4 truy vấn (A, AAAA, NS, MX) trong 0,18 giây, ASN khớp Cloudflare cho cả IPv4 lẫn IPv6. Ở 20 truy vấn/giây, một lô 2.000 domain tối đa khoảng 400 giây, chưa tính lần nào lỗi sớm ở A (chỉ 1 truy vấn).
 
+## Thí nghiệm exactly-once: kill driver `stream_bronze` (12/12/2026)
+
+**Mục tiêu:** chứng minh không mất, không trùng khi driver chết giữa chừng. **Không đụng `bronze.ct_certs` thật:** ứng dụng thử `bronze-eos-test` (`jobs/stream_bronze/k8s/eos-test.yaml`) chạy cùng mã `job.py`, ghi vào bảng `bronze_test.ct_certs_eos` (cùng schema, `ensure_table` nhận tên bảng), checkpoint riêng `s3a://checkpoints/eos_test`. Driver 768m + 256m (1 GiB), 1 executor 1g + 384m, trigger 10 giây, tối đa 10.000 offset mỗi batch. Collector đang tắt nên `ct.raw` đứng yên.
+
+**Quy trình:**
+1. Chốt khoảng cố định: điểm cuối = offset mới nhất của 6 partition lúc bắt đầu (`kafka-get-offsets.sh --time -1`), điểm đầu = điểm cuối trừ 40.000 mỗi partition. Tổng 240.000 bản ghi (partition 0 từ 2.062.332 đến 2.102.332, các partition còn lại tương tự).
+2. Áp `eos-test.yaml` với `STARTING_OFFSETS` là điểm đầu (thay `@STARTING@`).
+3. `jobs/stream_bronze/eos_kill.sh` chờ driver chạy, rồi `kubectl delete pod --grace-period=0 --force` **ngay sau dòng log `SparkWrite: Committed in`** của lần commit Iceberg thứ N trong lượt chạy đó, tức vào cửa sổ giữa commit Iceberg và commit offset vào checkpoint, nơi dễ ghi trùng nhất. Operator chạy lại driver (`restartPolicy: Always`) từ cùng checkpoint. N lần lượt là 2, 3, 1, 2.
+4. Khi driver cuối đọc hết, xoá ứng dụng thử rồi chạy `eos_check.py` (`k8s/eos-check.yaml`): so bảng với chính Kafka trong đúng khoảng offset (đọc batch bằng `startingOffsets` và `endingOffsets`).
+5. Dọn: `eos_check.py --cleanup-only` (`DROP TABLE ... PURGE`, xoá checkpoint test), xoá các SparkApplication thử.
+
+**Bốn lần kill, đều trúng cửa sổ:**
+
+| Lần | Giờ UTC | Kill sau | Batch cuối đã in | Lượt chạy kế tiếp |
+| --- | --- | --- | --- | --- |
+| 1 | 16:13:03 | commit Iceberg thứ 2 | 0 | chạy lại batch 1, **bỏ qua** (đã có snapshot) |
+| 2 | 16:14:23 | commit thứ 3 | 3 | chạy lại batch 4, bỏ qua |
+| 3 | 16:15:28 | commit thứ 1 | 4 | chạy lại batch 5, bỏ qua |
+| 4 | 16:16:48 | commit thứ 2 | 6 | chạy lại batch 7, bỏ qua |
+
+Cả bốn lần batch đã commit vào Iceberg nhưng chưa kịp ghi vào checkpoint nên bị phát lại, và khoá `(job, query_id, batch_id)` nhận ra snapshot đã có (`skipped: 1`, log "bỏ qua batch"). Nếu không có khoá, mỗi lần sẽ ghi lại một batch (tối đa 10.000 dòng). Lần chạy cuối đọc hết đến batch 24 (batch cuối 96 dòng), 0 lỗi DLQ.
+
+**Kết quả đối chiếu: PASS**
+
+| Chỉ số | Bảng test | Kafka (khoảng offset) |
+| --- | --- | --- |
+| Số dòng | 240.000 | 240.000 |
+| (partition, offset) khác nhau | 240.000 | 240.000 |
+| sha256 khác nhau | 239.487 | 239.487 |
+| sha256 thiếu / thừa so với Kafka | 0 / 0 | |
+| Cặp (query_id, batch_id) commit hơn một lần | 0 | |
+| Snapshot, `query_id` khác nhau | 25, 1 | |
+
+Số sha256 khác nhau nhỏ hơn số dòng 513 vì cùng chứng chỉ xuất hiện nhiều lần trong `ct.raw` (collector chấp nhận trùng, bronze chỉ append); đó là trùng của nguồn, không phải do ghi lặp, vì số (partition, offset) khác nhau bằng đúng số dòng. Ghi chú: 1 `query_id` 5 lượt chạy suốt 5 lượt chạy nghĩa là checkpoint được giữ qua cả bốn lần kill.
+
+**Dọn:** bảng `bronze_test.ct_certs_eos` đã `DROP ... PURGE` và checkpoint test đã xoá (lần đầu Lakekeeper từ chối PURGE nên `cleanup` có đường lùi sang `DROP` thường; lần chạy lại thì qua). Chưa kiểm được file dữ liệu test (khoảng vài chục MB) đã biến khỏi MinIO hay chưa, vì dung lượng warehouse vẫn tăng do các job khác đang ghi. Không còn pod hay SparkApplication thử.
+
+**Giới hạn:** một lần chạy, 4 lần kill, 240 nghìn bản ghi, dữ liệu đứng yên; chưa thử kill executor, kill Kafka broker hay mất MinIO giữa chừng; chưa kill khi collector đang ghi. Trước đó, driver `stream-bronze` thật đã chạy 4 giờ 25 phút liền không chạy lại, nên chưa có số kill ngẫu nhiên trên bảng thật.
+
 ## Dung lượng lưu trữ (ước lượng 23/10/2026)
 
 JSON thô khoảng 1.548 byte/cert (khoảng 49 GB/ngày); Parquet gọn khoảng 57 byte/cert (khoảng 1,8 GB/ngày). Số đo bronze thật ở mục trên.

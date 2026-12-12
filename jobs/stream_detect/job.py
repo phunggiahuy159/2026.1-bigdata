@@ -1,10 +1,14 @@
 """Điểm vào: spark-submit jobs/stream_detect/job.py (cấu hình qua biến môi trường).
 
-Hai truy vấn streaming từ cùng ct.raw, mỗi truy vấn một checkpoint riêng dưới CHECKPOINT_BASE:
-  alerts  (output mode update, qua applyInPandasWithState): chỉ domain mới hoặc điểm tăng -> Kafka
-          alerts.v1 + MongoDB + Redis top:suspicious:1h. foreachBatch idempotent.
-  counts  (output mode update, agg theo thương hiệu x phút): Redis cnt:{brand}:{minute}. Update vì
-          chỉ cần ghi các cặp có thay đổi; append sẽ chờ hết watermark, complete ghi lại tất cả.
+Các truy vấn streaming từ cùng ct.raw, mỗi truy vấn một checkpoint riêng dưới CHECKPOINT_BASE
+(đổi output mode thì phải dùng checkpoint mới). Ba output mode, mỗi mode một việc:
+  alerts  (APPEND, applyInPandasWithState): mỗi dòng là một cảnh báo đã chốt, không bao giờ bị sửa,
+          nên append; chỉ domain mới hoặc điểm tăng -> Kafka alerts.v1 + MongoDB + Redis top.
+  counts  (UPDATE, agg thương hiệu x phút): chỉ ghi lại các cặp đổi giá trị -> Redis
+          cnt:{brand}:{minute}. Append sẽ chờ hết watermark mới ra; complete ghi lại mọi cặp.
+  totals  (COMPLETE, agg thương hiệu x 1 giờ; bật bằng ENABLE_TOTALS=1): bảng tổng nhỏ, ghi lại
+          toàn bộ mỗi batch, in top 10 ra log. Complete giữ mọi nhóm trong state (watermark không
+          dọn), chỉ hợp với bảng nhỏ có số nhóm chặn trên (114 thương hiệu x số giờ).
 Biến môi trường:
   KAFKA_BOOTSTRAP     mặc định bigd-kafka-kafka-bootstrap.kafka.svc:9092
   KAFKA_TOPIC         mặc định ct.raw;  ALERTS_TOPIC mặc định alerts.v1
@@ -68,6 +72,20 @@ def counts_stream(scored):
     )
 
 
+def totals_stream(scored):
+    """Số chứng chỉ khớp thương hiệu theo cửa sổ 1 giờ: bảng nhỏ cho output mode complete."""
+    return (
+        scored.where(F.col("brand_id").isNotNull())
+        .groupBy("brand_id", F.window("event_time", "1 hour"))
+        .count()
+    )
+
+
+def print_totals(df, batch_id: int) -> None:
+    top = df.orderBy(F.desc("count")).limit(10).collect()  # 10 dòng, không phải dữ liệu lớn
+    print(f"[{JOB_NAME}] totals batch={batch_id} top={[(r.brand_id, r['count']) for r in top]}")
+
+
 def main() -> None:
     bootstrap = os.environ.get("KAFKA_BOOTSTRAP", "bigd-kafka-kafka-bootstrap.kafka.svc:9092")
     topic = os.environ.get("KAFKA_TOPIC", "ct.raw")
@@ -98,7 +116,7 @@ def main() -> None:
     scored = scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score)
     alerts = (
         track_domains(scored, rule_version, ttl_ms)
-        .writeStream.outputMode("update")
+        .writeStream.outputMode("append")
         .foreachBatch(
             lambda df, i: print(
                 f"[{JOB_NAME}] {sink.process_alerts_batch(df, i, conf)}", flush=True
@@ -120,9 +138,19 @@ def main() -> None:
         .trigger(processingTime=trigger)
         .start()
     )
+    queries = [alerts, counts]
+    if os.environ.get("ENABLE_TOTALS") == "1":
+        queries.append(
+            totals_stream(scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score))
+            .writeStream.outputMode("complete")
+            .foreachBatch(print_totals)
+            .option("checkpointLocation", f"{base}/totals")
+            .trigger(processingTime=trigger)
+            .start()
+        )
     spark.streams.awaitAnyTermination()
-    alerts.stop()
-    counts.stop()
+    for q in queries:
+        q.stop()
 
 
 if __name__ == "__main__":
