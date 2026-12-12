@@ -1,0 +1,56 @@
+# Số đo thu thập dữ liệu (P2)
+
+Mọi số đo ở đây lấy từ cụm kind `bigd` trên zenai-cpu1 (Wi-Fi), ngày 12/12/2026. Domain lấy từ luồng chứng chỉ chỉ được đếm và so khớp trong bộ nhớ, không mở hay fetch.
+
+## Nguồn dữ liệu
+
+CertStream.dev (`wss://api.certstream.dev/lite`) chạy được ở lần thử 24/10/2026 rồi trả `HTTP 401 missing_credentials` ngày 11/12 ("hosted API closes on December 13, 2026"). Từ đó collector đọc từ [certstream-server-rust](https://github.com/reloading01/certstream-server-rust) tự chạy trong cụm (`ingestion/k8s/certstream-server.yaml`), cùng định dạng lite nên `ct.raw` không đổi.
+
+## Collector (lần chạy 60 giây trên CertStream.dev, 24/10/2026)
+
+1 kết nối, ghi JSONL ra ngoài repo.
+
+| Chỉ số | Giá trị |
+| --- | --- |
+| Chứng chỉ nhận | 22.114 (0 trùng sha256), 0 bản ghi DLQ |
+| Tốc độ | khoảng 367 cert/giây trên 60 giây; khoảng 417 cert/giây trên 53 giây thực nhận |
+| Kích thước JSONL | khoảng 1.457 byte/cert |
+| Cert có tên `.vn` | 20 (0,09%), 17 tên `.vn` khác nhau |
+| Khớp `ct.raw` | 19.974/22.114 ở lần đầu (precert có `ctlPoisonByte` kiểu boolean); sau sửa schema 22.114/22.114 |
+
+## Collector trong cụm (certstream-server-rust, khoảng 3,5 phút)
+
+| Chỉ số | Giá trị |
+| --- | --- |
+| Tốc độ vào `ct.raw` | khoảng 320 cert/giây (27.559 → 77.897 cert trong 157 giây), 0 DLQ, 0 lỗi sink |
+| Dung lượng Kafka | 83.808 → 97.940 KB trong 157 giây: khoảng 287 byte/cert sau nén zstd, khoảng 90 KB/giây |
+| Ngoại suy | trần 5,25 GiB của `ct.raw` (6 x (768 + 128) MiB) đầy sau khoảng 17 giờ; giữ 48 giờ cần khoảng 15 GB nên `retention.bytes` chạm trước `retention.ms` |
+| CPU / RAM server | trung bình khoảng 7% của một lõi (đỉnh khoảng 23%), 25–38 MiB |
+| CPU / RAM collector | khoảng 1–7% của một lõi, khoảng 37 MiB |
+| Băng thông server | vào (từ các CT log) khoảng 2,05 MB/giây, khoảng 177 GB/ngày; ra tới collector khoảng 116 KB/giây (permessage-deflate) |
+| Số bản ghi đọc / phát | khoảng 3 bản ghi đọc cho mỗi cert phát (1,24 triệu đọc, 407 nghìn phát): cùng cert nằm ở nhiều log, server khử trùng sau khi đã tải |
+| Tỉ lệ tile theo nhà vận hành | Let's Encrypt 42%, Google 40%, Microsec 12%, Geomys 4%, IPng 1% |
+| Kết nối lại | xoá pod server: collector nhận `1001 going away`, `ct_collector_reconnects_total` tăng, kết nối lại sau khoảng 20 giây |
+
+Cách giảm băng thông (biến môi trường của server): `CERTSTREAM_CT_LOG_EXCLUDED_OPERATORS`, `CERTSTREAM_CT_LOG_EXCLUDED_LOGS`, `CERTSTREAM_CT_LOG_OPERATOR_RATE_LIMITS`, `CERTSTREAM_CT_LOG_MAX_CATCHUP_LAG_*`. Loại bớt nhà vận hành nhỏ tiết kiệm không đáng kể vì băng thông dồn vào Let's Encrypt và Google; cắt sâu hơn đồng nghĩa mất phủ sóng.
+
+## stream_bronze trên cụm (12/12/2026)
+
+SparkApplication `stream-bronze` (driver 768m, 1 executor 1536m + 512m overhead, trigger 30 giây, tối đa 20.000 offset mỗi batch), checkpoint `s3a://checkpoints/stream_bronze`. Executor 1g với 50.000 offset mỗi batch bị `OOMKilled` (exit 137) nên đã tăng bộ nhớ và giảm kích thước batch.
+
+| Chỉ số | Giá trị |
+| --- | --- |
+| Bronze sau khoảng 437 nghìn dòng | 55,3 MB trong 19 file Parquet zstd: khoảng 126 byte/dòng (ước lượng ban đầu là 57 byte/cert nên thực tế gấp đôi vì `all_domains`, issuer, URL log và cột truy vết Kafka) |
+| Ngoại suy theo 320 cert/giây | khoảng 40 KB/giây, khoảng 3,5 GB/ngày; giữ 3 ngày khoảng 10,4 GB |
+| Bản ghi lỗi | batch đầu có khoảng 1,2–3% bản ghi vào `ct.dlq` vì cert không có tên (CN/SAN rỗng, loại client auth/S/MIME); đã đổi: cert như vậy vào bronze với `all_domains` rỗng, chỉ phần tử null hoặc rỗng mới là lỗi. Sau đổi, các batch 7–27 đều `bad: 0` |
+| Tốc độ đuổi backlog | khoảng 20.000 dòng mỗi 30 giây (khoảng 660 dòng/giây), nhanh hơn collector (khoảng 320/giây) nên hết backlog sau khoảng 20 phút |
+| Kafka `ct.raw` | khoảng 314 MB trên đĩa sau 942 nghìn bản ghi (khoảng 330 byte/bản ghi gồm cả overhead segment) |
+| Checkpoint trên MinIO | khoảng 15 MB sau 27 batch |
+
+Giữ bronze nhỏ (đĩa máy chủ ít chỗ): `jobs/stream_bronze/maintenance.py` chạy hằng ngày 03:00 UTC bằng `ScheduledSparkApplication` (`make deploy-bronze-maintenance`): xoá partition ngày cũ hơn 3 ngày (xoá metadata cả partition), `rewrite_data_files` gộp file nhỏ, `expire_snapshots` giữ tối thiểu 50 snapshot (cần cho khoá chống ghi lặp của stream), `remove_orphan_files` cho file cũ hơn 1 ngày. Đã chạy thử trên bảng thật cả bốn bước thành công. Chạy tay: `spark-submit jobs/stream_bronze/maintenance.py --keep-days 3` (thêm `--report-only` để chỉ in dung lượng).
+
+Đo dung lượng mỗi giờ: `make bronze-size` in một dòng `warehouse_kb`, `checkpoints_kb`, `kafka_kb` (đọc trực tiếp đĩa MinIO và Kafka); đặt crontab `0 * * * * make -C <repo> bronze-size >> ~/bigd/work/p2/bronze-size.log` (chưa cài, cần người dùng đồng ý). `maintenance.py` cũng in `BRONZE_SIZE files=… bytes=… rows=… snapshots=…` trước và sau khi dọn.
+
+## Dung lượng lưu trữ (ước lượng 23/10/2026)
+
+JSON thô khoảng 1.548 byte/cert (khoảng 49 GB/ngày); Parquet gọn khoảng 57 byte/cert (khoảng 1,8 GB/ngày). Số đo bronze thật ở mục trên.
