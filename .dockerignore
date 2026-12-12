@@ -1,0 +1,8 @@
+*
+!docker/spark/jars.txt
+!docker/spark/smoke_iceberg.py
+!jobs/
+!libs/
+**/__pycache__
+**/*.pyc
+**/.pytest_cache

@@ -1,0 +1,54 @@
+# Mẫu SparkApplication cho cả nhóm: sao chép, đổi name, mainApplicationFile và tài nguyên.
+# @SPARK_IMAGE@ được `make smoke-spark` thay bằng bigd/spark:<tag>; job thật ghi tag cố định.
+# PYTHONPATH (/opt/app, /opt/app/libs) đã có sẵn trong image. Ở cluster mode K8s mount ConfigMap đè
+# /opt/spark/conf nên spark-defaults.conf trong image không có tác dụng: catalog Lakekeeper, S3 MinIO
+# và defaultCatalog phải nằm trong sparkConf dưới đây (sao nguyên khối vào job của bạn). Khoá S3 lấy
+# từ Secret spark-s3 qua biến môi trường.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: smoke-iceberg
+  namespace: spark
+spec:
+  type: Python
+  mode: cluster
+  image: "@SPARK_IMAGE@"
+  imagePullPolicy: Never # image nạp vào kind bằng `make load-spark`
+  sparkVersion: "3.5.9"
+  mainApplicationFile: local:///opt/app/smoke_iceberg.py
+  sparkConf:
+    spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    spark.sql.defaultCatalog: lakekeeper
+    spark.sql.catalog.lakekeeper: org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.lakekeeper.type: rest
+    spark.sql.catalog.lakekeeper.uri: http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog
+    spark.sql.catalog.lakekeeper.warehouse: bigd
+    spark.sql.catalog.lakekeeper.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+    spark.sql.catalog.lakekeeper.s3.endpoint: http://minio.minio.svc:9000
+    spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
+    spark.sql.catalog.lakekeeper.client.region: us-east-1
+    spark.sql.session.timeZone: UTC
+    spark.hadoop.fs.s3a.endpoint: http://minio.minio.svc:9000
+    spark.hadoop.fs.s3a.path.style.access: "true"
+    spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+    spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+  restartPolicy:
+    type: Never
+  driver:
+    cores: 1
+    coreLimit: "1"
+    memory: 768m
+    memoryOverhead: 256m
+    serviceAccount: spark-operator-spark
+    envFrom:
+      - secretRef:
+          name: spark-s3
+  executor:
+    instances: 1
+    cores: 1
+    coreLimit: "1"
+    memory: 768m
+    memoryOverhead: 256m
+    envFrom:
+      - secretRef:
+          name: spark-s3

@@ -91,13 +91,14 @@ services:
   - name: spark-operator
     week: 2
     namespace: spark
+    values: deploy/spark-operator/values.yaml
     chart: {repo: https://kubeflow.github.io/spark-operator, name: spark-operator, version: 2.5.2}
     images: [ghcr.io/kubeflow/spark-operator/controller:2.5.2]
     requests: {cpu: 200, memory: 512}
     limits: {cpu: 1000, memory: 1024}
     disk_gib: 0
     images_checked: true
-    resources_source: estimate
+    resources_source: values
 
   - name: airflow
     week: 3

@@ -1,0 +1,27 @@
+# helm upgrade --install spark-operator spark-operator/spark-operator --version 2.5.2 -n spark \
+#   -f deploy/spark-operator/values.yaml
+# Kubeflow Spark Operator 2.5.2, chỉ theo dõi namespace `spark`; job của cả nhóm chạy ở đó.
+image:
+  tag: "2.5.2"
+
+spark:
+  jobNamespaces:
+    - spark
+
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+webhook:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
