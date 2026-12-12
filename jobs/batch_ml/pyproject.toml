@@ -1,0 +1,10 @@
+[project]
+name = "batch-ml"
+version = "0.1.0"
+description = "Job batch nhãn tự động, huấn luyện MLlib và chấm điểm domain"
+requires-python = ">=3.11,<3.12"
+# Phiên bản PySpark phải khớp image Spark chung của P1 (docker/spark/).
+dependencies = ["pyspark>=3.5,<3.6", "scamradar-core", "pymongo>=4.10,<5"]
+
+[tool.uv.sources]
+scamradar-core = { workspace = true }
