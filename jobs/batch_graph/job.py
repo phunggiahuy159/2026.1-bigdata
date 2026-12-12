@@ -49,10 +49,12 @@ def domain_info(spark: SparkSession, domains: DataFrame) -> DataFrame:
 def run_iceberg(spark: SparkSession, run_date: date, source: str, max_degree: int) -> None:
     if os.environ.get("ENSURE_TABLE", "1") == "1":
         ensure_table(spark)
-    enrichment = spark.read.table(ENRICHMENT_TABLE)
-    use_enrichment = source == "enrichment" or (source == "auto" and not enrichment.isEmpty())
+    has_table = spark.catalog.tableExists(ENRICHMENT_TABLE)
+    use_enrichment = source == "enrichment" or (
+        source == "auto" and has_table and not spark.read.table(ENRICHMENT_TABLE).isEmpty()
+    )
     if use_enrichment:
-        edges = infra_edges(enrichment)
+        edges = infra_edges(spark.read.table(ENRICHMENT_TABLE))
     else:
         edges = token_edges(spark.read.table(FEATURES_TABLE))
     print("GRAPH_SOURCE", "enrichment" if use_enrichment else "token", flush=True)
