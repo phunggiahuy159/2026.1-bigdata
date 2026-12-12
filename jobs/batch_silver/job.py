@@ -4,6 +4,7 @@ Trên cụm (Iceberg, catalog mặc định là Lakekeeper; xem jobs/batch_silve
     spark-submit jobs/batch_silver/job.py --start 2026-12-12 --end 2026-12-12
     # RAM nhỏ: chia một ngày theo giờ, mỗi lần một khoảng (MERGE hợp nhất nên không đổi kết quả)
     spark-submit jobs/batch_silver/job.py --start 2026-12-12 --end 2026-12-12 --hours 0-6
+    # lát cắt nhỏ hơn giờ: --hours 6-6.25 (15 phút)
 
 Chạy local trên file mẫu JSON Lines theo schema bronze.ct_certs, ghi Parquet:
     PYTHONPATH=.:libs python -m jobs.batch_silver.job --start 2026-10-20 --end 2026-10-22 \
@@ -65,7 +66,7 @@ def compute_updates(
     norm: Normalizer,
     start: date,
     end: date,
-    hours: tuple[int, int] | None = None,
+    hours: tuple[float, float] | None = None,
 ) -> DataFrame:
     """Các dòng cần MERGE vào silver cho khoảng ngày [start, end] (hoặc giờ [h0, h1) của một ngày).
 
@@ -80,7 +81,7 @@ def run_iceberg(
     start: date,
     end: date,
     norm: Normalizer,
-    hours: tuple[int, int] | None = None,
+    hours: tuple[float, float] | None = None,
 ) -> None:
     if os.environ.get("ENSURE_TABLE", "1") == "1":
         ensure_table(spark)  # silver.cert_domains theo contracts/iceberg, chỉ tạo khi chưa có
@@ -92,9 +93,9 @@ def run_iceberg(
     print("SILVER_ROWS", SILVER_TABLE, spark.table(SILVER_TABLE).count(), flush=True)
 
 
-def parse_hours(text: str) -> tuple[int, int]:
+def parse_hours(text: str) -> tuple[float, float]:
     h0, _, h1 = text.partition("-")
-    return int(h0), int(h1)
+    return float(h0), float(h1)
 
 
 def run_local(
@@ -104,7 +105,7 @@ def run_local(
     start: date,
     end: date,
     norm: Normalizer,
-    hours: tuple[int, int] | None = None,
+    hours: tuple[float, float] | None = None,
 ) -> None:
     new = build_cert_domains(read_bronze_json(spark, source_json), norm, start, end, hours)
     new.write.mode("overwrite").parquet(sink_path)

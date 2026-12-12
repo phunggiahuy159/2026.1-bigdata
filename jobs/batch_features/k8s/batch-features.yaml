@@ -1,6 +1,6 @@
 # Chạy MỘT LẦN, không lặp: silver.cert_domains -> silver.domain_features cho một ngày UTC.
 # RAM nhỏ vì máy dùng chung: driver 1g, đúng 1 executor 1g. Chạy sau batch-silver, từng lần một.
-#   sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-2#' -e 's#@DAY@#2026-12-12#' \
+#   sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-2#' -e 's#@DAY@#2026-12-12#g' \
 #       jobs/batch_features/k8s/batch-features.yaml | kubectl apply -f -
 #   kubectl -n spark delete sparkapplication batch-features    # trước lần chạy kế tiếp
 # Đọc silver 7 ngày (6 ngày trước + ngày D) nên cần silver đã đủ các ngày đó; ngày thiếu thì
