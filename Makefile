@@ -98,4 +98,4 @@ load-collector:
 
 deploy-collector:
 	sed 's|bigd/collector:dev|bigd/collector:$(COLLECTOR_TAG)|' ingestion/k8s/collector.yaml | kubectl apply -f -
-	kubectl rollout status deployment/collector -n ingestion --timeout=3m
+	kubectl get deployment/collector -n ingestion

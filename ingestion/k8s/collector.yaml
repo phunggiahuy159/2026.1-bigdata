@@ -1,5 +1,6 @@
-# make deploy-collector  (kubectl apply, thay image theo COLLECTOR_TAG). 1 replica: CertStream.dev cho
-# tối đa 2 kết nối mỗi IP, và cả cụm kind ra ngoài chung một IP.
+# make deploy-collector  (kubectl apply, thay image theo COLLECTOR_TAG). replicas: 0 cho tới khi có nguồn
+# CertStream mới (CertStream.dev cần API key và đóng ngày 13/12/2026); khi có nguồn thì đặt --url và
+# replicas: 1 (CertStream.dev cho tối đa 2 kết nối mỗi IP, cả cụm kind ra ngoài chung một IP).
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -13,7 +14,7 @@ metadata:
   labels:
     app: collector
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate  # không để hai pod cùng kết nối lúc rolling update
   selector:
