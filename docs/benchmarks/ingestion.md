@@ -57,6 +57,10 @@ Thu thập chỉ chạy 01:00–07:00 giờ VN: CronJob `collect-on` / `collect-
 
 Driver `stream-bronze` bị `OOMKilled` (giới hạn 1 GiB) sau khoảng 15 phút và được chạy lại 23 lần; executor của lần chạy cũ để lại khoảng 25 pod `Completed`. Bộ nhớ cgroup của driver tăng từ 0,93 GB lên sát 1,07 GB. Sau khi (1) chỉ kiểm snapshot đã commit ở batch đầu của mỗi query thay vì quét `.snapshots` mỗi batch, (2) giới hạn trạng thái UI/progress giữ lại, (3) trigger 60 giây (ít snapshot hơn một nửa), bộ nhớ phẳng ở khoảng 0,82 GB và driver chạy liên tục hơn 37 phút. Tổng RAM không tăng.
 
+## Enrichment (12/12/2026, chạy cục bộ, chưa deploy)
+
+Bảng iptoasn `ip2asn-combined` bản 01/11/2026, 719.149 dòng (579.453 khoảng có ASN sau khi bỏ "Not routed"). Nạp mất 3,4 giây, RAM đỉnh 56 MB. Tra thật một domain của IANA (`example.com`) qua resolver hệ thống: 4 truy vấn (A, AAAA, NS, MX) trong 0,18 giây, ASN khớp Cloudflare cho cả IPv4 lẫn IPv6. Ở 20 truy vấn/giây, một lô 2.000 domain tối đa khoảng 400 giây, chưa tính lần nào lỗi sớm ở A (chỉ 1 truy vấn).
+
 ## Dung lượng lưu trữ (ước lượng 23/10/2026)
 
 JSON thô khoảng 1.548 byte/cert (khoảng 49 GB/ngày); Parquet gọn khoảng 57 byte/cert (khoảng 1,8 GB/ngày). Số đo bronze thật ở mục trên.
