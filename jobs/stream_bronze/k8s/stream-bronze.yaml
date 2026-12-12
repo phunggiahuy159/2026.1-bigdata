@@ -1,0 +1,64 @@
+# make deploy-stream-bronze: SparkApplication chạy liên tục Kafka ct.raw -> Iceberg bronze.ct_certs.
+# Theo mẫu deploy/spark/smoke-iceberg.yaml: sparkConf của catalog Lakekeeper và MinIO sao nguyên khối,
+# khoá S3 lấy từ Secret spark-s3. Image nạp vào kind bằng `make load-spark`, code job nằm sẵn ở /opt/app.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: SparkApplication
+metadata:
+  name: stream-bronze
+  namespace: spark
+spec:
+  type: Python
+  mode: cluster
+  image: "bigd/spark:3.5.9-1"
+  imagePullPolicy: Never
+  sparkVersion: "3.5.9"
+  mainApplicationFile: local:///opt/app/jobs/stream_bronze/job.py
+  sparkConf:
+    spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    spark.sql.defaultCatalog: lakekeeper
+    spark.sql.catalog.lakekeeper: org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.lakekeeper.type: rest
+    spark.sql.catalog.lakekeeper.uri: http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog
+    spark.sql.catalog.lakekeeper.warehouse: bigd
+    spark.sql.catalog.lakekeeper.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+    spark.sql.catalog.lakekeeper.s3.endpoint: http://minio.minio.svc:9000
+    spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
+    spark.sql.catalog.lakekeeper.client.region: us-east-1
+    spark.sql.session.timeZone: UTC
+    spark.hadoop.fs.s3a.endpoint: http://minio.minio.svc:9000
+    spark.hadoop.fs.s3a.path.style.access: "true"
+    spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+    spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+    spark.sql.shuffle.partitions: "4"
+    spark.ui.enabled: "false"
+  restartPolicy:  # job streaming chạy mãi: driver chết thì chạy lại, checkpoint trên MinIO giữ vị trí
+    type: Always
+    onSubmissionFailureRetries: 5
+    onSubmissionFailureRetryInterval: 30
+  driver:
+    cores: 1
+    coreLimit: "1"
+    memory: 768m
+    memoryOverhead: 256m
+    serviceAccount: spark-operator-spark
+    envFrom:
+      - secretRef:
+          name: spark-s3
+    env:
+      - name: CHECKPOINT_LOCATION
+        value: s3a://checkpoints/stream_bronze
+      - name: KAFKA_BOOTSTRAP
+        value: bigd-kafka-kafka-bootstrap.kafka.svc:9092
+      - name: TRIGGER_SECONDS
+        value: "30"  # batch lớn hơn thì ít file nhỏ hơn; bảng chia ngày, mỗi batch vài nghìn dòng
+      - name: MAX_OFFSETS_PER_TRIGGER
+        value: "20000"  # batch đầu đọc backlog của ct.raw; 50.000 làm executor 1g bị OOMKilled
+  executor:
+    instances: 1
+    cores: 1
+    coreLimit: "1"
+    memory: 1536m
+    memoryOverhead: 512m
+    envFrom:
+      - secretRef:
+          name: spark-s3
