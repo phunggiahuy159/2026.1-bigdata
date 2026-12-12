@@ -19,7 +19,7 @@ Sơ đồ và lý do chọn: `docs/report/architecture.md` (P1, chưa merge lúc
 certstream-server-rust → collector → Kafka ct.raw ─┬─ stream_bronze → Iceberg bronze.ct_certs ─ batch_silver → batch_features → batch_graph / batch_ml → gold.*
                                       ct.dlq       └─ stream_detect → alerts.v1 + MongoDB domains.speed + Redis
                                                                                               MongoDB domains.batch ← batch_ml
-                                                                                              serving (Streamlit) đọc MongoDB, Redis
+                                                                                              serving (Streamlit) đọc MongoDB
 ```
 
 Hạ tầng: cụm kind `bigd`, Spark 3.5.9 (spark-operator), Iceberg v2 qua Lakekeeper trên MinIO, MongoDB, Redis. Mọi job chạy với RAM nhỏ (driver 1g, 1 executor).
@@ -78,7 +78,7 @@ Nhãn là **nhãn yếu theo luật** (292 dương, 177.249 âm). Tập huấn l
 Hai dòng đầu **không** chứng minh phát hiện được phishing thật (xem mục 7, rò rỉ nhãn). Chuỗi thời gian theo thương hiệu theo giờ: 269 dòng `gold.alert_hourly`, 0 đột biến.
 
 ### 4.6 Serving (P5, `serving/`)
-Dashboard Streamlit đọc MongoDB và Redis; chỉ hiển thị domain dạng vô hiệu hoá, không có liên kết bấm được. Kịch bản demo: `docs/report/demo-script.md`. Chưa có số đo độ trễ của dashboard.
+Dashboard Streamlit đọc MongoDB; chỉ hiển thị domain dạng vô hiệu hoá, không có liên kết bấm được. Kịch bản demo: `docs/report/demo-script.md`. Chưa có số đo độ trễ của dashboard.
 
 ## 5. Đối chiếu checklist Spark của môn
 
