@@ -99,10 +99,23 @@ def sb_holdout(spark: SparkSession, test):
 
 
 def step_train(
-    spark: SparkSession, model_path: str, test_dates: int, sources: list[str] | None = None
+    spark: SparkSession,
+    model_path: str,
+    test_dates: int,
+    sources: list[str] | None = None,
+    holdout_sb: bool = False,
 ) -> None:
     df = training_frame(spark, sources).persist(StorageLevel.MEMORY_AND_DISK)
-    train, test, test_days, split_mode = time_split(df, test_dates)
+    if holdout_sb:
+        ids = test.select("registered_domain").distinct()
+        train = df.join(ids, "registered_domain", "left_anti")
+        test = sb_holdout(spark, with_derived(spark.read.table(FEATURES_TABLE)))
+        train = df.join(
+            test.select("registered_domain").distinct(), "registered_domain", "left_anti"
+        )
+        test_days, split_mode = [], "safe_browsing_holdout"
+    else:
+        train, test, test_days, split_mode = time_split(df, test_dates)
     metrics, best_model, best_key, best_pr = {}, None, None, -1.0
     for kind, feature_set in [("lr", "full"), ("gbt", "full"), ("lr", "no_rule_signals")]:
         key = f"{kind}/{feature_set}"
