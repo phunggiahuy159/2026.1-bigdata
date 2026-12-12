@@ -45,7 +45,7 @@ spec:
     cores: 1
     coreLimit: "1"
     memory: 1g
-    memoryOverhead: 384m
+    memoryOverhead: 768m # bước train giữ nhiều đối tượng py4j; 384m bị OOMKilled ở mô hình thứ ba
     serviceAccount: spark-operator-spark
     envFrom:
       - secretRef:
