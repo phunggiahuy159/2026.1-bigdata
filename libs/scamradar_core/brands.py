@@ -31,9 +31,9 @@ def default_brands_path() -> Path:
     raise FileNotFoundError("không thấy data/reference/brands.yaml; đặt SCAMRADAR_BRANDS")
 
 
-def load_brands(path: str | Path | None = None, include_optional: bool = False) -> list[Brand]:
-    """Thương hiệu `optional: true` (quốc tế) bị bỏ qua trừ khi `include_optional=True`."""
-    data = yaml.safe_load(Path(path or default_brands_path()).read_text(encoding="utf-8"))
+def brands_from_data(data: dict, include_optional: bool = False) -> list[Brand]:
+    """Dựng danh sách Brand từ nội dung brands.yaml đã parse. Thương hiệu `optional: true`
+    (quốc tế) bị bỏ qua trừ khi `include_optional=True`."""
     out = []
     for b in data["brands"]:
         if b.get("optional", False) and not include_optional:
@@ -51,3 +51,13 @@ def load_brands(path: str | Path | None = None, include_optional: bool = False) 
             )
         )
     return out
+
+
+def load_brands_text(text: str, include_optional: bool = False) -> list[Brand]:
+    """Như load_brands nhưng từ chuỗi YAML (để broadcast nội dung file cho executor)."""
+    return brands_from_data(yaml.safe_load(text), include_optional)
+
+
+def load_brands(path: str | Path | None = None, include_optional: bool = False) -> list[Brand]:
+    text = Path(path or default_brands_path()).read_text(encoding="utf-8")
+    return load_brands_text(text, include_optional)
