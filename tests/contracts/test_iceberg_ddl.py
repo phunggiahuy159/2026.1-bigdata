@@ -20,6 +20,7 @@ TABLES = {
     "gold.campaigns": "run_date",
     "gold.brand_daily": "days(day)",
     "gold.vn_daily": "days(day)",
+    "gold.alert_hourly": "days(hour_ts)",
 }
 
 # trường ct.raw -> cột bronze khi tên khác hoặc làm phẳng; None = không lưu

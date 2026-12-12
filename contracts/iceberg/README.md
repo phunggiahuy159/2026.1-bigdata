@@ -28,6 +28,7 @@ Thứ tự tạo: `00_namespaces.sql`, rồi các bảng bất kỳ (không có 
 | `gold.campaigns` | P4 | P5 | `run_date` | (ngày chạy, chiến dịch) |
 | `gold.brand_daily` | P4 | P5 | `days(day)` | (ngày, thương hiệu) |
 | `gold.vn_daily` | P4 | P5 | `days(day)` | (ngày, CA phát hành) |
+| `gold.alert_hourly` | P5 | P5 | `days(hour_ts)` | (giờ UTC, thương hiệu) |
 
 ## Cách ghi chạy lại được
 
