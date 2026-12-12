@@ -84,6 +84,7 @@ def test_creates_five_secrets_with_private_temp_files(sandbox):
         "catalog-encryption",
         "mongodb-credentials",
         "mongodb-app",
+        "spark-s3",
         "redis-auth",
     ]
     assert set(read["modes"].split()) == {"600"}
@@ -112,7 +113,13 @@ def test_existing_secret_is_not_overwritten(sandbox):
     result, read = sandbox(existing=["catalog-encryption", "catalog-postgres"])
     assert result.returncode == 0, result.stderr
     created = [line.split()[3] for line in read["log"].splitlines() if line.startswith("create")]
-    assert created == ["minio-credentials", "mongodb-credentials", "mongodb-app", "redis-auth"]
+    assert created == [
+        "minio-credentials",
+        "mongodb-credentials",
+        "mongodb-app",
+        "spark-s3",
+        "redis-auth",
+    ]
     assert "bỏ qua" in result.stdout
     assert ENV_VALUES["CATALOG_ENCRYPTION_KEY"] not in read["capture"]
 

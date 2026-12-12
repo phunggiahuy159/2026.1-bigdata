@@ -86,5 +86,10 @@ create_secret data mongodb-app \
   "MONGO_INITDB_DATABASE=scamradar" \
   "USERDB_USER=scamradar_app" \
   "USERDB_PASSWORD=${V[MONGODB_APP_PASSWORD]}"
+# Khoá S3 cho Spark (namespace spark): driver/executor đọc từ biến môi trường. Hiện dùng tài khoản gốc
+# MinIO như warehouse của catalog; tuần bảo mật chuyển sang tài khoản riêng theo bucket.
+create_secret spark spark-s3 \
+  "AWS_ACCESS_KEY_ID=${V[MINIO_ROOT_USER]}" \
+  "AWS_SECRET_ACCESS_KEY=${V[MINIO_ROOT_PASSWORD]}"
 create_secret data redis-auth \
   "auth.conf=requirepass ${V[REDIS_PASSWORD]}"

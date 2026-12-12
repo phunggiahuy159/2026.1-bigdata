@@ -96,6 +96,21 @@ Việc còn lại: cấu hình catalog `rest` trong image Spark và kiểm đọ
 - User ứng dụng chỉ được script init của chart tạo ở lần khởi tạo đầu trên volume trống. Volume đã
   khởi tạo từ trước thì tạo tay bằng mongosh (`db.getSiblingDB("scamradar").createUser(...)`).
 
+## Tuần 2: Spark Operator và image Spark (namespace `spark`)
+
+- `make deploy-spark-operator`: Kubeflow Spark Operator 2.5.2, chỉ theo dõi namespace `spark`
+  (`deploy/spark-operator/values.yaml`). Khoá S3 cho job nằm ở Secret `spark-s3` (`make secrets`).
+- `make build-spark load-spark`: image `bigd/spark:3.5.9-1` (`docker/spark/`): Spark 3.5.9 Java 17
+  Python 3.10 khớp pyspark 3.5.9; Iceberg 1.10.1 (runtime + aws-bundle), Kafka connector 3.5.9,
+  hadoop-aws 3.3.4, GraphFrames 0.12.3. Mọi jar ghim sha256 trong `docker/spark/jars.txt`. Code
+  `jobs/`, `libs/` được copy vào `/opt/app`, `PYTHONPATH=/opt/app:/opt/app/libs`.
+- Mẫu SparkApplication: `deploy/spark/smoke-iceberg.yaml`. Ở cluster mode K8s mount ConfigMap đè
+  `/opt/spark/conf`, nên `spark-defaults.conf` trong image không có tác dụng: block `sparkConf`
+  (catalog `lakekeeper`, `spark.sql.defaultCatalog`, MinIO) phải sao vào mỗi SparkApplication.
+- `make smoke-spark`: tạo, ghi, đọc lại, xoá bảng `smoke.ping` trong warehouse `bigd`. Client Spark
+  xác thực S3 bằng khoá trong biến môi trường (S3FileIO với endpoint MinIO), không qua remote signing.
+- Image nạp vào kind bằng `kind load` nên SparkApplication dùng `imagePullPolicy: Never`.
+
 ## Điểm cần Minh quyết định
 
 1. **MinIO**: `quay.io/minio/minio` và `quay.io/minio/mc` (mặc định của chart 5.4.0) không còn

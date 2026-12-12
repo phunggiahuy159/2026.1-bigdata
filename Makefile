@@ -6,9 +6,13 @@ MINIO_VERSION := 5.4.0
 LAKEKEEPER_VERSION := 0.12.0
 MONGODB_VERSION := 0.8.4
 REDIS_VERSION := 2.4.8
+SPARK_OPERATOR_VERSION := 2.5.2
+SPARK_IMAGE_TAG := 3.5.9-1
+SPARK_IMAGE := bigd/spark:$(SPARK_IMAGE_TAG)
+KIND_CLUSTER ?= bigd
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
-	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core
+	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis build-spark load-spark deploy-spark-operator smoke-spark deploy-core
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
@@ -25,6 +29,7 @@ helm-repos:
 	helm repo add minio https://charts.min.io/
 	helm repo add lakekeeper https://lakekeeper.github.io/lakekeeper-charts/
 	helm repo add groundhog2k https://groundhog2k.github.io/helm-charts/
+	helm repo add spark-operator https://kubeflow.github.io/spark-operator
 	helm repo update
 
 render-core:
@@ -38,6 +43,8 @@ render-core:
 		-f deploy/mongodb/values.yaml > /dev/null
 	helm template redis groundhog2k/redis --version $(REDIS_VERSION) -n data \
 		-f deploy/redis/values.yaml > /dev/null
+	helm template spark-operator spark-operator/spark-operator --version $(SPARK_OPERATOR_VERSION) \
+		-n spark -f deploy/spark-operator/values.yaml > /dev/null
 
 storage-dirs:
 	mkdir -p $(BIGD_DATA)
@@ -81,5 +88,21 @@ deploy-mongo:
 deploy-redis:
 	helm upgrade --install redis groundhog2k/redis --version $(REDIS_VERSION) -n data \
 		-f deploy/redis/values.yaml --wait --timeout 5m
+
+build-spark:
+	docker build -f docker/spark/Dockerfile -t $(SPARK_IMAGE) .
+
+load-spark:
+	kind load docker-image $(SPARK_IMAGE) --name $(KIND_CLUSTER)
+
+deploy-spark-operator:
+	helm upgrade --install spark-operator spark-operator/spark-operator \
+		--version $(SPARK_OPERATOR_VERSION) -n spark -f deploy/spark-operator/values.yaml \
+		--wait --timeout 5m
+
+# Job thử: tạo, ghi, đọc lại bảng Iceberg trong warehouse bigd (bảng smoke.ping)
+smoke-spark:
+	kubectl delete sparkapplication smoke-iceberg -n spark --ignore-not-found
+	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
 
 deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis
