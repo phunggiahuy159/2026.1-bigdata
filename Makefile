@@ -16,7 +16,8 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
 	build-spark load-spark deploy-spark-operator smoke-spark \
-	secrets-stream-detect deploy-stream-detect
+	secrets-stream-detect deploy-stream-detect \
+	deploy-stream-bronze deploy-bronze-maintenance bronze-size
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
@@ -30,6 +31,9 @@ help:
 	@echo "load-collector   kind load image collector vào cụm $(KIND_CLUSTER) (đụng cụm)"
 	@echo "deploy-certstream-server  áp certstream-server-rust (nguồn CertStream trong cụm) (đụng cụm)"
 	@echo "deploy-collector áp Deployment collector, thay image theo COLLECTOR_TAG (đụng cụm)"
+	@echo "deploy-stream-bronze  áp SparkApplication stream_bronze (Kafka ct.raw -> bronze.ct_certs) (đụng cụm)"
+	@echo "deploy-bronze-maintenance  áp ScheduledSparkApplication dọn bronze hằng ngày (đụng cụm)"
+	@echo "bronze-size    in dung lượng bronze, checkpoint và Kafka trên đĩa (chỉ đọc, đụng cụm)"
 	@echo "deploy-core    cài namespace, storage, Kafka, MinIO, catalog, topic (đụng cụm)"
 
 helm-repos:
@@ -136,3 +140,17 @@ deploy-collector:
 deploy-certstream-server:
 	kubectl apply -f ingestion/k8s/certstream-server.yaml
 	kubectl rollout status deployment/certstream-server -n ingestion --timeout=5m
+
+deploy-stream-bronze:
+	kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
+	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
+
+deploy-bronze-maintenance:
+	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' jobs/stream_bronze/k8s/bronze-maintenance.yaml | kubectl apply -f -
+
+# Dung lượng (KB) của warehouse (gồm bronze.ct_certs), checkpoint trên MinIO và dữ liệu Kafka.
+# Đo mỗi giờ: 0 * * * * make -C <repo> bronze-size >> ~/bigd/work/p2/bronze-size.log
+bronze-size:
+	@echo "$$(date -u +%FT%TZ) warehouse_kb=$$(kubectl exec -n minio deploy/minio -- du -sk /export/warehouse | cut -f1)" \
+		"checkpoints_kb=$$(kubectl exec -n minio deploy/minio -- du -sk /export/checkpoints | cut -f1)" \
+		"kafka_kb=$$(kubectl exec -n kafka bigd-kafka-broker-0 -- du -sk /var/lib/kafka/data | cut -f1)"

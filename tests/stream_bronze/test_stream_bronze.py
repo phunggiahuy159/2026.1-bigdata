@@ -77,7 +77,6 @@ def test_good_rows_map_to_bronze(spark):
         (good_value(sha256="XYZ"), "invalid_field"),
         (good_value(update_type="Other"), "invalid_field"),
         (good_value(cert_index=-5), "invalid_field"),
-        (good_value(all_domains=[]), "invalid_field"),
         (good_value(all_domains=["a.example.com", ""]), "invalid_field"),
         (good_value(not_before=None), "missing_field"),
     ],
@@ -184,3 +183,12 @@ def test_query_id_available_inside_foreach_batch_and_stable_per_checkpoint(spark
     assert first_seen and first_seen[0] == first_id  # local property đúng là id của query
     assert run(tmp_path / "ck1")[1] == first_id  # khởi động lại cùng checkpoint: id giữ nguyên
     assert run(tmp_path / "ck2")[1] != first_id  # checkpoint mới: id mới
+
+
+def test_cert_without_names_is_kept_in_bronze(spark):
+    """CertStream có cert không có tên (CN/SAN rỗng): dữ liệu hợp lệ, không được vào DLQ."""
+    df = kafka_df(spark, [good_value(all_domains=[], subject={"CN": None})])
+    validated = with_validation(parse_kafka(df))
+    rows = to_bronze(validated).collect()
+    assert len(rows) == 1 and rows[0]["all_domains"] == []
+    assert to_dlq(validated).count() == 0

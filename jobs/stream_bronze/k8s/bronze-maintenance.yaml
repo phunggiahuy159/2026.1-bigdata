@@ -1,0 +1,61 @@
+# make deploy-bronze-maintenance: mỗi ngày 03:00 UTC xoá bronze cũ hơn 3 ngày, gộp file nhỏ, expire snapshot
+# và dọn file mồ côi (jobs/stream_bronze/maintenance.py). Đĩa máy chủ ít chỗ nên bronze phải giữ nhỏ.
+# Chạy tay một lần: kubectl create -f <(sed ... ) hoặc đổi schedule; chỉ in dung lượng: thêm --report-only.
+apiVersion: sparkoperator.k8s.io/v1beta2
+kind: ScheduledSparkApplication
+metadata:
+  name: bronze-maintenance
+  namespace: spark
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulRunHistoryLimit: 3
+  failedRunHistoryLimit: 3
+  template:
+    type: Python
+    mode: cluster
+    image: "@SPARK_IMAGE@"
+    imagePullPolicy: Never
+    sparkVersion: "3.5.9"
+    mainApplicationFile: local:///opt/app/jobs/stream_bronze/maintenance.py
+    arguments: ["--keep-days", "3"]
+    sparkConf:
+      spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+      spark.sql.defaultCatalog: lakekeeper
+      spark.sql.catalog.lakekeeper: org.apache.iceberg.spark.SparkCatalog
+      spark.sql.catalog.lakekeeper.type: rest
+      spark.sql.catalog.lakekeeper.uri: http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog
+      spark.sql.catalog.lakekeeper.warehouse: bigd
+      spark.sql.catalog.lakekeeper.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+      spark.sql.catalog.lakekeeper.s3.endpoint: http://minio.minio.svc:9000
+      spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
+      spark.sql.catalog.lakekeeper.client.region: us-east-1
+      spark.sql.session.timeZone: UTC
+      # remove_orphan_files liệt kê file bằng Hadoop FileSystem, mà đường dẫn Iceberg dùng scheme s3://
+      spark.hadoop.fs.s3.impl: org.apache.hadoop.fs.s3a.S3AFileSystem
+      spark.hadoop.fs.s3a.endpoint: http://minio.minio.svc:9000
+      spark.hadoop.fs.s3a.path.style.access: "true"
+      spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
+      spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
+      spark.sql.shuffle.partitions: "4"
+      spark.ui.enabled: "false"
+    restartPolicy:
+      type: Never
+    driver:
+      cores: 1
+      coreLimit: "1"
+      memory: 768m
+      memoryOverhead: 256m
+      serviceAccount: spark-operator-spark
+      envFrom:
+        - secretRef:
+            name: spark-s3
+    executor:
+      instances: 1
+      cores: 1
+      coreLimit: "1"
+      memory: 1g
+      memoryOverhead: 256m
+      envFrom:
+        - secretRef:
+            name: spark-s3

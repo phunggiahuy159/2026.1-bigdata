@@ -10,6 +10,7 @@ không nằm trong code. Biến môi trường:
   CHECKPOINT_LOCATION bắt buộc, ví dụ s3a://checkpoints/stream_bronze
   TRIGGER_SECONDS     mặc định 10;  MAX_OFFSETS_PER_TRIGGER tuỳ chọn
   STARTING_OFFSETS    mặc định earliest (chỉ dùng khi chưa có checkpoint)
+  ENSURE_TABLE        mặc định 1: tạo namespace bronze và bảng nếu chưa có
 
 Giả định: image Spark copy code vào một thư mục và đặt PYTHONPATH chứa thư mục gốc đó, để
 `import jobs.stream_bronze` chạy được (spark-submit chỉ thêm thư mục của script).
@@ -21,6 +22,7 @@ import os
 
 from pyspark.sql import SparkSession
 
+from jobs.stream_bronze.ddl import ensure_table
 from jobs.stream_bronze.sink import IcebergSink, kafka_dlq_writer, process_batch
 
 JOB_NAME = "stream_bronze"
@@ -47,6 +49,8 @@ def main() -> None:
         .config("spark.sql.session.timeZone", "UTC")
         .getOrCreate()
     )
+    if os.environ.get("ENSURE_TABLE", "1") == "1":
+        ensure_table(spark)  # bronze.ct_certs theo contracts/iceberg, chỉ tạo khi chưa có
     sink = IcebergSink(spark, os.environ.get("BRONZE_TABLE", "bronze.ct_certs"), JOB_NAME)
     dlq = kafka_dlq_writer(bootstrap, os.environ.get("DLQ_TOPIC", "ct.dlq"))
 
