@@ -114,7 +114,8 @@ An toàn: không có link bấm được; test tự quét mọi trang tìm domai
 
 ## 9. Nhãn và mô hình
 
-- Chưa có khoá Safe Browsing và nhãn tay → **nhãn yếu theo luật** (`labeling/RULES.md`): 177.249 benign, 292 phishing.
+- Nhãn chính vẫn là **nhãn yếu theo luật** (`labeling/RULES.md`): 177.249 benign, 292 phishing.
+- Safe Browsing (chỉ gửi chuỗi URL tới API của Google, không mở domain): tra 11.419 domain theo lô 500, Google đánh dấu **11** domain (0,10%, `SOCIAL_ENGINEERING`); ghi 3.008 nhãn (11 phishing, 2.997 benign yếu). "Không bị đánh dấu" không được coi là sạch.
 - Spark MLlib: Pipeline (điền thiếu, ghép vector, chuẩn hoá) + CrossValidator 3 fold theo PR-AUC; LogisticRegression và GBT.
 - Chấm điểm: 282.254 domain ghi vào `gold.domain_scores` và khối `batch` của MongoDB theo quy tắc hợp nhất trong contract.
 
@@ -129,7 +130,8 @@ An toàn: không có link bấm được; test tự quét mọi trang tìm domai
 | LogisticRegression | **bỏ tín hiệu của luật** | 0,379 | 0,93 | 0,21 |
 
 - **Rò rỉ nhãn:** nhãn sinh từ chính các đặc trưng mô hình nhìn thấy, nên điểm gần 1,0 chỉ chứng tỏ mô hình **bắt chước luật**, không chứng tỏ bắt được lừa đảo thật.
-- Dòng cuối là ước lượng trung thực hơn: chỉ bắt 13/62 mẫu dương.
+- Dòng cuối là ước lượng trung thực hơn: chỉ bắt 13/62 mẫu dương (bản nhãn gộp: PR-AUC 0,262, recall 0,19).
+- **Nhãn độc lập chưa sửa được rò rỉ:** thêm Safe Browsing chỉ thêm 11 mẫu dương nên kết quả gần như cũ. Test bằng nhãn Google: mô hình huấn luyện bằng luật bỏ sót **0/3** mẫu dương có đặc trưng. Ba mẫu quá ít để ước lượng độ chính xác, chỉ cho thấy điểm cao ở trên không chuyển sang nhãn thật.
 - Chia train/test theo **băm domain** vì mới có một ngày đặc trưng; có từ hai ngày sẽ tự chia theo thời gian.
 
 ---
@@ -154,7 +156,7 @@ An toàn: không có link bấm được; test tự quét mọi trang tìm domai
 
 ## 13. Hạn chế (nói thẳng)
 
-- Nhãn yếu: chưa có Safe Browsing và nhãn tay có gán chéo; chưa so với baseline luật của tầng speed.
+- Nhãn yếu: Safe Browsing mới có 11 mẫu dương (domain mới chưa vào danh sách của Google); chưa có nhãn tay gán chéo; chưa so với baseline luật của tầng speed.
 - Lịch sử ngắn: một ngày đặc trưng có nhãn; chưa chia theo thời gian, chưa phân tích đột biến 11/11.
 - Độ trễ stream và khôi phục sau khi giết driver chưa đo.
 - Chiến dịch dùng nguồn dự phòng `token`; bộ so khớp thương hiệu còn nhiễu với từ khoá ngắn.
@@ -166,6 +168,6 @@ An toàn: không có link bấm được; test tự quét mọi trang tìm domai
 
 - Pipeline hoàn chỉnh từ chứng chỉ đến dashboard, chạy trên cụm nhỏ, mọi tầng có số đo thật.
 - Điều tin được: kiến trúc, hợp đồng dữ liệu, an toàn hiển thị. Điều chưa tin được: độ chính xác phát hiện thật.
-- Tiếp theo: khoá Safe Browsing và nhãn tay → so với baseline luật → chia theo thời gian → ngưỡng ghi điểm batch.
+- Tiếp theo: tra lại Safe Browsing sau vài ngày và thêm nhãn tay → so với baseline luật → chia theo thời gian → ngưỡng ghi điểm batch.
 
 **Cảm ơn! Hỏi đáp.**
