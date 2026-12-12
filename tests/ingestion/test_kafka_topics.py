@@ -56,3 +56,17 @@ def test_cluster_reference_matches_deploy():
             doc["spec"]["replicas"]
             == CLUSTER["spec"]["kafka"]["config"]["default.replication.factor"]
         )
+
+
+def test_ct_raw_size_cap_under_6_gib():
+    """Đĩa node hạn chế: (retention.bytes + 1 segment đang ghi) x số partition <= 6 GiB."""
+    spec = TOPICS["ct.raw"]["spec"]
+    cfg = spec["config"]
+    worst = spec["partitions"] * (cfg["retention.bytes"] + cfg["segment.bytes"])
+    assert worst <= 6 * 1024**3
+    assert cfg["segment.bytes"] <= cfg["retention.bytes"] // 4  # segment nhỏ thì mới xoá kịp
+
+
+def test_dlq_is_capped_too():
+    cfg = TOPICS["ct.dlq"]["spec"]["config"]
+    assert cfg["retention.bytes"] > cfg["segment.bytes"] > 0

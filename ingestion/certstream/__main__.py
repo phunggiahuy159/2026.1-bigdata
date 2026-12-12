@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import time
 
 from .client import DEFAULT_URL, Collector
+from .metrics import serve_metrics
 from .sinks import make_sink
 
 
@@ -16,12 +18,20 @@ def main() -> None:
     p.add_argument("--url", default=DEFAULT_URL)
     p.add_argument("--sink", default="stdout", help="stdout | jsonl:<thư mục> | kafka:<bootstrap>")
     p.add_argument("--collector-id")
+    p.add_argument(
+        "--metrics-port",
+        type=int,
+        default=int(os.environ.get("METRICS_PORT", "0")),
+        help="cổng HTTP cho /metrics và /healthz (0 = tắt)",
+    )
     p.add_argument("--seconds", type=float, help="dừng sau ngần này giây (mặc định chạy mãi)")
     args = p.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     sink = make_sink(args.sink)
     col = Collector(sink, url=args.url, collector_id=args.collector_id)
+    if args.metrics_port:
+        serve_metrics(col, sink, args.metrics_port)
     t0 = time.monotonic()
     try:
         asyncio.run(col.run(args.seconds))
