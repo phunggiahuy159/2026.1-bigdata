@@ -9,6 +9,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "batch-features",
     "batch-silver",
     "ingestion",
     "labeling",
@@ -67,9 +68,26 @@ wheels = [
 ]
 
 [[package]]
+name = "batch-features"
+version = "0.1.0"
+source = { virtual = "jobs/batch_features" }
+dependencies = [
+    { name = "batch-silver" },
+    { name = "pyspark" },
+    { name = "scamradar-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "batch-silver", editable = "jobs/batch_silver" },
+    { name = "pyspark", specifier = ">=3.5,<3.6" },
+    { name = "scamradar-core", editable = "libs/scamradar_core" },
+]
+
+[[package]]
 name = "batch-silver"
 version = "0.1.0"
-source = { virtual = "jobs/batch_silver" }
+source = { editable = "jobs/batch_silver" }
 dependencies = [
     { name = "pyspark" },
     { name = "scamradar-core" },
