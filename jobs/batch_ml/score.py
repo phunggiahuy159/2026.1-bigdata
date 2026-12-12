@@ -50,7 +50,7 @@ def score_frame(
 
 
 def batch_block(row: dict[str, Any]) -> dict[str, Any]:
-    """Dòng gold.domain_scores (+ scored_ms) -> khối `batch` (campaign_id, anomaly_cluster: null)."""
+    """Dòng gold.domain_scores (+ scored_ms) -> khối `batch` (campaign_id, cluster: null)."""
     return {
         "score_date": str(row["score_date"]),
         "score": int(row["score"]),
