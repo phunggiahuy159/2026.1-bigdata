@@ -1,0 +1,108 @@
+# make deploy-collect-schedule. Thu thập theo đợt: certstream-server và collector chỉ chạy 01:00-07:00
+# giờ VN mỗi ngày (giảm băng thông ~177 GB/ngày và tải máy dùng chung). Hai CronJob scale hai Deployment
+# về 1 (bật) hoặc 0 (tắt). Bật tay để thử: make collect-on, make collect-off.
+# Lưu ý: `make deploy-collector` / `deploy-certstream-server` áp lại replicas: 1; chạy xong ngoài giờ thì
+# `make collect-off`.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: collect-scaler
+  namespace: ingestion
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: collect-scaler
+  namespace: ingestion
+rules:
+  # chỉ đọc và scale đúng hai Deployment này, không quyền nào khác
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["certstream-server", "collector"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["certstream-server", "collector"]
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: collect-scaler
+  namespace: ingestion
+subjects:
+  - kind: ServiceAccount
+    name: collect-scaler
+    namespace: ingestion
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: collect-scaler
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: collect-on
+  namespace: ingestion
+spec:
+  schedule: "0 1 * * *"
+  timeZone: Asia/Ho_Chi_Minh
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          serviceAccountName: collect-scaler
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+          containers:
+            - name: kubectl
+              # kubectl v1.36.0 (cụm v1.37), ghim digest của manifest list
+              image: registry.k8s.io/kubectl:v1.36.0@sha256:63e5e76b746bb8b891a94968d380736c035e768dab0d56ddad1f50c750a4be39
+              args: ["scale", "--replicas=1", "-n", "ingestion", "deployment/certstream-server", "deployment/collector"]
+              resources:
+                requests: {cpu: 5m, memory: 16Mi}
+                limits: {memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: collect-off
+  namespace: ingestion
+spec:
+  schedule: "0 7 * * *"
+  timeZone: Asia/Ho_Chi_Minh
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          serviceAccountName: collect-scaler
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+          containers:
+            - name: kubectl
+              image: registry.k8s.io/kubectl:v1.36.0@sha256:63e5e76b746bb8b891a94968d380736c035e768dab0d56ddad1f50c750a4be39
+              # tắt collector trước để nó không báo lỗi kết nối khi server biến mất
+              args: ["scale", "--replicas=0", "-n", "ingestion", "deployment/collector", "deployment/certstream-server"]
+              resources:
+                requests: {cpu: 5m, memory: 16Mi}
+                limits: {memory: 64Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
