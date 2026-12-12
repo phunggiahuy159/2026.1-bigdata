@@ -87,6 +87,7 @@ def test_makefile_versions_match_services():
         "LAKEKEEPER_VERSION": by_name["iceberg-catalog"],
         "MONGODB_VERSION": by_name["mongodb"],
         "REDIS_VERSION": by_name["redis"],
+        "SPARK_OPERATOR_VERSION": by_name["spark-operator"],
     }
 
 
