@@ -82,7 +82,14 @@ def assert_clean(texts, where):
 
 
 def test_no_page_shows_a_clickable_link_or_raw_value():
-    for name in ("feed_page", "alert_page", "domain_page", "merge_page", "vn_page"):
+    for name in (
+        "feed_page",
+        "alert_page",
+        "domain_page",
+        "merge_page",
+        "campaign_page",
+        "vn_page",
+    ):
         assert_clean(shown_text(run_page(name)), name)
 
 
@@ -118,6 +125,9 @@ def _empty_script(name):
         def domain(self, _):
             return None
 
+        def campaigns(self, **_):
+            return []
+
     original = pages.repository
     pages.repository = lambda: Empty()
     try:
@@ -127,7 +137,14 @@ def _empty_script(name):
 
 
 def test_pages_survive_empty_data():
-    for name in ("feed_page", "alert_page", "domain_page", "merge_page", "vn_page"):
+    for name in (
+        "feed_page",
+        "alert_page",
+        "domain_page",
+        "merge_page",
+        "campaign_page",
+        "vn_page",
+    ):
         at = AppTest.from_function(_empty_script, args=(name,), default_timeout=30).run()
         assert not at.exception, name
 
@@ -162,7 +179,14 @@ def _failing_script(name):
 
 
 def test_connection_error_is_reported_without_leaking_the_uri():
-    for name in ("feed_page", "alert_page", "domain_page", "merge_page", "vn_page"):
+    for name in (
+        "feed_page",
+        "alert_page",
+        "domain_page",
+        "merge_page",
+        "campaign_page",
+        "vn_page",
+    ):
         at = AppTest.from_function(_failing_script, args=(name,), default_timeout=30).run()
         assert not at.exception, name
         assert at.error, name
@@ -208,3 +232,14 @@ def test_merge_page_shows_both_layers_and_filters():
     assert not at.exception
     assert set(at.dataframe[0].value["Trạng thái"]) == {"speed_only"}
     assert set(at.dataframe[0].value["Nguồn"]) == {"speed"}
+
+
+def test_campaign_page_shows_latest_run_only_and_is_clean():
+    at = run_page("campaign_page")
+    assert not at.exception
+    assert int(at.metric[0].value) == 2  # chiến dịch run_date cũ không hiện
+    assert "c-old" not in [str(r) for r in at.selectbox[0].options]
+    text = "\n".join(shown_text(at))
+    assert "192.0.2.10" not in text and "fake-bank-a.example" not in text
+    assert "192[.]0[.]2[.]10" in text and "hxxps://fake-bank-a[.]example" in text
+    assert not at.get("link_button")

@@ -46,8 +46,12 @@ class FakeCollection:
         self.queries.append(query or {})
         return FakeCursor([d for d in self.docs if self._match(d, query or {})])
 
-    def find_one(self, query):
-        return next(iter(self.find(query)), None)
+    def find_one(self, query, sort=None, projection=None):
+        cursor = self.find(query)
+        if sort:
+            field, direction = sort[0]
+            cursor.sort(field, direction)
+        return next(iter(cursor), None)
 
     def distinct(self, field):
         return sorted({d.get(field) for d in self.docs}, key=str)
@@ -64,6 +68,7 @@ def repo():
     db = FakeDb(
         alerts=FakeCollection(sample.alerts(limit=1000)[::-1]),
         domains=FakeCollection(sample.domains()),
+        campaigns=FakeCollection(sample._load("campaigns")),
     )
     return MongoRepository(db), db
 
@@ -118,3 +123,15 @@ def test_get_repository_selects_source(monkeypatch):
     assert isinstance(repo, MongoRepository)
     monkeypatch.setenv("SCAMRADAR_DATA", "sample")
     assert isinstance(get_repository(), SampleRepository)
+
+
+def test_campaigns_read_only_latest_run_date_largest_first(repo):
+    r, db = repo
+    got = r.campaigns()
+    assert [c["_id"] for c in got] == ["c-sample-1", "c-sample-2"]
+    assert db["campaigns"].queries[-1] == {"run_date": "2026-12-12"}
+    assert [c["_id"] for c in r.campaigns(limit=1)] == ["c-sample-1"]
+
+
+def test_campaigns_empty_collection():
+    assert MongoRepository(FakeDb(campaigns=FakeCollection([]))).campaigns() == []

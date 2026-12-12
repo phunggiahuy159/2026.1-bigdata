@@ -58,7 +58,7 @@
       "type": "array",
       "items": {
         "type": "integer",
-        "x-bsonType": "int"
+        "x-bsonType": "long"
       }
     },
     "hub_node": {

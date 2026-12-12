@@ -157,3 +157,16 @@ def test_merge_rows_batch_overrides_speed_and_reports_difference():
     assert rows[0]["Chênh (batch - speed)"] == 50 and rows[1]["Chênh (batch - speed)"] is None
     assert all(r["Domain"].startswith("a[.]") or "[.]" in r["Domain"] for r in rows)
     assert [r["Nguồn"] for r in merge_rows([both, speed], status="speed_only")] == ["speed"]
+
+
+def test_campaign_views_defang_everything():
+    from serving.app.views import campaign_detail, campaign_rows
+
+    c = {"_id": "c1", "run_date": "2026-12-12", "domain_count": 1, "domains": ["abc.example"],
+         "brands": ["acb"], "shared_ips": ["192.0.2.1"], "shared_nameservers": ["ns.abc.example"],
+         "asns": [64500], "hub_node": "192.0.2.1", "hub_rank": 0.5,
+         "first_seen_ts": None, "last_seen_ts": None}  # fmt: skip
+    d = campaign_detail(c)
+    assert d["domains"] == ["hxxps://abc[.]example"] and d["shared_ips"] == ["192[.]0[.]2[.]1"]
+    assert d["shared_nameservers"] == ["ns[.]abc[.]example"]
+    assert campaign_rows([c])[0]["Hạ tầng trung tâm"] == "192[.]0[.]2[.]1"

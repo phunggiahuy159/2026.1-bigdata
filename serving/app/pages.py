@@ -4,6 +4,8 @@ from serving.app.data import Repository, get_repository
 from serving.app.views import (
     alert_detail,
     alert_options,
+    campaign_detail,
+    campaign_rows,
     domain_detail,
     domain_options,
     feed_rows,
@@ -132,3 +134,24 @@ def merge_page() -> None:
         st.info("Không có domain nào khớp.")
         return
     st.dataframe(rows, hide_index=True, width="stretch")
+
+
+def campaign_page() -> None:
+    st.title("Chiến dịch")
+    st.caption(NOTE)
+    campaigns = load(lambda repo: repo.campaigns(limit=200))
+    if not campaigns:
+        st.info("Chưa có chiến dịch nào (job batch_graph chưa chạy hoặc chưa đồng bộ).")
+        return
+    st.metric("Số chiến dịch (lần chạy mới nhất)", len(campaigns))
+    st.dataframe(campaign_rows(campaigns), hide_index=True, width="stretch")
+    ids = [c["_id"] for c in campaigns]
+    choice = st.selectbox("Chi tiết chiến dịch", ids)
+    detail = campaign_detail(next(c for c in campaigns if c["_id"] == choice))
+    st.text(f"Chạy ngày: {detail['run_date']}")
+    st.text("Thương hiệu: " + (", ".join(detail["brands"]) or "không rõ"))
+    st.text("IP chung: " + (", ".join(detail["shared_ips"]) or "không có"))
+    st.text("Nameserver chung: " + (", ".join(detail["shared_nameservers"]) or "không có"))
+    st.text("ASN: " + (", ".join(map(str, detail["asns"])) or "không có"))
+    st.text("Domain trong chiến dịch:")
+    st.dataframe({"Domain": detail["domains"]}, hide_index=True, width="stretch")

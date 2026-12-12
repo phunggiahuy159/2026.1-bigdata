@@ -2,6 +2,7 @@
 
     spark-submit jobs/batch_ml/job.py label --start 2026-12-11 --end 2026-12-12
     spark-submit jobs/batch_ml/job.py train --model-path s3a://models/domain_clf/v1
+    spark-submit jobs/batch_ml/job.py campaigns            # gold.campaigns -> MongoDB campaigns
     spark-submit jobs/batch_ml/job.py score --day 2026-12-12 --model-path s3a://models/domain_clf/v1
 
 Cấu hình qua biến môi trường: FEATURES_TABLE (silver.domain_features), LABELS_TABLE (silver.labels),
@@ -24,6 +25,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
 from jobs.batch_ml.autolabel import pick_best_label, rule_labels
+from jobs.batch_ml.campaigns import campaign_document, sync_campaigns
 from jobs.batch_ml.ddl import ensure_tables
 from jobs.batch_ml.model import evaluate, fit_cv, time_split, with_derived
 from jobs.batch_ml.score import score_frame, write_mongo
@@ -31,6 +33,7 @@ from jobs.batch_ml.score import score_frame, write_mongo
 FEATURES_TABLE = os.environ.get("FEATURES_TABLE", "silver.domain_features")
 LABELS_TABLE = os.environ.get("LABELS_TABLE", "silver.labels")
 SCORES_TABLE = os.environ.get("SCORES_TABLE", "gold.domain_scores")
+CAMPAIGNS_TABLE = os.environ.get("CAMPAIGNS_TABLE", "gold.campaigns")
 MIN_CONFIDENCE = 0.6
 
 
@@ -100,6 +103,29 @@ def step_score(spark: SparkSession, day: date, model_path: str, version: str) ->
     print("SCORED", day, scores.count(), "mongo" if uri else "no-mongo", flush=True)
 
 
+def step_campaigns(spark: SparkSession, run_date: date | None) -> None:
+    """gold.campaigns (run_date mới nhất hoặc --run-date) -> MongoDB campaigns."""
+    from pymongo import MongoClient
+
+    table = spark.read.table(CAMPAIGNS_TABLE)
+    day = run_date or table.agg(F.max("run_date")).first()[0]
+    if day is None:
+        print("CAMPAIGNS none", flush=True)
+        return
+    rows = table.where(F.col("run_date") == F.lit(day)).select(
+        "*",
+        F.expr("unix_millis(first_seen_ts)").alias("first_seen_ts_ms"),
+        F.expr("unix_millis(last_seen_ts)").alias("last_seen_ts_ms"),
+    )
+    client = MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=10000)
+    try:
+        docs = (campaign_document(r.asDict()) for r in rows.toLocalIterator())
+        result = sync_campaigns(client["scamradar"]["campaigns"], docs, str(day))
+    finally:
+        client.close()
+    print("CAMPAIGNS", day, result, flush=True)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="step", required=True)
@@ -113,12 +139,16 @@ def main() -> None:
     c.add_argument("--day", type=date.fromisoformat, required=True)
     c.add_argument("--model-path", required=True)
     c.add_argument("--version", default=None)
+    d = sub.add_parser("campaigns")
+    d.add_argument("--run-date", type=date.fromisoformat, default=None)
     args = p.parse_args()
     spark = SparkSession.builder.appName(f"batch_ml_{args.step}").getOrCreate()
     if os.environ.get("ENSURE_TABLE", "1") == "1":
         ensure_tables(spark)
     if args.step == "label":
         step_label(spark, args.start, args.end)
+    elif args.step == "campaigns":
+        step_campaigns(spark, args.run_date)
     elif args.step == "train":
         step_train(spark, args.model_path, args.test_dates)
     else:

@@ -139,3 +139,32 @@ def merge_rows(domains: list[Doc], *, status: str | None = None) -> list[dict]:
             }
         )
     return rows
+
+
+def campaign_rows(campaigns: list[Doc]) -> list[dict]:
+    """Bảng chiến dịch: mọi domain, IP, nameserver đều vô hiệu hoá."""
+    return [
+        {
+            "Chiến dịch": c["_id"],
+            "Số domain": c["domain_count"],
+            "Thương hiệu": ", ".join(c.get("brands") or []),
+            "Hạ tầng trung tâm": defang_value(c["hub_node"]) if c.get("hub_node") else "",
+            "Lần đầu thấy (UTC)": fmt_ts(c["first_seen_ts"]) if c.get("first_seen_ts") else "",
+            "Lần cuối thấy (UTC)": fmt_ts(c["last_seen_ts"]) if c.get("last_seen_ts") else "",
+        }
+        for c in campaigns
+    ]
+
+
+def campaign_detail(c: Doc) -> dict:
+    return {
+        "id": c["_id"],
+        "run_date": c["run_date"],
+        "domains": [display_domain(d) for d in c["domains"]],
+        "brands": list(c.get("brands") or []),
+        "shared_ips": defang_value(list(c.get("shared_ips") or [])),
+        "shared_nameservers": defang_value(list(c.get("shared_nameservers") or [])),
+        "asns": [int(a) for a in c.get("asns") or []],
+        "hub_node": defang_value(c["hub_node"]) if c.get("hub_node") else None,
+        "hub_rank": c.get("hub_rank"),
+    }

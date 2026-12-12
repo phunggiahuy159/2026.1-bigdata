@@ -34,6 +34,10 @@ class Repository(Protocol):
 
     def domain(self, domain_id: str) -> Doc | None: ...
 
+    def campaigns(self, *, limit: int = 200) -> list[Doc]:
+        """Chiến dịch của run_date mới nhất, nhiều domain nhất trước."""
+        ...
+
 
 @dataclass(frozen=True)
 class SampleRepository:
@@ -64,6 +68,9 @@ class SampleRepository:
 
     def domain(self, domain_id: str) -> Doc | None:
         return next((d for d in self._load("domains") if d["_id"] == domain_id), None)
+
+    def campaigns(self, *, limit: int = 200) -> list[Doc]:
+        return latest_campaigns(self._load("campaigns"))[:limit]
 
 
 class MongoRepository:
@@ -100,6 +107,24 @@ class MongoRepository:
 
     def domain(self, domain_id: str) -> Doc | None:
         return self._db["domains"].find_one({"_id": domain_id})
+
+    def campaigns(self, *, limit: int = 200) -> list[Doc]:
+        # Contract (Vòng đời campaigns): chỉ đọc run_date lớn nhất, tránh trạng thái nửa vời
+        top = self._db["campaigns"].find_one(
+            {}, sort=[("run_date", -1)], projection={"run_date": 1}
+        )
+        if not top:
+            return []
+        cursor = self._db["campaigns"].find({"run_date": top["run_date"]})
+        return list(cursor.sort("domain_count", -1).limit(limit))
+
+
+def latest_campaigns(rows: list[Doc]) -> list[Doc]:
+    """Giữ chiến dịch của run_date lớn nhất, nhiều domain nhất trước."""
+    if not rows:
+        return []
+    top = max(r["run_date"] for r in rows)
+    return sorted((r for r in rows if r["run_date"] == top), key=lambda r: -r["domain_count"])
 
 
 def get_repository() -> Repository:
