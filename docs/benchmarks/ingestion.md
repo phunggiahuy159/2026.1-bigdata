@@ -51,6 +51,12 @@ Giữ bronze nhỏ (đĩa máy chủ ít chỗ): `jobs/stream_bronze/maintenance
 
 Đo dung lượng mỗi giờ: `make bronze-size` in một dòng `warehouse_kb`, `checkpoints_kb`, `kafka_kb` (đọc trực tiếp đĩa MinIO và Kafka); đặt crontab `0 * * * * make -C <repo> bronze-size >> ~/bigd/work/p2/bronze-size.log` (chưa cài, cần người dùng đồng ý). `maintenance.py` cũng in `BRONZE_SIZE files=… bytes=… rows=… snapshots=…` trước và sau khi dọn.
 
+## Thu thập theo đợt và độ ổn định của driver (12/12/2026)
+
+Thu thập chỉ chạy 01:00–07:00 giờ VN: CronJob `collect-on` / `collect-off` trong namespace `ingestion` (`ingestion/k8s/collect-schedule.yaml`, `make deploy-collect-schedule`) scale `certstream-server` và `collector` giữa 1 và 0. RBAC chỉ cho `get` và scale đúng hai Deployment; image `registry.k8s.io/kubectl` ghim digest; mỗi pod 16 MiB yêu cầu, giới hạn 64 MiB. Bật/tắt tay: `make collect-on`, `make collect-off`. Giảm thời gian chạy xuống 6 giờ/ngày giảm băng thông vào từ khoảng 177 GB xuống khoảng 44 GB/ngày (tính theo 2,05 MB/giây).
+
+Driver `stream-bronze` bị `OOMKilled` (giới hạn 1 GiB) sau khoảng 15 phút và được chạy lại 23 lần; executor của lần chạy cũ để lại khoảng 25 pod `Completed`. Bộ nhớ cgroup của driver tăng từ 0,93 GB lên sát 1,07 GB. Sau khi (1) chỉ kiểm snapshot đã commit ở batch đầu của mỗi query thay vì quét `.snapshots` mỗi batch, (2) giới hạn trạng thái UI/progress giữ lại, (3) trigger 60 giây (ít snapshot hơn một nửa), bộ nhớ phẳng ở khoảng 0,82 GB và driver chạy liên tục hơn 37 phút. Tổng RAM không tăng.
+
 ## Dung lượng lưu trữ (ước lượng 23/10/2026)
 
 JSON thô khoảng 1.548 byte/cert (khoảng 49 GB/ngày); Parquet gọn khoảng 57 byte/cert (khoảng 1,8 GB/ngày). Số đo bronze thật ở mục trên.

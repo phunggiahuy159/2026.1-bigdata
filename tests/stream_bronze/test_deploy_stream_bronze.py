@@ -86,3 +86,11 @@ def test_image_placeholder_substituted_by_make():
     for target in ("deploy-stream-bronze", "deploy-bronze-maintenance"):
         body = makefile.split(f"\n{target}:\n", 1)[1].split("\n\n", 1)[0]
         assert "sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#'" in body, target
+
+
+def test_driver_state_bounded_and_executors_cleaned():
+    conf = load("stream-bronze.yaml")["spec"]["sparkConf"]
+    assert int(conf["spark.ui.retainedJobs"]) <= 50 and int(conf["spark.ui.retainedStages"]) <= 50
+    assert int(conf["spark.sql.streaming.numRecentProgressUpdates"]) <= 20
+    assert conf["spark.dynamicAllocation.enabled"] == "false"
+    assert conf["spark.kubernetes.executor.deleteOnTermination"] == "true"
