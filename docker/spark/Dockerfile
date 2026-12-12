@@ -16,9 +16,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 # GraphFrames (Python API) khớp jar graphframes-spark3_2.12 0.12.3; typing-extensions cho Python 3.10
 RUN pip install --no-cache-dir graphframes-py==0.12.3 typing-extensions==4.15.0 numpy==1.26.4
 
+# Job stream_detect (P3): applyInPandasWithState cần pandas + pyarrow; ghi MongoDB và Redis từ executor
+# cần pymongo + redis; scamradar_core đọc brands.yaml bằng PyYAML. Phiên bản khớp uv.lock.
+RUN pip install --no-cache-dir pandas==2.1.4 pyarrow==14.0.2 pymongo==4.18.3 redis==5.3.1 pyyaml==6.0.3
+
 # Code của nhóm: /opt/app chứa jobs/ và libs/; PYTHONPATH để `import jobs.<module>` và `scamradar_core`
 COPY jobs /opt/app/jobs
 COPY libs /opt/app/libs
+COPY data/reference/brands.yaml /opt/app/data/reference/brands.yaml
 COPY docker/spark/smoke_iceberg.py /opt/app/smoke_iceberg.py
 ENV PYTHONPATH=/opt/app:/opt/app/libs
 

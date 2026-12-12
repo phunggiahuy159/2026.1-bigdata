@@ -3,6 +3,7 @@
 !docker/spark/smoke_iceberg.py
 !jobs/
 !libs/
+!data/reference/brands.yaml
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
