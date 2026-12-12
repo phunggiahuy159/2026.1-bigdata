@@ -1,6 +1,6 @@
-# make deploy-collector  (kubectl apply, thay image theo COLLECTOR_TAG). replicas: 0 cho tới khi có nguồn
-# CertStream mới (CertStream.dev cần API key và đóng ngày 13/12/2026); khi có nguồn thì đặt --url và
-# replicas: 1 (CertStream.dev cho tối đa 2 kết nối mỗi IP, cả cụm kind ra ngoài chung một IP).
+# make deploy-collector  (kubectl apply, thay image theo COLLECTOR_TAG). Đọc từ certstream-server trong cụm
+# (certstream-server.yaml) vì CertStream.dev đã cần API key và đóng ngày 13/12/2026. 1 replica là đủ: server
+# nội bộ không giới hạn kết nối, nhưng nhiều replica chỉ nhân đôi bản ghi (chấp nhận trùng, khử sau theo sha256).
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -14,7 +14,7 @@ metadata:
   labels:
     app: collector
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate  # không để hai pod cùng kết nối lúc rolling update
   selector:
@@ -34,6 +34,7 @@ spec:
           image: bigd/collector:dev  # make deploy-collector thay bằng tag thật
           imagePullPolicy: IfNotPresent  # image nạp vào kind bằng `kind load`
           args:
+            - --url=ws://certstream-server.ingestion.svc:8080/
             - --sink=kafka:bigd-kafka-kafka-bootstrap.kafka.svc:9092
             - --collector-id=$(POD_NAME)
             - --metrics-port=9100

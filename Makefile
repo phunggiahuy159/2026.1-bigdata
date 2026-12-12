@@ -14,7 +14,7 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
-	build-collector load-collector deploy-collector \
+	build-collector load-collector deploy-collector deploy-certstream-server \
 	build-spark load-spark deploy-spark-operator smoke-spark \
 	secrets-stream-detect deploy-stream-detect
 
@@ -28,6 +28,7 @@ help:
 	@echo "deploy-topics  tạo KafkaTopic ct.raw, ct.dlq, alerts.v1 (đụng cụm)"
 	@echo "build-collector  docker build image bigd/collector:$(COLLECTOR_TAG) (không đụng cụm)"
 	@echo "load-collector   kind load image collector vào cụm $(KIND_CLUSTER) (đụng cụm)"
+	@echo "deploy-certstream-server  áp certstream-server-rust (nguồn CertStream trong cụm) (đụng cụm)"
 	@echo "deploy-collector áp Deployment collector, thay image theo COLLECTOR_TAG (đụng cụm)"
 	@echo "deploy-core    cài namespace, storage, Kafka, MinIO, catalog, topic (đụng cụm)"
 
@@ -130,4 +131,8 @@ load-collector:
 
 deploy-collector:
 	sed 's|bigd/collector:dev|bigd/collector:$(COLLECTOR_TAG)|' ingestion/k8s/collector.yaml | kubectl apply -f -
-	kubectl get deployment/collector -n ingestion
+	kubectl rollout status deployment/collector -n ingestion --timeout=3m
+
+deploy-certstream-server:
+	kubectl apply -f ingestion/k8s/certstream-server.yaml
+	kubectl rollout status deployment/certstream-server -n ingestion --timeout=5m
