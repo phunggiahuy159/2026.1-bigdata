@@ -18,6 +18,7 @@ import os
 # Image Spark chạy Python 3.10: không có datetime.UTC, dùng timezone.utc.
 from datetime import date, datetime, timezone  # noqa: UP017
 
+from pyspark import StorageLevel
 from pyspark.ml import PipelineModel
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -62,23 +63,26 @@ def training_frame(spark: SparkSession):
 
 
 def step_train(spark: SparkSession, model_path: str, test_dates: int) -> None:
-    df = training_frame(spark).cache()
+    df = training_frame(spark).persist(StorageLevel.MEMORY_AND_DISK)
     train, test, test_days, split_mode = time_split(df, test_dates)
-    runs = {}
+    metrics, best_model, best_key, best_pr = {}, None, None, -1.0
     for kind, feature_set in [("lr", "full"), ("gbt", "full"), ("lr", "no_rule_signals")]:
+        key = f"{kind}/{feature_set}"
         model = fit_cv(train, kind, feature_set)
-        runs[f"{kind}/{feature_set}"] = (model, evaluate(model, test))
-        print("ML_METRICS", json.dumps({f"{kind}/{feature_set}": runs[f'{kind}/{feature_set}'][1]}),
-              flush=True)  # fmt: skip
-    best = max((k for k in runs if k.endswith("/full")), key=lambda k: runs[k][1]["auc_pr"] or 0.0)
+        metrics[key] = evaluate(model, test)
+        print("ML_METRICS", json.dumps({key: metrics[key]}), flush=True)
+        pr = metrics[key]["auc_pr"] or 0.0
+        if feature_set == "full" and pr > best_pr:  # chỉ giữ một mô hình trong RAM driver
+            best_model, best_key, best_pr = model, key, pr
+        del model
     report = {
-        "best": best,
+        "best": best_key,
         "split": split_mode,
         "train_rows": train.count(),
         "test_days": [str(d) for d in test_days],
-        "runs": {k: v[1] for k, v in runs.items()},
+        "runs": metrics,
     }
-    runs[best][0].write().overwrite().save(model_path)
+    best_model.write().overwrite().save(model_path)
     spark.createDataFrame([(json.dumps(report),)], "value string").coalesce(1).write.mode(
         "overwrite"
     ).text(f"{model_path}/metrics")
