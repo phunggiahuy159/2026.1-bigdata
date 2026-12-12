@@ -192,3 +192,32 @@ def test_cert_without_names_is_kept_in_bronze(spark):
     rows = to_bronze(validated).collect()
     assert len(rows) == 1 and rows[0]["all_domains"] == []
     assert to_dlq(validated).count() == 0
+
+
+def test_iceberg_sink_queries_snapshots_only_for_first_batch():
+    """Quét .snapshots mỗi batch làm driver phình bộ nhớ: chỉ kiểm batch đầu của mỗi query."""
+    from unittest.mock import MagicMock
+
+    from jobs.stream_bronze.sink import IcebergSink
+
+    spark = MagicMock()
+    spark.sql.return_value.take.return_value = []
+    sink = IcebergSink(spark, "bronze.ct_certs", "stream_bronze")
+    assert sink.committed("q1", 7) is False  # batch đầu: có kiểm
+    assert spark.sql.call_count == 1
+    assert [sink.committed("q1", b) for b in (8, 9, 10)] == [False] * 3
+    assert spark.sql.call_count == 1  # batch sau không truy vấn
+    sink.committed("q1", 5)  # batch_id lùi lại: kiểm lại cho an toàn
+    assert spark.sql.call_count == 2
+    sink.committed("q2", 1)  # query mới (checkpoint mới): kiểm lại
+    assert spark.sql.call_count == 3
+
+
+def test_iceberg_sink_still_detects_replayed_first_batch():
+    from unittest.mock import MagicMock
+
+    from jobs.stream_bronze.sink import IcebergSink
+
+    spark = MagicMock()
+    spark.sql.return_value.take.return_value = [object()]  # đã có snapshot của batch này
+    assert IcebergSink(spark, "bronze.ct_certs", "stream_bronze").committed("q1", 7) is True

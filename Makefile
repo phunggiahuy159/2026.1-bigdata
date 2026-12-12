@@ -17,7 +17,8 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 	build-collector load-collector deploy-collector deploy-certstream-server \
 	build-spark load-spark deploy-spark-operator smoke-spark \
 	secrets-stream-detect deploy-stream-detect \
-	deploy-stream-bronze deploy-bronze-maintenance bronze-size
+	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
+	deploy-collect-schedule collect-on collect-off
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
@@ -31,6 +32,9 @@ help:
 	@echo "load-collector   kind load image collector vào cụm $(KIND_CLUSTER) (đụng cụm)"
 	@echo "deploy-certstream-server  áp certstream-server-rust (nguồn CertStream trong cụm) (đụng cụm)"
 	@echo "deploy-collector áp Deployment collector, thay image theo COLLECTOR_TAG (đụng cụm)"
+	@echo "deploy-collect-schedule  áp CronJob bật 01:00 và tắt 07:00 (giờ VN) cho certstream-server và collector (đụng cụm)"
+	@echo "collect-on     bật tay certstream-server và collector (đụng cụm)"
+	@echo "collect-off    tắt tay certstream-server và collector, về 0 replica (đụng cụm)"
 	@echo "deploy-stream-bronze  áp SparkApplication stream_bronze (Kafka ct.raw -> bronze.ct_certs) (đụng cụm)"
 	@echo "deploy-bronze-maintenance  áp ScheduledSparkApplication dọn bronze hằng ngày (đụng cụm)"
 	@echo "bronze-size    in dung lượng bronze, checkpoint và Kafka trên đĩa (chỉ đọc, đụng cụm)"
@@ -140,6 +144,15 @@ deploy-collector:
 deploy-certstream-server:
 	kubectl apply -f ingestion/k8s/certstream-server.yaml
 	kubectl rollout status deployment/certstream-server -n ingestion --timeout=5m
+
+deploy-collect-schedule:
+	kubectl apply -f ingestion/k8s/collect-schedule.yaml
+
+collect-on:
+	kubectl scale --replicas=1 -n ingestion deployment/certstream-server deployment/collector
+
+collect-off:
+	kubectl scale --replicas=0 -n ingestion deployment/collector deployment/certstream-server
 
 deploy-stream-bronze:
 	kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
