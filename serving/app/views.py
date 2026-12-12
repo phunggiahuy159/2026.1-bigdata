@@ -102,3 +102,40 @@ def alert_detail(alert: Doc, domain_doc: Doc | None = None) -> dict:
         score, _, source = effective(domain_doc)
         detail["effective"] = {"score": score, "source": source}
     return detail
+
+
+def merge_status(doc: Doc) -> str:
+    """`both` | `speed_only` | `batch_only` | `none`: domain đã có điểm từ những tầng nào."""
+    has_speed, has_batch = bool(doc.get("speed")), bool(doc.get("batch"))
+    if has_speed and has_batch:
+        return "both"
+    if has_speed:
+        return "speed_only"
+    return "batch_only" if has_batch else "none"
+
+
+def merge_rows(domains: list[Doc], *, status: str | None = None) -> list[dict]:
+    """Mỗi domain một dòng: điểm speed, điểm batch, điểm hiệu lực (batch ghi đè), chênh lệch."""
+    rows = []
+    for d in sorted(domains, key=lambda x: effective(x)[0], reverse=True):
+        st_ = merge_status(d)
+        if status and st_ != status:
+            continue
+        speed = (d.get("speed") or {}).get("score")
+        batch = d.get("batch") or {}
+        score, _, source = effective(d)
+        rows.append(
+            {
+                "Domain": display_domain(d["_id"]),
+                "Speed": speed,
+                "Batch": batch.get("score"),
+                "Hiệu lực": score,
+                "Nguồn": source,
+                "Chênh (batch - speed)": (
+                    batch["score"] - speed if speed is not None and batch else None
+                ),
+                "Mô hình": batch.get("model_version"),
+                "Trạng thái": st_,
+            }
+        )
+    return rows

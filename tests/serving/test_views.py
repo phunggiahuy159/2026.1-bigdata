@@ -140,3 +140,20 @@ def test_alert_options_map_back_to_ids_and_hide_raw_domain():
     options = alert_options(alerts)
     assert set(options.values()) == {a["_id"] for a in alerts}
     assert all("[.]" in label and "hxxps://" in label for label in options)
+
+
+def test_merge_rows_batch_overrides_speed_and_reports_difference():
+    from serving.app.views import merge_rows, merge_status
+
+    both = {"_id": "a.example", "speed": {"score": 40, "reasons": []},
+            "batch": {"score": 90, "reasons": [], "model_version": "v1"}}  # fmt: skip
+    speed = {"_id": "b.example", "speed": {"score": 70, "reasons": []}}
+    batch = {"_id": "c.example", "batch": {"score": 10, "reasons": [], "model_version": "v1"}}
+    assert [merge_status(d) for d in (both, speed, batch, {"_id": "d.example"})] == [
+        "both", "speed_only", "batch_only", "none",
+    ]  # fmt: skip
+    rows = merge_rows([both, speed, batch])
+    assert [r["Hiệu lực"] for r in rows] == [90, 70, 10]
+    assert rows[0]["Chênh (batch - speed)"] == 50 and rows[1]["Chênh (batch - speed)"] is None
+    assert all(r["Domain"].startswith("a[.]") or "[.]" in r["Domain"] for r in rows)
+    assert [r["Nguồn"] for r in merge_rows([both, speed], status="speed_only")] == ["speed"]

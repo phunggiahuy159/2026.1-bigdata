@@ -82,7 +82,7 @@ def assert_clean(texts, where):
 
 
 def test_no_page_shows_a_clickable_link_or_raw_value():
-    for name in ("feed_page", "alert_page", "domain_page", "vn_page"):
+    for name in ("feed_page", "alert_page", "domain_page", "merge_page", "vn_page"):
         assert_clean(shown_text(run_page(name)), name)
 
 
@@ -127,7 +127,7 @@ def _empty_script(name):
 
 
 def test_pages_survive_empty_data():
-    for name in ("feed_page", "alert_page", "domain_page", "vn_page"):
+    for name in ("feed_page", "alert_page", "domain_page", "merge_page", "vn_page"):
         at = AppTest.from_function(_empty_script, args=(name,), default_timeout=30).run()
         assert not at.exception, name
 
@@ -162,7 +162,7 @@ def _failing_script(name):
 
 
 def test_connection_error_is_reported_without_leaking_the_uri():
-    for name in ("feed_page", "alert_page", "domain_page", "vn_page"):
+    for name in ("feed_page", "alert_page", "domain_page", "merge_page", "vn_page"):
         at = AppTest.from_function(_failing_script, args=(name,), default_timeout=30).run()
         assert not at.exception, name
         assert at.error, name
@@ -197,3 +197,14 @@ def test_secret_script_keeps_password_out_of_argv():
     script = (APP_DIR / "scripts" / "serving-secret.sh").read_text()
     assert "--from-env-file" in script and "--from-literal" not in script
     assert "get secret serving" in script  # không ghi đè Secret đã có
+
+
+def test_merge_page_shows_both_layers_and_filters():
+    at = run_page("merge_page")
+    assert not at.exception
+    total, both, speed_only = (int(m.value) for m in at.metric)
+    assert total > 0 and both > 0 and speed_only > 0
+    at.selectbox[0].select("Chỉ speed (chưa chấm batch)").run()
+    assert not at.exception
+    assert set(at.dataframe[0].value["Trạng thái"]) == {"speed_only"}
+    assert set(at.dataframe[0].value["Nguồn"]) == {"speed"}

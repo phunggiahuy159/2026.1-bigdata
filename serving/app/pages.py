@@ -7,6 +7,7 @@ from serving.app.views import (
     domain_detail,
     domain_options,
     feed_rows,
+    merge_rows,
     vn_rows,
 )
 
@@ -106,4 +107,28 @@ def vn_page() -> None:
     st.caption(NOTE)
     rows = vn_rows(load(lambda repo: repo.domains(limit=1000)))
     st.metric("Số domain .vn nghi vấn", len(rows))
+    st.dataframe(rows, hide_index=True, width="stretch")
+
+
+def merge_page() -> None:
+    st.title("Gộp điểm speed và batch")
+    st.caption(NOTE)
+    st.caption("Điểm hiệu lực: batch ghi đè speed khi domain đã được chấm batch.")
+    domains = load(lambda repo: repo.domains(limit=1000))
+    labels = {
+        "Tất cả": None,
+        "Cả speed và batch": "both",
+        "Chỉ speed (chưa chấm batch)": "speed_only",
+        "Chỉ batch": "batch_only",
+    }
+    all_rows = merge_rows(domains)
+    cols = st.columns(3)
+    cols[0].metric("Domain", len(all_rows))
+    cols[1].metric("Có cả hai", sum(r["Trạng thái"] == "both" for r in all_rows))
+    cols[2].metric("Chưa chấm batch", sum(r["Trạng thái"] == "speed_only" for r in all_rows))
+    choice = st.selectbox("Hiển thị", list(labels))
+    rows = merge_rows(domains, status=labels[choice])
+    if not rows:
+        st.info("Không có domain nào khớp.")
+        return
     st.dataframe(rows, hide_index=True, width="stretch")

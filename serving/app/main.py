@@ -11,7 +11,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import streamlit as st  # noqa: E402
 
-from serving.app.pages import alert_page, domain_page, feed_page, vn_page  # noqa: E402
+from serving.app.pages import (  # noqa: E402
+    alert_page,
+    domain_page,
+    feed_page,
+    merge_page,
+    vn_page,
+)
 
 
 def main() -> None:
@@ -20,6 +26,7 @@ def main() -> None:
         st.Page(feed_page, title="Feed cảnh báo", url_path="feed", default=True),
         st.Page(alert_page, title="Chi tiết cảnh báo", url_path="alert"),
         st.Page(domain_page, title="Chi tiết domain", url_path="domain"),
+        st.Page(merge_page, title="Gộp điểm speed và batch", url_path="merge"),
         st.Page(vn_page, title="Domain .vn", url_path="vn"),
     ]
     st.navigation(pages).run()
