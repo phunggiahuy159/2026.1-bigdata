@@ -1,0 +1,71 @@
+# make -f serving/Makefile deploy-serving (kubectl apply, thay image theo SERVING_TAG).
+# Chỉ đọc MongoDB bằng user scamradar_app; MONGODB_URI lấy từ Secret `serving` do
+# serving/scripts/serving-secret.sh tạo (Secret ở namespace data không mount được sang đây).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: serving
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: serving
+  namespace: serving
+  labels:
+    app: serving
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: serving
+  template:
+    metadata:
+      labels:
+        app: serving
+    spec:
+      containers:
+        - name: serving
+          image: bigd/serving:dev  # deploy-serving thay bằng tag thật
+          imagePullPolicy: IfNotPresent  # image nạp vào kind bằng `kind load`
+          env:
+            - name: SCAMRADAR_DATA
+              value: mongo
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: serving
+                  key: MONGODB_URI
+          ports:
+            - name: http
+              containerPort: 8501
+          livenessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          readinessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: serving
+  namespace: serving
+  labels:
+    app: serving
+spec:
+  type: ClusterIP
+  selector:
+    app: serving
+  ports:
+    - name: http
+      port: 8501
+      targetPort: http
