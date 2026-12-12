@@ -34,8 +34,18 @@ class IcebergSink:
 
     def __init__(self, spark: SparkSession, table: str, job: str):
         self.spark, self.table, self.job = spark, table, job
+        # batch_id cao nhất đã kiểm trong tiến trình này, theo query_id
+        self._checked: dict[str, int] = {}
 
     def committed(self, query_id: str, batch_id: int) -> bool:
+        # Chỉ batch đầu tiên sau khi (khởi động lại) có thể là batch đã ghi mà chưa kịp commit vào
+        # checkpoint; các batch sau có batch_id tăng dần và chưa từng chạy. Quét bảng .snapshots mỗi
+        # batch làm driver tốn bộ nhớ theo số snapshot nên chỉ kiểm lần đầu và khi batch_id lùi lại.
+        last = self._checked.get(str(query_id))
+        if last is not None and batch_id > last:
+            self._checked[str(query_id)] = batch_id
+            return False
+        self._checked[str(query_id)] = batch_id
         q = (
             f"SELECT 1 FROM {self.table}.snapshots "
             "WHERE summary['bronze.job'] = '{job}' AND summary['bronze.query_id'] = '{qid}' "

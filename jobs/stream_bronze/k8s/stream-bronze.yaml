@@ -32,6 +32,16 @@ spec:
     spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
     spark.sql.shuffle.partitions: "4"
     spark.ui.enabled: "false"
+    # Driver bị OOMKilled (giới hạn 1Gi) sau khoảng 15 phút vì giữ trạng thái job/stage/task và tiến trình
+    # query của hàng trăm batch; giới hạn lại để bộ nhớ phẳng mà không tăng RAM.
+    spark.ui.retainedJobs: "20"
+    spark.ui.retainedStages: "20"
+    spark.ui.retainedTasks: "500"
+    spark.sql.ui.retainedExecutions: "10"
+    spark.sql.streaming.numRecentProgressUpdates: "10"
+    # Không dùng dynamic allocation; executor bị xoá khi kết thúc, không để pod Completed
+    spark.dynamicAllocation.enabled: "false"
+    spark.kubernetes.executor.deleteOnTermination: "true"
   restartPolicy:  # job streaming chạy mãi: driver chết thì chạy lại, checkpoint trên MinIO giữ vị trí
     type: Always
     onSubmissionFailureRetries: 5
@@ -46,12 +56,14 @@ spec:
       - secretRef:
           name: spark-s3
     env:
+      - name: MALLOC_ARENA_MAX  # glibc không nở arena theo số luồng, giảm RSS ngoài heap
+        value: "2"
       - name: CHECKPOINT_LOCATION
         value: s3a://checkpoints/stream_bronze
       - name: KAFKA_BOOTSTRAP
         value: bigd-kafka-kafka-bootstrap.kafka.svc:9092
       - name: TRIGGER_SECONDS
-        value: "30"  # batch lớn hơn thì ít file nhỏ hơn; bảng chia ngày, mỗi batch vài nghìn dòng
+        value: "60"  # batch lớn hơn thì ít snapshot và file nhỏ hơn (~320 cert/giây x 60 giây = ~19k dòng)
       - name: MAX_OFFSETS_PER_TRIGGER
         value: "20000"  # batch đầu đọc backlog của ct.raw; 50.000 làm executor 1g bị OOMKilled
   executor:
