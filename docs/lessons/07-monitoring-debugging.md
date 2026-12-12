@@ -1,0 +1,27 @@
+# Lessons Learned 07 – Monitoring & Debugging
+
+Every incident below happened while building the `bigd` kind cluster on zenai-cpu1 (December 2026). The Grafana dashboard and alert rules are not built yet, so all of this was found with `kubectl get/describe/logs` and the CI log; no number here comes from Prometheus.
+
+### Lesson 1: A pod in `CrashLoopBackOff` was running the old image, so our "fix" had never been tried
+**Problem Description** – `mongodb-0` crashed on start with `MongoDB cannot start: Linux kernel versions 6.19 and newer has a known incompatibility with this version of MongoDB (SERVER-121912)`. The host kernel is 7.0 and the image was `mongo:8.3.13`.
+**Approaches Tried** – (1) Read the Jira ticket: it is closed as "Gone away" with no fix version, so it gave no safe version to pick. (2) Move to `mongo:8.3.18` and run `make deploy-mongo`: Helm reported the upgrade failed with the same crash. (3) `kubectl get pod -o jsonpath='{.spec.containers[0].image}'` showed `mongo:8.3.13` while the StatefulSet template already said `8.3.18`: a StatefulSet does not replace a pod that is merely unhealthy, so the new image had never been started.
+**Final Solution** – Delete the failed pod once (`kubectl delete pod mongodb-0 -n data`); the StatefulSet recreated it with 8.3.18, which starts on kernel 7.0. The version and the reason are pinned in `deploy/mongodb/values.yaml` and noted in `deploy/README.md`.
+**Key Takeaways** – When a "fixed" rollout keeps failing the same way, compare the image of the running pod with the template before changing anything else. Pinning versions does not protect against the host kernel: record which kernel an image was verified on.
+
+### Lesson 2: "iceberg is not a valid Spark SQL Data Source" was a configuration file that never loaded
+**Problem Description** – The first smoke job (create, write, read an Iceberg table) failed on `INSERT` with `AnalysisException: iceberg is not a valid Spark SQL Data Source`, although the Iceberg jar was in the image.
+**Approaches Tried** – (1) Check the jar: present. (2) Read the stack trace past the first line: the table was being resolved by `SessionCatalog`, the built-in catalog, so `spark.sql.defaultCatalog` was not in effect. (3) Inspect the driver pod: `SPARK_CONF_DIR=/opt/spark/conf`, a volume `spark-conf-volume-driver` mounted on that directory, and the container started with `--properties-file /opt/spark/conf/spark.properties`. The mounted ConfigMap hides the `spark-defaults.conf` baked into the image, and with `--properties-file` Spark does not read defaults anyway.
+**Final Solution** – Remove `spark-defaults.conf` from the image and put the catalog, `defaultCatalog` and MinIO settings in the `sparkConf` block of each SparkApplication (`deploy/spark/smoke-iceberg.yaml`, copied by `stream_bronze` and `stream_detect`). The smoke job then printed both rows and `SMOKE OK`.
+**Key Takeaways** – The error message named the symptom (no data source), not the cause (wrong catalog). In cluster mode only the SparkApplication spec reaches the driver, so shared defaults belong in a template that every job copies, not in the image.
+
+### Lesson 3: CI turned red on every Spark test because the runner moved to a newer Java
+**Problem Description** – `lint-test` on the open pull requests and on `main` failed in every Spark test with `java.lang.UnsupportedOperationException: getSubject is not supported`. No code had changed.
+**Approaches Tried** – (1) Suspect the new tests: the failing tests were unrelated to the change. (2) Compare with the local run, which passed: locally Java is 17, while the GitHub runner now defaults to a newer JDK, where Hadoop's security code calls an API that was removed. pyspark 3.5.9 and Hadoop 3.3 need Java 17.
+**Final Solution** – Add `actions/setup-java` (temurin, 17), pinned by commit sha, before `uv sync` in `.github/workflows/ci.yml`. The next CI run was green and the open pull requests recovered once their branches were updated from `main`.
+**Key Takeaways** – A moving default (the runner's JDK) is an unpinned dependency just like a floating image tag. Pin the JVM in CI to the same version as the image (`docker/spark/Dockerfile`, Java 17).
+
+### Lesson 4: The chart's init script failed once on a fresh volume, and the first PR review caught what a green pod hid
+**Problem Description** – On a new MongoDB volume the pod restarted once, then ran. The log showed `01-init-userdb.sh: line 11: USERDB_USER: unbound variable`; the pod looked healthy afterwards, but only the root account existed.
+**Approaches Tried** – (1) Accept the restart as harmless: rejected in review, because the application database and user were never created and every client would have used root. (2) The chart's `userDatabase` value: it writes the password into the rendered Secret from Helm values. (3) Supply `MONGO_INITDB_DATABASE`, `USERDB_USER`, `USERDB_PASSWORD` from a Secret through `extraEnvSecrets`.
+**Final Solution** – `make secrets` creates `mongodb-app` from `.env`; the chart's script then creates `scamradar_app` with `readWrite` on `scamradar`. The volume was already initialised, so we created that user once by hand; the automatic path on an empty volume has not been exercised yet. We checked the login (insert works, `admin` is `Unauthorized`).
+**Key Takeaways** – "Running 1/1" does not mean initialised. After a restart on first start, read the previous container's log (`kubectl logs --previous`) and check what the init step was supposed to create.
