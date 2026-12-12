@@ -85,7 +85,7 @@ def training_frame(spark: SparkSession, sources: list[str] | None = None):
 
 
 def sb_holdout(spark: SparkSession, test):
-    """Phần của tập test có nhãn Safe Browsing (độc lập với đặc trưng): None nếu không có."""
+    """Phần của `test` (đã có cột dẫn xuất) có nhãn Safe Browsing: None nếu không có."""
     sb = (
         spark.read.table(LABELS_TABLE)
         .where(F.col("label_source") == "safe_browsing")
@@ -108,9 +108,10 @@ def step_train(
         key = f"{kind}/{feature_set}"
         model = fit_cv(train, kind, feature_set)
         metrics[key] = evaluate(model, test)
-        sb_test = sb_holdout(spark, test)
-        if sb_test is not None:
-            metrics[key]["on_safe_browsing"] = evaluate(model, sb_test)
+        if not holdout_sb:
+            sb_test = sb_holdout(spark, test)
+            if sb_test is not None:
+                metrics[key]["on_safe_browsing"] = evaluate(model, sb_test)
         print("ML_METRICS", json.dumps({key: metrics[key]}), flush=True)
         pr = metrics[key]["auc_pr"] or 0.0
         if feature_set == "full" and pr > best_pr:  # chỉ giữ một mô hình trong RAM driver
@@ -173,6 +174,7 @@ def main() -> None:
     b = sub.add_parser("train")
     b.add_argument("--model-path", required=True)
     b.add_argument("--test-dates", type=int, default=1)
+    b.add_argument("--holdout-sb", action="store_true", help="test = domain có nhãn Safe Browsing")
     b.add_argument("--sources", default="", help="nguồn nhãn dùng để train, ví dụ rule,official")
     e = sub.add_parser("sb-labels")
     e.add_argument("--csv", required=True)
@@ -194,7 +196,11 @@ def main() -> None:
         step_campaigns(spark, args.run_date)
     elif args.step == "train":
         step_train(
-            spark, args.model_path, args.test_dates, [x for x in args.sources.split(",") if x]
+            spark,
+            args.model_path,
+            args.test_dates,
+            [x for x in args.sources.split(",") if x],
+            args.holdout_sb,
         )
     else:
         step_score(
