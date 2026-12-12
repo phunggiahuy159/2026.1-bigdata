@@ -1,0 +1,6 @@
+# Phiên bản bảng iptoasn đang dùng (nguồn: https://iptoasn.com, ip2asn-combined, dữ liệu công khai).
+# ASN_VERSION là ngày Last-Modified của bản tải (HTTP header), không phải ngày tải.
+ASN_VERSION=20261101
+ASN_URL=https://iptoasn.com/data/ip2asn-combined.tsv.gz
+ASN_SHA256=1634a0e449f3ee11088bba85493447a51007b44dff3ac18328f1f2d9127c0a9e
+ASN_ROWS=719149
