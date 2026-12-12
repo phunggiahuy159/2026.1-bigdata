@@ -7,12 +7,13 @@ from dataclasses import dataclass
 
 from .brands import Brand
 from .confusables import skeletons
-from .features import edit_distance
+from .features import SUSPICIOUS_KEYWORDS, edit_distance
 
 # mode của từ khoá: sub5 = chuỗi con, tên >= 5 ký tự (cho phép gõ sai); sub4 = chuỗi con, tên 4
 # ký tự (dễ trùng từ thường nên điểm thấp hơn, không gõ sai); tok = chỉ khớp nguyên token (tên <= 3
 # ký tự và mọi viết tắt).
 MIN_ALIAS = 3
+_MODE_ORDER = {"sub5": 0, "sub4": 1, "tok": 2}
 
 
 @dataclass(frozen=True)
@@ -34,22 +35,33 @@ def build_index(brands: list[Brand]) -> list[tuple[str, str, str]]:
         for al in b.aliases:
             if len(al) >= MIN_ALIAS:
                 entries.append((al, b.brand_id, "tok"))
-    return sorted(set(entries), key=lambda e: -len(e[0]))
+    return sorted(set(entries), key=lambda e: (-len(e[0]), e[1], e[2]))
 
 
 def _tokens(label: str) -> list[str]:
     return [t for t in re.split(r"[-_.]+", label.lower()) if t]
 
 
+def _rest_ok(rest: str) -> bool:
+    """Phần nhãn nằm ngoài cửa sổ fuzzy phải là từ khoá lừa đảo (có thể kèm số), không thì
+    `napabreweries` sẽ khớp `napas` còn `vietcombamklogin` vẫn khớp `vietcombank`."""
+    rest = rest.strip("0123456789")
+    return not rest or rest in SUSPICIOUS_KEYWORDS
+
+
 def _windows(flat: str, kw: str, lim: int) -> list[str]:
     """Đầu và cuối của nhãn ghép dài bằng tên đến tên + lim: bắt kiểu `vietcombamklogin`.
 
     Không lấy cửa sổ ngắn hơn tên: chuỗi cuối `mbank` của `vietcombank` sẽ khớp nhầm `mbbank`.
+    Chỉ lấy khi phần còn lại của nhãn là từ khoá lừa đảo (`_rest_ok`).
     """
     out = []
     for n in range(len(kw), len(kw) + lim + 1):
         if 0 < n < len(flat):
-            out += [flat[:n], flat[-n:]]
+            if _rest_ok(flat[n:]):
+                out.append(flat[:n])
+            if _rest_ok(flat[:-n]):
+                out.append(flat[-n:])
     return out
 
 
@@ -62,17 +74,21 @@ def match_brand(
     """
     tokens = _tokens(label)
     flat = "".join(tokens)
-    raw_sub = {label.lower(), flat, *tokens}  # chuỗi để tìm chuỗi con
+    # chuỗi để tìm chuỗi con: nhãn gốc và từng token; không dùng chuỗi nối các token vì tên thương
+    # hiệu sẽ khớp xuyên ranh giới (`hazel-otter` chứa `lotte`)
+    raw_sub = {label.lower(), *tokens}
     raw_tok = set(tokens)  # chuỗi để so nguyên token
     flat_sk = {s for s in skeletons(flat) if s != flat}
     tok_sk = {s for t in tokens for s in skeletons(t) if s != t}
     sub_sk = flat_sk | tok_sk
     tok_vars = raw_tok | tok_sk
-    best: tuple[tuple[int, int], BrandMatch] | None = None
+    best: tuple[tuple[int, int, int], BrandMatch] | None = None
 
     def offer(rank: int, kw: str, m: BrandMatch) -> None:
         nonlocal best
-        key = (rank, -len(kw))
+        # cùng từ khoá thì mode giàu thông tin hơn thắng (sub5 > sub4 > tok), để kết quả không phụ
+        # thuộc thứ tự của set
+        key = (rank, -len(kw), _MODE_ORDER[m.mode])
         if best is None or key < best[0]:
             best = (key, m)
 
@@ -84,7 +100,7 @@ def match_brand(
         elif kw in tok_sk or (mode != "tok" and any(kw in f for f in sub_sk)):
             offer(1, kw, BrandMatch(bid, "homoglyph", kw, mode))
         elif mode == "sub5":
-            lim = 1 if len(kw) < 10 else 2  # tên ngắn hơn 10 ký tự chỉ cho sai 1 ký tự
+            lim = 1 if len(kw) < 12 else 2  # tên ngắn hơn 12 ký tự chỉ cho sai 1 ký tự
             cands = set(tok_vars)
             for v in {flat, *flat_sk}:
                 cands.update(_windows(v, kw, lim))

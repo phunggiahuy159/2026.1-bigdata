@@ -121,3 +121,56 @@ def test_match_brand_kinds():
     assert match_brand("acbconstruction", idx) is None  # acb chỉ khớp nguyên token
     assert match_brand("acb-login", idx).brand_id == "acb"
     assert match_brand("vietcombank", idx, skip={"vietcombank"}) is None
+
+
+# --- Báo nhầm (precision): dữ liệu tự viết, không lấy từ luồng chứng chỉ -------------------------
+BENIGN = [r["domain"] for r in csv.DictReader((HERE / "benign_domains.csv").open(encoding="utf-8"))]
+MENTIONS = [
+    r["domain"] for r in csv.DictReader((HERE / "brand_mentions.csv").open(encoding="utf-8"))
+]
+ALERT_MIN = 40  # MIN_SCORE mặc định của stream_detect
+
+
+def test_benign_set_has_no_false_alerts():
+    flagged = [(d, SCORER.score(d).score) for d in BENIGN if SCORER.score(d).score >= ALERT_MIN]
+    assert len(BENIGN) >= 120
+    assert flagged == []  # tỷ lệ báo nhầm 0/N; trước khi siết luật là 23/131 (17,6%)
+
+
+@pytest.mark.parametrize("domain", MENTIONS)
+def test_brand_name_verbatim_is_still_flagged(domain):
+    """Tên thương hiệu nguyên văn trong tên miền không chính chủ vẫn bị chấm: cố ý, để duyệt tay."""
+    r = SCORER.score(domain)
+    assert r.score >= ALERT_MIN and r.brand_id, r.reasons
+
+
+@pytest.mark.parametrize(
+    "domain,brand",
+    [
+        ("hazel-otter[.]com", None),  # `lotte` nằm xuyên ranh giới token
+        ("napabreweries[.]com", None),  # cửa sổ fuzzy `napab` ~ napas, phần còn lại không đáng ngờ
+        ("woocommerce-payments[.]net", None),
+        ("custom[.]com", None),
+        ("banking[.]com", None),
+    ],
+)
+def test_reported_false_positives_stay_clean(domain, brand):
+    r = SCORER.score(domain)
+    assert r.brand_id == brand and r.score < ALERT_MIN, r.reasons
+
+
+@pytest.mark.parametrize(
+    "domain,brand",
+    [
+        ("vietcombamklogin[.]xyz", "vietcombank"),  # nhãn ghép: gõ sai + từ khoá
+        ("napas-xacthuc[.]top", "napas"),
+        ("vietcombamk-login[.]top", "vietcombank"),
+        ("agribamk-update[.]xyz", "agribank"),
+        ("haiquan-thanhtoan[.]top", "hai_quan"),
+        ("lottemart-khuyenmai[.]top", "lotte_vn"),
+        ("vietcombank2024-login[.]xyz", "vietcombank"),
+    ],
+)
+def test_typosquat_phishing_still_caught(domain, brand):
+    r = SCORER.score(domain)
+    assert r.brand_id == brand and r.score >= ALERT_MIN, r.reasons
