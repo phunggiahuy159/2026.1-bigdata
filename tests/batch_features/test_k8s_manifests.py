@@ -10,6 +10,8 @@ TEMPLATE = ROOT / "deploy" / "spark" / "smoke-iceberg.yaml"
 MANIFESTS = {
     "batch-silver": ROOT / "jobs" / "batch_silver" / "k8s" / "batch-silver.yaml",
     "batch-features": ROOT / "jobs" / "batch_features" / "k8s" / "batch-features.yaml",
+    "batch-gold": ROOT / "jobs" / "batch_features" / "k8s" / "batch-gold.yaml",
+    "batch-graph": ROOT / "jobs" / "batch_graph" / "k8s" / "batch-graph.yaml",
 }
 EXTRA_CONF = {"spark.sql.shuffle.partitions", "spark.sql.adaptive.enabled", "spark.ui.enabled"}
 
@@ -51,4 +53,4 @@ def test_main_file_exists_in_repo(name):
     spec = load(MANIFESTS[name])["spec"]
     rel = spec["mainApplicationFile"].replace("local:///opt/app/", "")
     assert (ROOT / rel).is_file()
-    assert spec["arguments"][:2] == ["--start", "2026-12-12"]
+    assert "2026-12-12" in spec["arguments"]

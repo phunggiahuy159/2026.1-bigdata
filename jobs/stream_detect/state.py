@@ -87,6 +87,6 @@ def track_domains(scored, rule_version: str, ttl_ms: int = DEFAULT_TTL_MS):
         make_detect(rule_version, ttl_ms),
         outputStructType=ALERT_SCHEMA,
         stateStructType=STATE_SCHEMA,
-        outputMode="Update",
+        outputMode="Append",  # mỗi dòng ra là cảnh báo đã chốt, không bao giờ bị sửa lại
         timeoutConf="EventTimeTimeout",
     )

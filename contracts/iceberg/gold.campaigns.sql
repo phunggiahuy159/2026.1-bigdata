@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS gold.campaigns (
   brands            ARRAY<STRING> COMMENT 'brand_id bị mạo danh',
   shared_ips        ARRAY<STRING>,
   shared_nameservers ARRAY<STRING>,
-  asns              ARRAY<INT>,
+  asns              ARRAY<BIGINT> COMMENT 'ASN 32-bit không dấu có thể vượt INT',
   hub_node          STRING    COMMENT 'hạ tầng trung tâm theo PageRank',
   hub_rank          DOUBLE,
   first_seen_ts     TIMESTAMP COMMENT 'UTC',

@@ -1,0 +1,10 @@
+[project]
+name = "batch-graph"
+version = "0.1.0"
+description = "Job batch GraphFrames: gom domain thành chiến dịch (gold.campaigns)"
+requires-python = ">=3.11,<3.12"
+# graphframes-py và pyspark phải khớp image Spark chung của P1 (docker/spark/Dockerfile, jars.txt).
+dependencies = ["pyspark>=3.5,<3.6", "graphframes-py==0.12.3", "batch-features"]
+
+[tool.uv.sources]
+batch-features = { workspace = true }

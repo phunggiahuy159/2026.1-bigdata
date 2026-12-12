@@ -53,7 +53,7 @@ spec:
     cores: 1
     coreLimit: "1"
     memory: 1g
-    memoryOverhead: 512m # worker Python (UDF) nằm ngoài heap
+    memoryOverhead: 1g # worker Python (UDF), buffer Parquet/S3 nằm ngoài heap; 512m bị OOMKilled
     envFrom:
       - secretRef:
           name: spark-s3

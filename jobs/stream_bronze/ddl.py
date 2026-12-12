@@ -45,6 +45,14 @@ TBLPROPERTIES (
 """
 
 
-def ensure_table(spark: SparkSession) -> None:
-    spark.sql(CREATE_NAMESPACE)
-    spark.sql(CREATE_TABLE)
+DEFAULT_TABLE = "bronze.ct_certs"
+
+
+def ensure_table(spark: SparkSession, table: str = DEFAULT_TABLE) -> None:
+    """Tạo namespace và bảng nếu chưa có; `table` khác mặc định dùng cho bảng thử (cùng schema)."""
+    if table == DEFAULT_TABLE:
+        spark.sql(CREATE_NAMESPACE)
+        spark.sql(CREATE_TABLE)
+        return
+    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {table.rsplit('.', 1)[0]}")
+    spark.sql(CREATE_TABLE.replace(DEFAULT_TABLE, table, 1))
