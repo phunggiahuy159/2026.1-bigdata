@@ -60,7 +60,7 @@ brands:
     category: bank
     official_domains: [agribank.com.vn]
     other_domains: [agribank.com]
-    keywords: [agribank, ebanking]
+    keywords: [agribank]
     aliases: [vbard]
     verified: true
     source: https://vnba.org.vn/vi/vnba/member/ngan-hang-nong-nghiep-va-phat-trien-nong-thon-viet-nam-agribank-7.htm?page=16
@@ -694,7 +694,7 @@ brands:
     name: "Lotte Mart Việt Nam"
     category: ecommerce
     official_domains: [lottemart.com.vn, lottemart.vn]
-    keywords: [lottemart, lotte]
+    keywords: [lottemart]
     aliases: [lotte]
     verified: false
     source: https://goldendragon.vneconomy.vn/doanh-nghiep-129-cong-ty-co-phan-trung-tam-thuong-mai-lotte-viet-nam.html
@@ -744,7 +744,7 @@ brands:
     name: "Tổng cục Hải quan"
     category: gov
     official_domains: [customs.gov.vn]
-    keywords: [haiquan, customs, tcnhq]
+    keywords: [haiquan, tcnhq]
     aliases: [tchq]
     verified: false
     note: "nguồn chỉ là báo (thoibaotaichinhvietnam.vn); cơ quan nay có thể là Cục Hải quan; cần kiểm"
