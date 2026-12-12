@@ -102,3 +102,69 @@ def alert_detail(alert: Doc, domain_doc: Doc | None = None) -> dict:
         score, _, source = effective(domain_doc)
         detail["effective"] = {"score": score, "source": source}
     return detail
+
+
+def merge_status(doc: Doc) -> str:
+    """`both` | `speed_only` | `batch_only` | `none`: domain đã có điểm từ những tầng nào."""
+    has_speed, has_batch = bool(doc.get("speed")), bool(doc.get("batch"))
+    if has_speed and has_batch:
+        return "both"
+    if has_speed:
+        return "speed_only"
+    return "batch_only" if has_batch else "none"
+
+
+def merge_rows(domains: list[Doc], *, status: str | None = None) -> list[dict]:
+    """Mỗi domain một dòng: điểm speed, điểm batch, điểm hiệu lực (batch ghi đè), chênh lệch."""
+    rows = []
+    for d in sorted(domains, key=lambda x: effective(x)[0], reverse=True):
+        st_ = merge_status(d)
+        if status and st_ != status:
+            continue
+        speed = (d.get("speed") or {}).get("score")
+        batch = d.get("batch") or {}
+        score, _, source = effective(d)
+        rows.append(
+            {
+                "Domain": display_domain(d["_id"]),
+                "Speed": speed,
+                "Batch": batch.get("score"),
+                "Hiệu lực": score,
+                "Nguồn": source,
+                "Chênh (batch - speed)": (
+                    batch["score"] - speed if speed is not None and batch else None
+                ),
+                "Mô hình": batch.get("model_version"),
+                "Trạng thái": st_,
+            }
+        )
+    return rows
+
+
+def campaign_rows(campaigns: list[Doc]) -> list[dict]:
+    """Bảng chiến dịch: mọi domain, IP, nameserver đều vô hiệu hoá."""
+    return [
+        {
+            "Chiến dịch": c["_id"],
+            "Số domain": c["domain_count"],
+            "Thương hiệu": ", ".join(c.get("brands") or []),
+            "Hạ tầng trung tâm": defang_value(c["hub_node"]) if c.get("hub_node") else "",
+            "Lần đầu thấy (UTC)": fmt_ts(c["first_seen_ts"]) if c.get("first_seen_ts") else "",
+            "Lần cuối thấy (UTC)": fmt_ts(c["last_seen_ts"]) if c.get("last_seen_ts") else "",
+        }
+        for c in campaigns
+    ]
+
+
+def campaign_detail(c: Doc) -> dict:
+    return {
+        "id": c["_id"],
+        "run_date": c["run_date"],
+        "domains": [display_domain(d) for d in c["domains"]],
+        "brands": list(c.get("brands") or []),
+        "shared_ips": defang_value(list(c.get("shared_ips") or [])),
+        "shared_nameservers": defang_value(list(c.get("shared_nameservers") or [])),
+        "asns": [int(a) for a in c.get("asns") or []],
+        "hub_node": defang_value(c["hub_node"]) if c.get("hub_node") else None,
+        "hub_rank": c.get("hub_rank"),
+    }

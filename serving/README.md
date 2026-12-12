@@ -26,6 +26,8 @@ Tạo index theo contract (chạy lại được): `MONGODB_URI=... uv run pytho
 ## Trang
 
 - **Feed cảnh báo**: tối đa 200 cảnh báo mới nhất, lọc theo điểm tối thiểu và thương hiệu.
+- **Gộp điểm speed và batch**: mỗi domain một dòng với điểm speed, điểm batch, điểm hiệu lực (batch ghi đè) và chênh lệch.
+- **Chiến dịch**: chiến dịch của lần chạy mới nhất (MongoDB `campaigns`, đồng bộ từ `gold.campaigns` bằng `batch_ml campaigns`); IP, nameserver, domain vô hiệu hoá.
 - **Chi tiết cảnh báo**: chọn một trong 100 cảnh báo mới nhất; điểm cảnh báo, điểm hiệu lực của domain, lý do.
 - **Chi tiết domain**: điểm hiệu lực (batch ghi đè speed khi có), lý do, enrichment, chiến dịch.
 - **Domain .vn**: domain `.vn` nghi vấn theo điểm.

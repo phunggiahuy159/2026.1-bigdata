@@ -84,9 +84,11 @@ Nhãn tay trong CSV giữ ba giá trị để phân tích; bảng `silver.labels
 | `skip` | không ghi vào bảng |
 
 `label_source` của `silver.labels` lấy từ cột `source` của CSV (`manual`, `safe_browsing`, `tranco`, `official`).
+Nhãn do job luật tự động (`jobs/batch_ml/autolabel.py`, từ `silver.domain_features`) có `label_source = rule`,
+độ tin cậy 0.6-0.9; đây là nhãn yếu và có thứ tự ưu tiên thấp hơn `safe_browsing`.
 Khi cả nhãn tay và Safe Browsing cùng có cho một domain, hai dòng được ghi với `label_source` khác nhau
 (hạt của bảng là `(registered_domain, label_source)`); job huấn luyện chọn thứ tự ưu tiên: `manual` hơn
-`official` hơn `safe_browsing` hơn `tranco`.
+`official` hơn `safe_browsing` hơn `rule` hơn `tranco`.
 
 ## An toàn và quản trị
 

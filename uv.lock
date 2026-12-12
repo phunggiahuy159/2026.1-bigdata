@@ -11,7 +11,9 @@ resolution-markers = [
 members = [
     "batch-features",
     "batch-graph",
+    "batch-ml",
     "batch-silver",
+    "batch-timeseries",
     "ingestion",
     "labeling",
     "scamradar",
@@ -103,6 +105,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "batch-ml"
+version = "0.1.0"
+source = { virtual = "jobs/batch_ml" }
+dependencies = [
+    { name = "pymongo" },
+    { name = "pyspark" },
+    { name = "scamradar-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pymongo", specifier = ">=4.10,<5" },
+    { name = "pyspark", specifier = ">=3.5,<3.6" },
+    { name = "scamradar-core", editable = "libs/scamradar_core" },
+]
+
+[[package]]
 name = "batch-silver"
 version = "0.1.0"
 source = { editable = "jobs/batch_silver" }
@@ -115,6 +134,21 @@ dependencies = [
 requires-dist = [
     { name = "pyspark", specifier = ">=3.5,<3.6" },
     { name = "scamradar-core", editable = "libs/scamradar_core" },
+]
+
+[[package]]
+name = "batch-timeseries"
+version = "0.1.0"
+source = { virtual = "jobs/batch_timeseries" }
+dependencies = [
+    { name = "pymongo" },
+    { name = "pyspark" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pymongo", specifier = ">=4.10,<5" },
+    { name = "pyspark", specifier = ">=3.5,<3.6" },
 ]
 
 [[package]]

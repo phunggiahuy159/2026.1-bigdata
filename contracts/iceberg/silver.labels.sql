@@ -4,7 +4,7 @@
 CREATE TABLE IF NOT EXISTS silver.labels (
   registered_domain STRING    NOT NULL COMMENT 'domain gốc eTLD+1, ASCII punycode',
   label             STRING    NOT NULL COMMENT 'phishing | benign',
-  label_source      STRING    NOT NULL COMMENT 'safe_browsing | manual | tranco | official',
+  label_source      STRING    NOT NULL COMMENT 'safe_browsing | manual | tranco | official | rule (nhãn luật tự động, nhãn yếu)',
   labeled_ts        TIMESTAMP NOT NULL COMMENT 'UTC',
   confidence        DOUBLE    COMMENT '0..1'
 )

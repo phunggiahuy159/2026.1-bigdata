@@ -1,0 +1,15 @@
+[
+  {"_id": "c-sample-1", "run_date": "2026-12-12", "domain_count": 3,
+   "domains": ["fake-bank-a.example", "fake-bank-b.example", "fake-bank-c.example"],
+   "brands": ["acb"], "shared_ips": ["192.0.2.10"], "shared_nameservers": ["ns1.hosting.example"],
+   "asns": [64500], "hub_node": "192.0.2.10", "hub_rank": 0.41,
+   "first_seen_ts": 1781200000000, "last_seen_ts": 1781250000000},
+  {"_id": "c-sample-2", "run_date": "2026-12-12", "domain_count": 2,
+   "domains": ["fake-wallet-a.example", "fake-wallet-b.example"],
+   "brands": ["momo"], "shared_ips": [], "shared_nameservers": ["ns2.hosting.example"],
+   "asns": [64501, 4200000000], "hub_node": "ns2.hosting.example", "hub_rank": 0.33,
+   "first_seen_ts": 1781210000000, "last_seen_ts": null},
+  {"_id": "c-old", "run_date": "2026-12-11", "domain_count": 9, "domains": ["old.example"],
+   "brands": [], "shared_ips": [], "shared_nameservers": [], "asns": [],
+   "hub_node": null, "hub_rank": null, "first_seen_ts": null, "last_seen_ts": null}
+]
