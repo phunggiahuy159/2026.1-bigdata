@@ -688,11 +688,15 @@ name = "serving"
 version = "0.1.0"
 source = { virtual = "serving" }
 dependencies = [
+    { name = "pymongo" },
     { name = "streamlit" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "streamlit", specifier = ">=1.50,<2" }]
+requires-dist = [
+    { name = "pymongo", specifier = ">=4.10,<5" },
+    { name = "streamlit", specifier = ">=1.50,<2" },
+]
 
 [[package]]
 name = "six"

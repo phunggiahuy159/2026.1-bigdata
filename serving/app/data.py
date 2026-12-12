@@ -7,6 +7,7 @@ truy vấn MongoDB sau này mà không đổi các trang.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,24 +18,102 @@ Doc = dict
 
 
 class Repository(Protocol):
-    def alerts(self) -> list[Doc]: ...
+    source: str
 
-    def domains(self) -> list[Doc]: ...
+    def alerts(
+        self, *, min_score: int = 0, brand: str | None = None, limit: int = 200
+    ) -> list[Doc]:
+        """Cảnh báo mới nhất trước, lọc theo điểm tối thiểu và thương hiệu."""
+        ...
+
+    def alert(self, alert_id: str) -> Doc | None: ...
+
+    def brands(self) -> list[str]: ...
+
+    def domains(self, *, limit: int = 500) -> list[Doc]: ...
+
+    def domain(self, domain_id: str) -> Doc | None: ...
 
 
 @dataclass(frozen=True)
 class SampleRepository:
     directory: Path = SAMPLE_DIR
+    source: str = "dữ liệu mẫu"
 
     def _load(self, name: str) -> list[Doc]:
         return json.loads((self.directory / f"{name}.json").read_text(encoding="utf-8"))
 
-    def alerts(self) -> list[Doc]:
-        """Cảnh báo mới nhất trước."""
-        return sorted(self._load("alerts"), key=lambda a: a["alert_ts"], reverse=True)
+    def alerts(
+        self, *, min_score: int = 0, brand: str | None = None, limit: int = 200
+    ) -> list[Doc]:
+        rows = [
+            a
+            for a in self._load("alerts")
+            if a["score"] >= min_score and (brand is None or a.get("brand_id") == brand)
+        ]
+        return sorted(rows, key=lambda a: a["alert_ts"], reverse=True)[:limit]
 
-    def domains(self) -> list[Doc]:
-        return self._load("domains")
+    def alert(self, alert_id: str) -> Doc | None:
+        return next((a for a in self._load("alerts") if a["_id"] == alert_id), None)
+
+    def brands(self) -> list[str]:
+        return sorted({a["brand_id"] for a in self._load("alerts") if a.get("brand_id")})
+
+    def domains(self, *, limit: int = 500) -> list[Doc]:
+        return self._load("domains")[:limit]
+
+    def domain(self, domain_id: str) -> Doc | None:
+        return next((d for d in self._load("domains") if d["_id"] == domain_id), None)
+
+
+class MongoRepository:
+    """Đọc `alerts` và `domains` của database `scamradar` theo contracts/mongodb (chỉ đọc)."""
+
+    source = "MongoDB scamradar"
+
+    def __init__(self, db) -> None:
+        self._db = db
+
+    @classmethod
+    def from_uri(cls, uri: str, *, timeout_ms: int = 3000) -> MongoRepository:
+        from pymongo import MongoClient
+
+        client = MongoClient(uri, serverSelectionTimeoutMS=timeout_ms, appname="scamradar-serving")
+        return cls(client.get_default_database(default="scamradar"))
+
+    def alerts(
+        self, *, min_score: int = 0, brand: str | None = None, limit: int = 200
+    ) -> list[Doc]:
+        query: dict = {"score": {"$gte": min_score}}
+        if brand:
+            query["brand_id"] = brand
+        return list(self._db["alerts"].find(query).sort("alert_ts", -1).limit(limit))
+
+    def alert(self, alert_id: str) -> Doc | None:
+        return self._db["alerts"].find_one({"_id": alert_id})
+
+    def brands(self) -> list[str]:
+        return sorted(b for b in self._db["alerts"].distinct("brand_id") if b)
+
+    def domains(self, *, limit: int = 500) -> list[Doc]:
+        return list(self._db["domains"].find({}).sort("speed.score", -1).limit(limit))
+
+    def domain(self, domain_id: str) -> Doc | None:
+        return self._db["domains"].find_one({"_id": domain_id})
+
+
+def get_repository() -> Repository:
+    """Chọn nguồn dữ liệu theo môi trường: `SCAMRADAR_DATA=sample|mongo`; mặc định `mongo`
+    nếu có `MONGODB_URI`, ngược lại dùng dữ liệu mẫu."""
+    mode = os.environ.get("SCAMRADAR_DATA") or (
+        "mongo" if os.environ.get("MONGODB_URI") else "sample"
+    )
+    if mode == "sample":
+        return SampleRepository()
+    uri = os.environ.get("MONGODB_URI")
+    if mode != "mongo" or not uri:
+        raise RuntimeError("SCAMRADAR_DATA=mongo cần biến môi trường MONGODB_URI")
+    return MongoRepository.from_uri(uri)
 
 
 def effective(domain_doc: Doc) -> tuple[int, list[str], str]:
