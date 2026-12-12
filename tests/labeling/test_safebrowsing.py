@@ -91,3 +91,45 @@ def test_rate_limit_spaces_calls():
     now[0] = 0.5
     c.check(["b.example"])
     assert sleeps == [1.5]
+
+
+def test_lookup_url_goes_to_api_body_only_and_matches_map_back_by_host():
+    from labeling.safebrowsing import SafeBrowsingClient, lookup_url
+
+    assert lookup_url("abc.example") == "http://abc.example/"
+    seen = {}
+
+    def transport(url, body):
+        seen["urls"] = [e["url"] for e in body["threatInfo"]["threatEntries"]]
+        return 200, {"matches": [{"threatType": "SOCIAL_ENGINEERING",
+                                  "threat": {"url": "http://bad.example/"}}]}  # fmt: skip
+
+    c = SafeBrowsingClient("k", transport=transport, sleep=lambda s: None)
+    out = c.check(["bad.example", "ok.example"])
+    assert seen["urls"] == ["http://bad.example/", "http://ok.example/"]
+    assert [(v.domain, v.flagged, v.is_phishing) for v in out] == [
+        ("bad.example", True, True),
+        ("ok.example", False, False),
+    ]
+
+
+def test_network_error_is_retried_not_fatal():
+    from labeling.safebrowsing import SafeBrowsingClient
+
+    calls = []
+
+    def transport(url, body):
+        calls.append(1)
+        return (0, {}) if len(calls) < 3 else (200, {})
+
+    c = SafeBrowsingClient("k", transport=transport, sleep=lambda s: None, clock=lambda: 0.0)
+    assert [v.flagged for v in c.check(["a.example"])] == [False]
+    assert len(calls) == 3
+
+
+def test_only_social_engineering_and_malware_count_as_phishing():
+    from labeling.safebrowsing import Verdict
+
+    assert Verdict("a", True, ("SOCIAL_ENGINEERING",)).is_phishing
+    assert Verdict("a", True, ("UNWANTED_SOFTWARE",)).is_phishing is False
+    assert Verdict("a", False).is_phishing is False

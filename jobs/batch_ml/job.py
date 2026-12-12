@@ -1,6 +1,7 @@
 """Điểm vào job batch_ml. Ba bước, chạy từng bước: label -> train -> score.
 
     spark-submit jobs/batch_ml/job.py label --start 2026-12-11 --end 2026-12-12
+    spark-submit jobs/batch_ml/job.py sb-labels --csv s3a://models/labels/sb.csv
     spark-submit jobs/batch_ml/job.py train --model-path s3a://models/domain_clf/v1
     spark-submit jobs/batch_ml/job.py campaigns            # gold.campaigns -> MongoDB campaigns
     spark-submit jobs/batch_ml/job.py score --day 2026-12-12 --model-path s3a://models/domain_clf/v1
@@ -28,6 +29,7 @@ from jobs.batch_ml.autolabel import pick_best_label, rule_labels
 from jobs.batch_ml.campaigns import campaign_document, sync_campaigns
 from jobs.batch_ml.ddl import ensure_tables
 from jobs.batch_ml.model import evaluate, fit_cv, time_split, with_derived
+from jobs.batch_ml.sblabels import sb_labels
 from jobs.batch_ml.score import score_frame, write_mongo
 
 FEATURES_TABLE = os.environ.get("FEATURES_TABLE", "silver.domain_features")
@@ -41,9 +43,8 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)  # noqa: UP017
 
 
-def step_label(spark: SparkSession, start: date, end: date) -> None:
-    feats = spark.read.table(FEATURES_TABLE).where(F.col("feature_date").between(start, end))
-    rule_labels(feats, now_utc()).createOrReplaceTempView("new_labels")
+def merge_labels(spark: SparkSession, labels) -> None:
+    labels.createOrReplaceTempView("new_labels")
     spark.sql(f"""
         MERGE INTO {LABELS_TABLE} t USING new_labels s
         ON t.registered_domain = s.registered_domain AND t.label_source = s.label_source
@@ -54,25 +55,59 @@ def step_label(spark: SparkSession, start: date, end: date) -> None:
     print("LABELS", {(r.label_source, r.label): r["count"] for r in counts}, flush=True)
 
 
-def training_frame(spark: SparkSession):
-    labels = pick_best_label(spark.read.table(LABELS_TABLE)).where(
-        F.col("confidence") >= MIN_CONFIDENCE
-    )
+def step_label(spark: SparkSession, start: date, end: date) -> None:
+    feats = spark.read.table(FEATURES_TABLE).where(F.col("feature_date").between(start, end))
+    merge_labels(spark, rule_labels(feats, now_utc()))
+
+
+def step_sb_labels(spark: SparkSession, csv_path: str) -> None:
+    """CSV Safe Browsing -> silver.labels (label_source = safe_browsing)."""
+    merge_labels(spark, sb_labels(spark, csv_path))
+
+
+def training_frame(spark: SparkSession, sources: list[str] | None = None):
+    """Đặc trưng join nhãn tốt nhất mỗi domain; `sources` giới hạn nguồn nhãn được dùng
+    (ví dụ ["rule", "official"] cho bản chỉ có nhãn luật)."""
+    table = spark.read.table(LABELS_TABLE)
+    if sources:
+        table = table.where(F.col("label_source").isin(sources))
+    labels = pick_best_label(table).where(F.col("confidence") >= MIN_CONFIDENCE)
     labels = labels.select(
-        "registered_domain", (F.col("label") == "phishing").cast("int").alias("y")
+        "registered_domain",
+        "label_source",
+        (F.col("label") == "phishing").cast("int").alias("y"),
     )
     feats = spark.read.table(FEATURES_TABLE)
     return with_derived(feats.join(labels, "registered_domain"))
 
 
-def step_train(spark: SparkSession, model_path: str, test_dates: int) -> None:
-    df = training_frame(spark).persist(StorageLevel.MEMORY_AND_DISK)
+def sb_holdout(spark: SparkSession, test):
+    """Phần của tập test có nhãn Safe Browsing (độc lập với đặc trưng): None nếu không có."""
+    sb = (
+        spark.read.table(LABELS_TABLE)
+        .where(F.col("label_source") == "safe_browsing")
+        .select(
+            "registered_domain",
+            (F.col("label") == "phishing").cast("int").alias("y_sb"),
+        )
+    )
+    joined = test.join(sb, "registered_domain").withColumn("y", F.col("y_sb"))
+    return joined if joined.limit(1).count() else None
+
+
+def step_train(
+    spark: SparkSession, model_path: str, test_dates: int, sources: list[str] | None = None
+) -> None:
+    df = training_frame(spark, sources).persist(StorageLevel.MEMORY_AND_DISK)
     train, test, test_days, split_mode = time_split(df, test_dates)
     metrics, best_model, best_key, best_pr = {}, None, None, -1.0
     for kind, feature_set in [("lr", "full"), ("gbt", "full"), ("lr", "no_rule_signals")]:
         key = f"{kind}/{feature_set}"
         model = fit_cv(train, kind, feature_set)
         metrics[key] = evaluate(model, test)
+        sb_test = sb_holdout(spark, test)
+        if sb_test is not None:
+            metrics[key]["on_safe_browsing"] = evaluate(model, sb_test)
         print("ML_METRICS", json.dumps({key: metrics[key]}), flush=True)
         pr = metrics[key]["auc_pr"] or 0.0
         if feature_set == "full" and pr > best_pr:  # chỉ giữ một mô hình trong RAM driver
@@ -135,6 +170,9 @@ def main() -> None:
     b = sub.add_parser("train")
     b.add_argument("--model-path", required=True)
     b.add_argument("--test-dates", type=int, default=1)
+    b.add_argument("--sources", default="", help="nguồn nhãn dùng để train, ví dụ rule,official")
+    e = sub.add_parser("sb-labels")
+    e.add_argument("--csv", required=True)
     c = sub.add_parser("score")
     c.add_argument("--day", type=date.fromisoformat, required=True)
     c.add_argument("--model-path", required=True)
@@ -147,10 +185,14 @@ def main() -> None:
         ensure_tables(spark)
     if args.step == "label":
         step_label(spark, args.start, args.end)
+    elif args.step == "sb-labels":
+        step_sb_labels(spark, args.csv)
     elif args.step == "campaigns":
         step_campaigns(spark, args.run_date)
     elif args.step == "train":
-        step_train(spark, args.model_path, args.test_dates)
+        step_train(
+            spark, args.model_path, args.test_dates, [x for x in args.sources.split(",") if x]
+        )
     else:
         step_score(
             spark, args.day, args.model_path, args.version or args.model_path.rsplit("/", 1)[-1]

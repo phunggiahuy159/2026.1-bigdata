@@ -18,6 +18,9 @@ from dataclasses import dataclass, field
 ENDPOINT = "https://safebrowsing.googleapis.com/v4/threatMatches:find"
 ENV_KEY = "SAFE_BROWSING_API_KEY"
 MAX_ENTRIES_PER_REQUEST = 500  # giới hạn của API
+# RULES.md: chỉ hai loại này là bằng chứng phishing; hai loại còn lại không thuộc lớp của mô hình
+PHISHING_THREATS = frozenset({"SOCIAL_ENGINEERING", "MALWARE"})
+RETRYABLE = (0, 429, 500, 502, 503, 504)  # 0 = lỗi mạng (timeout, DNS, ngắt kết nối)
 THREAT_TYPES = [
     "MALWARE",
     "SOCIAL_ENGINEERING",
@@ -39,6 +42,10 @@ class Verdict:
     flagged: bool
     threats: tuple[str, ...] = field(default_factory=tuple)
 
+    @property
+    def is_phishing(self) -> bool:
+        return bool(PHISHING_THREATS.intersection(self.threats))
+
 
 def _urllib_transport(url: str, body: dict) -> tuple[int, dict]:
     req = urllib.request.Request(
@@ -52,6 +59,18 @@ def _urllib_transport(url: str, body: dict) -> tuple[int, dict]:
             return resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e:
         return e.code, {}
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        return 0, {}  # lỗi mạng: để _post thử lại thay vì làm hỏng cả lượt chạy
+
+
+def lookup_url(domain: str) -> str:
+    """URL gửi tới API của Google cho một domain gốc. Chỉ là chuỗi trong thân yêu cầu POST:
+    không bao giờ được dùng để mở hay tải domain đó."""
+    return f"http://{domain}/"
+
+
+def _host_of(url: str) -> str:
+    return url.split("://", 1)[-1].split("/", 1)[0].lower()
 
 
 def _chunks(items: list[str], n: int) -> Iterator[list[str]]:
@@ -96,7 +115,7 @@ class SafeBrowsingClient:
             status, data = self._transport(url, body)
             if status == 200:
                 return data
-            if status in (429, 500, 502, 503, 504) and attempt < self._max_retries:
+            if status in RETRYABLE and attempt < self._max_retries:
                 self._sleep(2**attempt)
                 continue
             # không đưa URL (chứa key) vào thông báo lỗi
@@ -104,7 +123,9 @@ class SafeBrowsingClient:
         raise SafeBrowsingError("unreachable")
 
     def check(self, domains: Iterable[str]) -> list[Verdict]:
-        """Kiểm tra danh sách domain gốc; trả về một Verdict cho mỗi domain, giữ thứ tự."""
+        """Kiểm tra danh sách domain gốc; trả về một Verdict cho mỗi domain, giữ thứ tự.
+
+        `flagged=False` chỉ nghĩa là Google chưa đánh dấu, KHÔNG phải bằng chứng domain sạch."""
         ordered = list(dict.fromkeys(d.strip().lower() for d in domains if d.strip()))
         threats: dict[str, set[str]] = {}
         for batch in _chunks(ordered, MAX_ENTRIES_PER_REQUEST):
@@ -114,9 +135,9 @@ class SafeBrowsingClient:
                     "threatTypes": THREAT_TYPES,
                     "platformTypes": ["ANY_PLATFORM"],
                     "threatEntryTypes": ["URL"],
-                    "threatEntries": [{"url": d} for d in batch],
+                    "threatEntries": [{"url": lookup_url(d)} for d in batch],
                 },
             }
             for m in self._post(body).get("matches", []):
-                threats.setdefault(m["threat"]["url"].lower(), set()).add(m["threatType"])
+                threats.setdefault(_host_of(m["threat"]["url"]), set()).add(m["threatType"])
         return [Verdict(d, d in threats, tuple(sorted(threats.get(d, ())))) for d in ordered]
