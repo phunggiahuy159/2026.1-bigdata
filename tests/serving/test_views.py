@@ -1,7 +1,14 @@
 import re
 
 from serving.app.data import SampleRepository, effective
-from serving.app.views import domain_detail, domain_options, feed_rows, vn_rows
+from serving.app.views import (
+    alert_detail,
+    alert_options,
+    domain_detail,
+    domain_options,
+    feed_rows,
+    vn_rows,
+)
 
 REPO = SampleRepository()
 RAW_DOMAINS = {d["_id"] for d in REPO.domains()}
@@ -116,3 +123,20 @@ def test_sample_enrichment_never_leaks_raw_ips_or_nameservers():
     shown = list(flatten([domain_detail(d) for d in REPO.domains()]))
     for value in raw:
         assert all(value not in text for text in shown), value
+
+
+def test_alert_detail_is_defanged_and_carries_effective_score():
+    alert = next(a for a in REPO.alerts() if a["domain"] == "bank-demo-xacthuc.vn")
+    doc = next(d for d in REPO.domains() if d["_id"] == alert["domain"])
+    detail = alert_detail(alert, doc)
+    assert detail["domain"] == "hxxps://bank-demo-xacthuc[.]vn"
+    assert detail["fqdn"].startswith("hxxps://") and "bank-demo-xacthuc.vn" not in detail["fqdn"]
+    assert detail["effective"] == {"score": 95, "source": "batch"}
+    assert alert_detail(alert)["effective"] is None
+
+
+def test_alert_options_map_back_to_ids_and_hide_raw_domain():
+    alerts = REPO.alerts()
+    options = alert_options(alerts)
+    assert set(options.values()) == {a["_id"] for a in alerts}
+    assert all("[.]" in label and "hxxps://" in label for label in options)
