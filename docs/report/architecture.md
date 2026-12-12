@@ -1,6 +1,6 @@
 # Architecture (P1)
 
-Lambda architecture for detecting phishing sites that impersonate Vietnamese brands, running on a single-node kind cluster (`bigd`) on zenai-cpu1. Versions and resources: `deploy/services.yaml`; deployment order: `deploy/README.md`. Boxes marked `[planned]` are not deployed yet.
+Lambda architecture for detecting phishing sites that impersonate Vietnamese brands, running on a single-node kind cluster (`bigd`) on zenai-cpu1. Versions and resources: `deploy/services.yaml`; deployment order: `deploy/README.md`. Boxes marked `[not built]` were dropped to save resources.
 
 ## Data flow
 
@@ -35,14 +35,14 @@ Lambda architecture for detecting phishing sites that impersonate Vietnamese bra
       |  BATCH LAYER        |                       | batch score   |
       v                     | silver / gold         | overwrites    |
  batch_silver --> batch_features --> batch_graph --> batch_ml        |
- (cert_domains)   (domain_features)  (GraphFrames,   (model on MinIO)|
-      ^                              campaigns)      [planned]      |
+ (cert_domains)   (domain_features)  (GraphFrames,   (model, scores)|
+      ^                              campaigns)                     |
       |                                                  |          |
  labeling (Safe Browsing API,                            v          v
  hand labels -> silver.labels)                  +---------------------------+
                                                 |  Streamlit (serving)      |
- Airflow [planned] orchestrates the batch       |  reads MongoDB and Redis  |
- chain; Trino [planned] queries Iceberg         +---------------------------+
+ Airflow [not built]: batch jobs are run        |  reads MongoDB and Redis  |
+ by hand; Trino [not built]                     +---------------------------+
 ```
 
 ## Layers
@@ -52,10 +52,10 @@ Lambda architecture for detecting phishing sites that impersonate Vietnamese bra
 | Source | CT logs read by `certstream-server-rust` (image pinned by digest), `collector` | `ingestion/` |
 | Transport | Kafka topics `ct.raw`, `ct.dlq`, `alerts.v1` | `ingestion/kafka/topics.yaml`, `contracts/kafka/` |
 | Speed | `stream_bronze` (raw to Iceberg, bad records to `ct.dlq`), `stream_detect` (score, alerts, MongoDB speed fields, Redis counters) | `jobs/stream_bronze/`, `jobs/stream_detect/` |
-| Batch | `batch_silver`, `batch_features`, `batch_graph` and `batch_ml` [planned], enrichment, Iceberg maintenance | `jobs/batch_*/`, `enrichment/` |
+| Batch | `batch_silver`, `batch_features`, `batch_graph` (GraphFrames, `gold.campaigns`), `batch_ml` and `batch_timeseries` (labels, model, scores, time series), enrichment, Iceberg maintenance | `jobs/batch_*/`, `enrichment/` |
 | Storage | Iceberg tables on MinIO (`warehouse`, `checkpoints`, `models` buckets) via Lakekeeper; MongoDB for current state; Redis for short-lived counters | `deploy/`, `contracts/iceberg/` |
 | Serving | Streamlit app | `serving/` |
-| Platform | kind, Helm, Spark Operator, image `bigd/spark:3.5.9-1`, CI | `deploy/`, `docker/`, `.github/` |
+| Platform | kind, Helm, Spark Operator, image `bigd/spark:3.5.9-2`, CI | `deploy/`, `docker/`, `.github/` |
 
 ## Rules that hold the design together
 

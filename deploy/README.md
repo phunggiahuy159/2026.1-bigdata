@@ -66,16 +66,43 @@ thể chạy lại. Lệnh làm thay đổi cụm: chỉ chạy khi cả nhóm b
 | 6 | `make deploy-topics` | `ct.raw`, `ct.dlq`, `alerts.v1` (file của P2 trong `ingestion/kafka/`) |
 | 7 | `make deploy-mongo` `make deploy-redis` | namespace `data`, user ứng dụng `scamradar_app` |
 | 8 | `make deploy-spark-operator` | Spark Operator 2.5.2, namespace `spark` |
-| 9 | `make build-spark load-spark` | image `bigd/spark:3.5.9-1` nạp vào kind |
+| 9 | `make build-spark load-spark` | image `bigd/spark:3.5.9-2` nạp vào kind |
 | 10 | `make build-collector load-collector deploy-certstream-server deploy-collector` | nguồn CT và collector (namespace `ingestion`) |
 | 11 | `make deploy-collect-schedule` | CronJob bật/tắt thu thập 01:00-07:00 giờ VN; `make collect-on`/`collect-off` làm tay |
 | 12 | `make deploy-stream-bronze` | `ct.raw` sang Iceberg `bronze.ct_certs`; `make deploy-bronze-maintenance` dọn file nhỏ |
 | 13 | `make secrets-stream-detect deploy-stream-detect` | chấm điểm thời gian thực sang `alerts.v1`, MongoDB, Redis |
 | 14 | `make -f serving/Makefile build-serving load-serving deploy-serving` | Streamlit (namespace `serving`); `init-mongo-indexes` tạo index |
-| 15 | job batch: `jobs/batch_silver/k8s/batch-silver.yaml`, `jobs/batch_features/k8s/batch-features.yaml` | thay `@SPARK_IMAGE@` bằng `bigd/spark:3.5.9-1` rồi `kubectl apply`; graph, ML và Airflow chưa có target `make` |
+| 15 | job batch, xem mục dưới | silver, đặc trưng, gold, chiến dịch (GraphFrames), ML và time series; Airflow và Trino **không làm** (tiết kiệm RAM) |
 
 `make deploy-core` gộp bước 1 đến 7 (storage, secrets, kafka, minio, catalog, topics, mongo, redis).
 Kiểm nhanh sau khi cài: `kubectl get pods -A`, `make smoke-spark` (tạo, ghi, đọc, xoá một bảng Iceberg).
+
+### Chạy job batch (theo manifest trong `jobs/*/k8s/`)
+
+Mỗi job chạy một lần, một driver 1g và một executor 1g; xoá SparkApplication trước lần chạy kế
+tiếp. Đặt `IMG=bigd/spark:3.5.9-2` (hoặc tag riêng nếu job cần mã chưa có trong tag chung) và `DAY=2026-12-12`:
+
+```
+# silver -> đặc trưng -> gold
+sed -e "s#@SPARK_IMAGE@#$IMG#" -e "s#@DAY@#$DAY#g" jobs/batch_silver/k8s/batch-silver.yaml | kubectl apply -f -
+sed -e "s#@SPARK_IMAGE@#$IMG#" -e "s#@DAY@#$DAY#g" jobs/batch_features/k8s/batch-features.yaml | kubectl apply -f -
+sed -e "s#@SPARK_IMAGE@#$IMG#" -e "s#@DAY@#$DAY#g" jobs/batch_features/k8s/batch-gold.yaml | kubectl apply -f -
+
+# chiến dịch lừa đảo: silver.enrichment -> gold.campaigns (GraphFrames, checkpoint s3a://checkpoints/batch_graph)
+sed -e "s#@SPARK_IMAGE@#$IMG#" -e "s#@DAY@#$DAY#g" jobs/batch_graph/k8s/batch-graph.yaml | kubectl apply -f -
+kubectl -n spark delete sparkapplication batch-graph          # trước lần chạy kế tiếp
+
+# ML và time series (P5, #36): mỗi bước là một SparkApplication, @ARGS@ là mảng JSON
+sed -e "s#@SPARK_IMAGE@#$IMG#" -e 's#@NAME@#batch-ml-label#' \
+    -e 's#@ARGS@#["label","--start","2026-12-11","--end","2026-12-12"]#' \
+    jobs/batch_ml/k8s/batch-ml.yaml | kubectl apply -f -
+kubectl -n spark delete sparkapplication batch-ml-label       # trước lần chạy kế tiếp
+```
+
+Các bước còn lại của `batch_ml` (`train`, `score`) và `batch_timeseries` dùng cùng manifest, đổi
+`@NAME@` và `@ARGS@`. Bước `score` và `batch_timeseries` đọc `MONGODB_URI` từ Secret
+`mongodb-app-uri` ở namespace `spark`, tạo tay từ Secret `data/mongodb-app` (không đưa mật khẩu vào
+argv hay repo). Hai manifest `batch_ml` nằm ở PR #36; chạy sau khi PR đó vào `main`.
 
 ### Ghi chú vận hành
 
@@ -90,7 +117,7 @@ Kiểm nhanh sau khi cài: `kubectl get pods -A`, `make smoke-spark` (tạo, ghi
   Redis `redis://:<REDIS_PASSWORD>@redis.data.svc:6379/0`. Mọi khoá Redis ghi vào phải đặt TTL
   (`volatile-lru`). Secret nằm ở namespace `data`; ứng dụng ở namespace khác tạo Secret riêng.
 - Catalog REST trong cụm: `http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog`, warehouse `bigd`.
-- Spark Operator, image và job thử: image `bigd/spark:3.5.9-1` (`docker/spark/`) gồm Spark 3.5.9 Java 17,
+- Spark Operator, image và job thử: image `bigd/spark:3.5.9-2` (`docker/spark/`) gồm Spark 3.5.9 Java 17,
   Iceberg 1.10.1, Kafka connector 3.5.9, hadoop-aws 3.3.4, GraphFrames 0.12.3; mọi jar ghim sha256
   trong `docker/spark/jars.txt`. Thêm jar phải sửa file đó và báo cả nhóm.
 - Đổi `Makefile` gốc: nhiều PR song song hay xung đột ở khối biến và `.PHONY`; kéo `main` về trước khi sửa.
