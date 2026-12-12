@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 
 from scamradar_core import parse, to_ascii
 
@@ -18,6 +19,7 @@ SplitFn = Callable[[str], SplitResult]
 ToAsciiFn = Callable[[str], str | None]
 
 
+@lru_cache(maxsize=100_000)  # cùng tên lặp lại ở nhiều chứng chỉ; bộ nhớ vài chục MB mỗi worker
 def split(fqdn: str) -> SplitResult:
     """Tách một tên ASCII đã làm sạch thành (domain gốc, subdomain, suffix)."""
     parts = parse(fqdn)
