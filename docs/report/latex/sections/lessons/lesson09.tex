@@ -1,1 +1,49 @@
-\lesson{9}{Data Quality \& Testing -- [specific title]}\todo{P3}
+\lesson{9}{Data Quality \& Testing -- Precision regression sets and tests that assert required values}
+
+\lessonpart{Problem Description}
+\textbf{Context and background.} The scoring library \path{libs/scamradar_core/} decides which certificate names become alerts, and the streaming job
+\path{jobs/stream_detect/} must write documents that follow the data contracts. Quality has two sides: whether the alerts are correct (few false alarms, phishing still caught),
+and whether the code and its output are what the contracts say. The tests are \path{tests/scamradar_core/} (126 tests) and \path{tests/stream_detect/} (19 tests).
+
+\textbf{Challenges encountered.} Real alerts exposed false positives that the first 50 sample domains never showed: a name containing \texttt{breweries} was matched to one
+brand, one containing \texttt{payments} to another, and \texttt{hazel-otter} to a retail brand. The 50 samples had been chosen to be caught, not to be left alone, so the library tests were green.
+Two further problems appeared: a result that depended on set ordering, and a test that let a corrupted MongoDB document through.
+
+\textbf{System impact.} False alerts cost analyst time and hide real ones; a corrupted alert document breaks the contract with the dashboard; a result that changes between runs
+makes failures impossible to reproduce.
+
+\lessonpart{Approaches Tried}
+\textbf{Approach 1: raise the alert threshold.} A higher \texttt{MIN\_SCORE} would remove the weak false alerts.\\
+\emph{Trade-offs:} it is a one-line change but it hides the symptom and also removes true phishing that scores 45.
+
+\textbf{Approach 2: fix the matching rules and measure with a benign set.} We wrote 131 benign domains by hand, chosen to target the known failure modes, and measured how many scored at or above the
+threshold of 40.\\
+\emph{Trade-offs:} it needs care in tightening rules without losing typosquats, and the set is small and aimed at known failures, so a score of zero is a regression guard, not an estimate of live accuracy.
+
+\textbf{Approach 3: assert the allowed set of fields.} The first contract test checked that the keys of an alert document were a subset of the allowed keys.\\
+\emph{Trade-offs:} it catches extra fields but not missing ones.
+
+\lessonpart{Final Solution}
+\textbf{Solution.} Keep two regression sets next to the positive samples: \path{benign_domains.csv} (names that must stay quiet), and \path{brand_mentions.csv}
+(names that contain a brand verbatim but are not official, which must still be flagged so a person reviews them). Tighten the matching rules, make the result deterministic, and assert required
+fields and values in the contract tests.
+
+\textbf{Implementation.} In \path{libs/scamradar_core/matching.py}: substrings are searched in the original label and in each token, not in the concatenation of tokens, so a brand no longer matches across a token
+boundary; fuzzy windows over a joined label are accepted only when the rest of the label is a scam keyword (\texttt{\_rest\_ok}); distance 2 is allowed only for names of 12 or more characters; two generic keywords were removed and one short name was
+restricted to whole-token matches in \path{data/reference/brands.yaml}. Ties between modes of the same keyword are broken by a fixed order and the index is sorted, because the winner used to depend on the iteration order of a set; we confirmed it by running
+the suite with several \texttt{PYTHONHASHSEED} values. In \path{tests/stream_detect/test_sink.py} the contract test now asserts that \texttt{alert\_ts} and \texttt{brand\_id} have the expected values. Unit tests
+cover pure functions (the state function with a fake state object, the sink functions with fake MongoDB and Redis clients, the scoring library); integration tests run whole streaming queries over a file source with an \texttt{availableNow} trigger on a local
+SparkSession (\path{tests/stream_detect/test_streaming.py}); and the performance and late-data experiments of Lesson~3 are scripts in \path{jobs/stream_detect/bench/}. Spark Python workers are separate processes, so the test fixture sets \texttt{PYTHONPATH} for them.
+
+\textbf{Metrics and results.} On the 131 benign domains the fraction scoring at or above 40 went from 23 of 131 (17.6\%) before the change to 0 of 131 afterwards. The 18 brand-mention names are still flagged, and
+seven typosquat or keyword-joined cases are still caught; the original 50 samples and all earlier tests still pass. After the change the repository suite had 570 tests passing under two different hash seeds.
+The corrupted alert document was found by reading a diff, not by a test; after the stronger assertion the same corruption fails the test. The \texttt{datetime.UTC} import that fails on the image's Python 3.10 was found only on the cluster, because tests run on
+Python 3.11. We did not measure the false-positive rate on live traffic, so 0\% is not a claim about production.
+
+\lessonpart{Key Takeaways}
+\textbf{Technical insights.} A test set of things that must be caught says nothing about false alarms; the set of things that must stay quiet needs its own file. ``Only allowed keys'' is not the same as ``all required keys''. If a result can depend on set or dictionary
+ordering, one run is not enough. Test and production interpreters can differ.
+
+\textbf{Best practices.} Keep a benign regression set and a brand-mention set next to the positive samples. Assert required fields and their values in contract tests. Run the suite with more than one hash seed once. Make streaming logic a function from DataFrame to DataFrame, and the stateful part a plain function that takes the state as an argument, so that both can be tested locally.
+
+\textbf{Recommendations.} Measure the false-positive rate on a sample of live alerts that a person has labelled, because the benign set was written to target known failures. Run the test suite on the same Python version as the image. Add a check that every required field of each contract is asserted. Add a coverage report; we did not measure coverage, so we make no coverage claim.
