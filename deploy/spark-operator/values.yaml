@@ -9,13 +9,15 @@ spark:
     - spark
 
 controller:
+  # Controller chạy spark-submit (một JVM) trong chính container; hai job nộp cùng lúc vượt 512Mi
+  # và bị OOMKilled (exit 137) nên không bao giờ tạo được driver. 1Gi đủ cho 2 lần nộp song song.
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
+      memory: 384Mi
     limits:
-      cpu: 500m
-      memory: 512Mi
+      cpu: "1"
+      memory: 1Gi
 
 webhook:
   resources:
