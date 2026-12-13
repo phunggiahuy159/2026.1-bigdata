@@ -41,8 +41,12 @@ Lambda architecture for detecting phishing sites that impersonate Vietnamese bra
  labeling (Safe Browsing API,                            v          v
  hand labels -> silver.labels)                  +---------------------------+
                                                 |  Streamlit (serving)      |
- Airflow [not built]: batch jobs are run        |  reads MongoDB and Redis  |
- by hand; Trino [not built]                     +---------------------------+
+ Airflow (DAG scamradar_daily, 01:00 UTC)       |  reads MongoDB and Redis  |
+ creates the 7 batch SparkApplications         +---------------------------+
+ in order; Trino [not built]
+
+ Prometheus + Grafana (namespace monitoring) scrape the collector (:9100), Spark drivers (:4040)
+ and kafka-exporter; dashboard "ScamRadar - vận hành" (10 panels).
 ```
 
 ## Layers
@@ -55,6 +59,8 @@ Lambda architecture for detecting phishing sites that impersonate Vietnamese bra
 | Batch | `batch_silver`, `batch_features`, `batch_graph` (GraphFrames, `gold.campaigns`), `batch_ml` and `batch_timeseries` (labels, model, scores, time series), enrichment, Iceberg maintenance | `jobs/batch_*/`, `enrichment/` |
 | Storage | Iceberg tables on MinIO (`warehouse`, `checkpoints`, `models` buckets) via Lakekeeper; MongoDB for current state; Redis for short-lived counters | `deploy/`, `contracts/iceberg/` |
 | Serving | Streamlit app | `serving/` |
+| Orchestration | Airflow in one pod (`airflow standalone`, LocalExecutor, replicas 0 by default); DAG `scamradar_daily` runs silver, features, gold, graph, score, campaigns, time series one after another, each as a SparkApplication, and stops if free node RAM drops below 8 GB | `deploy/airflow/`, `orchestration/dags/` |
+| Monitoring | Prometheus (2 days retention, no Alertmanager) and Grafana; sources are the collector, Spark drivers with PrometheusServlet, and `kafka-exporter` | `deploy/monitoring/` |
 | Platform | kind, Helm, Spark Operator, image `bigd/spark:3.5.9-2`, CI | `deploy/`, `docker/`, `.github/` |
 
 ## Rules that hold the design together
@@ -67,4 +73,8 @@ Lambda architecture for detecting phishing sites that impersonate Vietnamese bra
 
 ## Resources
 
-Planned requests for the platform are 5.25 CPU and 16.9 GiB RAM (`deploy/services.yaml`), inside a 26 GiB budget. One measurement on 12 December 2026 with the speed layer running: the kind node used 9.2 GiB, the host 15 GiB of 30 GiB. Details and what to stop before a batch run: `deploy/README.md`.
+Planned requests for the platform are 5.25 CPU and 16.9 GiB RAM (`deploy/services.yaml`), inside a 26 GiB budget. One measurement on 12 December 2026 with the speed layer running: the kind node used 9.2 GiB, the host 15 GiB of 30 GiB. Measured on 13 December 2026 (cgroup, while running): Airflow 1.1 GiB, Prometheus 58 MiB, Grafana 255 MiB (limit 384 MiB), kafka-exporter 29 MiB; Airflow is off unless needed. Details and what to stop before a batch run: `deploy/README.md`.
+
+## Measured limits of the speed layer
+
+End-to-end latency (certificate in `ct.lat` to alert in `alerts.lat`, test topics only): p50 12 s and p95 17 s at 10 certs/s; p50 17 s and p95 27 s at 30/s; overloaded at 100/s (p50 67 s). One core sustains about 10-30 certs/s while the live feed is about 320/s, so the live job needs more executors. Watermark 1 / 5 / 15 min drops 4.46% / 2.17% / 0.23% of injected late records and holds 70 / 230 / 305 MB of state. Source: `docs/report/speed-layer.md`, `docs/benchmarks/streaming.md`.
