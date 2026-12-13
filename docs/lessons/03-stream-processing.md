@@ -1,6 +1,6 @@
 # Lessons Learned 03 – Stream Processing
 
-Everything below happened while building and running `jobs/stream_detect`. Latency (p50/p95), the watermark 1/5/15 min table and the kill-the-driver test are **not measured yet** (`docs/benchmarks/streaming.md`).
+Everything below happened while building and running `jobs/stream_detect`. The kill-the-driver test is **not run yet**. Watermark and latency numbers: `docs/benchmarks/streaming.md`.
 
 ### Lesson 1: One output mode per sink, chosen by what the sink can accept
 **Problem Description** – `stream_detect` has three outputs with different shapes: a stream of alerts, a count per brand per minute, and a small total per brand. Spark refuses invalid mode/operator combinations only when the query starts, so the choice has to be made on purpose.
@@ -19,3 +19,9 @@ Everything below happened while building and running `jobs/stream_detect`. Laten
 **Approaches Tried** – A local test with a file source and two `availableNow` runs on the same checkpoint (not Kafka, to avoid touching the cluster).
 **Final Solution** – With a 5 minute delay and the watermark at T+25 min, a record at T+10 min produced no alert, while a record at T+28 min did (table in `docs/benchmarks/streaming.md`). Nothing is written to `ct.dlq` for the dropped record.
 **Key Takeaways** – The watermark delay is the lateness budget. Dropped late data is invisible unless it is counted; a late-record counter is a worthwhile next step.
+
+### Lesson 4: A longer watermark kept 10x more late data and cost 4x the state, and the pipeline missed its latency goal by a wide margin
+**Problem Description** – We had to choose the watermark delay and show that results arrive within seconds. With 5% of 1.3M replayed certificates delayed on purpose by 0-20 minutes, the delay decides what is lost, when a window closes, and how much state is held.
+**Approaches Tried** – Ran 1, 5 and 15 minutes on the same input (local, `StreamingQueryProgress`). Then measured end-to-end latency on the cluster at 100, 30 and 10 certificates/s with test topics, and once with a 2 s trigger.
+**Final Solution** – Dropped late rows were 4.46%, 2.17% and 0.23% and state memory 70, 230 and 305 MB; a window closed exactly one watermark delay after its end (58, 297, 899 s). The default stays at 5 minutes as a middle point, not as a tuned value, because the lateness was injected. Latency at 10/s was p50 12 s, p95 17 s; at 100/s the job fell behind (p50 67 s). The 2 s trigger gave worse numbers that we could not explain.
+**Key Takeaways** – The watermark trades lost late data against window delay and state size; measure all three, not one. Check the sustained throughput of the job (about 10-30 certs/s per core here against about 320/s live) before reporting a latency, because a saturated job measures queueing, not the pipeline. Scoring each name twice (two queries) is a cost worth removing.
