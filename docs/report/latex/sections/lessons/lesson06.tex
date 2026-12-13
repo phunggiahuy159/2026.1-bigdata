@@ -1,1 +1,94 @@
-\lesson{6}{Performance Optimization -- [specific title]}\todo{P4}
+\lesson{6}{Performance Optimization -- OOM on a 1\,GB executor, fair benchmarking and a sequential DAG}
+
+\lessonpart{Problem Description}
+\textbf{Context and background.} The machine is shared, so batch jobs may use only a 1\,GB driver and one 1\,GB
+executor, and the group wanted measured evidence for the standard Spark optimisations: broadcast against
+sort-merge join, bucketing, partition pruning and caching, plus a daily DAG that chains the jobs.
+
+\textbf{Challenges encountered.} (1) The silver job was \texttt{OOMKilled} (exit 137) on windows of 1 hour, 30
+minutes, 9 minutes and sometimes 6 minutes. (2) The first benchmark run reported 0.05--0.14\,s for every
+configuration on 3\,million rows with no shuffle written, which would have meant ``broadcast = sort-merge =
+bucket''. (3) The first run of the Airflow DAG on the cluster was disturbed by the schedule, by pausing and by
+name clashes.
+
+\textbf{System impact.} Without the first fix the batch chain could not run on the cluster at all; without the
+second, the report would have contained numbers that are wrong; the third could have deleted other people's
+SparkApplications.
+
+\lessonpart{Approaches Tried}
+\textbf{Approach 1: smaller windows.} No change, because each hourly slice still read back
+\texttt{LOOKBACK\_DAYS = 1} day of bronze (the real cause of the first version: a one-hour slice was as heavy as a
+whole day).\\
+\emph{Trade-offs:} none; it only shortened the run.
+
+\textbf{Approach 2: read only \texttt{[h0, h1)} for an hourly slice.} Precerts written in an earlier slice are merged by
+key, so no look-back is needed. Fractional \texttt{--hours} such as \texttt{6-6.25} were added. The 6-minute
+window then completed in some runs, but 30 minutes still failed.\\
+\emph{Trade-offs:} correct because the merge is by key; still not enough for 1\,GB.
+
+\textbf{Approach 3: more shuffle partitions (8, then 16).} No change.\\
+\emph{Trade-offs:} more tasks and overhead for nothing.
+
+\textbf{Approach 4: raise the executor \texttt{memoryOverhead} from 512\,MB to 1\,GB (heap stays 1\,GB).}\\
+\emph{Trade-offs:} a larger container (about 2\,GB instead of 1.5\,GB) but within the machine budget; we kept the
+requested 1\,GB heap.
+
+\textbf{Approach 5 (benchmark): time \texttt{collect()} repeatedly on one DataFrame.} Spark reuses the shuffle files of
+the earlier action, so the stages are skipped. Building a new DataFrame for every run from Parquet written beforehand
+gave honest numbers. For caching, the ``no cache'' variant was fast because its logical plan is identical to the
+cached one and Spark substitutes the cache, so we measure the uncached variant first. Stage metrics from the REST API of
+the UI arrive late, so the runner waits half a second.\\
+\emph{Trade-offs:} slower and more code, but the only way to obtain correct shuffle bytes.
+
+\textbf{Approach 6 (DAG): unpause and trigger.} Un-pausing created a scheduled run for the whole day with the default
+image before our manual slice; pausing again left the manual run \texttt{queued}, and pausing after it started stopped
+the downstream tasks (silver finished, features never started).\\
+\emph{Trade-offs:} fixed only by keeping the DAG unpaused until the run ended.
+
+\lessonpart{Final Solution}
+\textbf{Solution.} Hourly slices without look-back plus executor overhead of 1\,GB; a benchmark with a fresh DataFrame per
+run; a DAG with a prefix on application names and memory checks.
+
+\textbf{Implementation.} \path{jobs/batch_maintenance/benchmark.py} uses synthetic data (3\,million certificates,
+600,000 domains, 14 days), \texttt{local[2]}, AQE off and 32 shuffle partitions, three runs after a warm-up, the
+median, shuffle bytes from the REST API and \texttt{explain("formatted")}. The DAG (\path{orchestration/dags/scamradar_daily.py})
+names its applications \texttt{daily-*}, reads \texttt{MemAvailable} before each step and while waiting (below
+8,192\,MB it deletes the application and fails), and deletes the application in a \texttt{finally} block. During the trial we
+unpaused, waited until the manual run was \texttt{running}, and paused again only after it ended; the extra scheduled run
+was removed by hand.
+
+\textbf{Metrics and results.} Cluster: a 6-minute window (+136,167 rows) in 177\,s and an 18-minute window
+(+396,080 rows) in 248\,s, minimum available RAM 10.6\,GB. Benchmark (Table~\ref{tab:l6-bench}): broadcast 0.47\,s against
+1.79\,s; bucketed join 0.53\,s against 1.04\,s; pruning 0.08\,s against 0.16\,s; cache 0.54\,s against 6.83\,s. DAG: the
+6-minute slice of 12 December 2026 ran all seven steps successfully with at least about 10\,GB of RAM available.
+
+\begin{table}[H]
+\centering\small
+\caption{Benchmark summary (median of 3, 3\,M rows, \texttt{local[2]}, AQE off); details in \texttt{docs/benchmarks/batch.md}.}
+\label{tab:l6-bench}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Technique & Variant & Median (s) & Shuffle write (MB)\\
+\midrule
+Join strategy & sort-merge / broadcast & 1.79 / 0.47 & 26.7 / 0.1\\
+Bucketing & unbucketed / bucket(32) & 1.04 / 0.53 & 12.1 / 0.1\\
+Partition pruning & 32 of 32 files / 1 of 14 files & 0.16 / 0.08 & 0.0 / 0.0\\
+Caching & no cache / cache & 6.83 / 0.54 & 109.9 / 0.0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lessonpart{Key Takeaways}
+\textbf{Technical insights.} \emph{Resource allocation:} \texttt{OOMKilled} is the container limit (heap plus overhead), not a JVM
+\texttt{OutOfMemoryError}; for jobs with Python UDFs the overhead matters as much as the heap. We have not identified the exact
+off-heap consumer (no metrics server on the cluster), so this part is an inference from the fact that a larger overhead was
+enough. \emph{Bottlenecks:} when shrinking the data does not help, check that each slice is really small (here it read a
+whole day). \emph{Query optimisation and caching:} a result that is too good or too uniform points to a measurement flaw;
+check the plan and the shuffle bytes before trusting it, because Spark reuses shuffle files and caches implicitly.
+The numbers come from synthetic data and two local cores, so the trend, not the absolute value, carries over to the cluster.
+
+\textbf{Best practices.} Rebuild the DataFrame for each measurement, measure the uncached variant first, and keep the plan
+next to the number. Give resources created by a DAG a prefix of their own. Keep a DAG unpaused until its run ends.
+
+\textbf{Recommendations.} Measure a full day of bronze (not done: we ran at most an 18-minute window) and the DAG on its real
+schedule (not done: only one manual 6-minute slice). Add a metrics source to identify the off-heap memory consumer.

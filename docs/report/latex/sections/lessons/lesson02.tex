@@ -1,1 +1,77 @@
-\lesson{2}{Data Processing with Spark -- [specific title]}\todo{P4}
+\lesson{2}{Data Processing with Spark -- Idempotent MERGE, Python UDFs and small-memory jobs}
+
+\lessonpart{Problem Description}
+\textbf{Context and background.} The batch layer (\path{jobs/batch_silver}, \path{jobs/batch_features})
+turns bronze certificates into one silver row per \texttt{(cert\_key, fqdn)} and one feature row per
+registered domain and day. A precert and its final certificate must collapse into a single row, jobs must
+be re-runnable for any day, and the features reuse the same Python library (\texttt{scamradar\_core}) as the
+speed layer through a Spark UDF. The cluster is shared, so each job gets a 1\,GB driver and one 1\,GB executor.
+
+\textbf{Challenges encountered.} (1) The first silver job merged only the existing rows whose
+\texttt{cert\_ts} fell in the processed date range. When a final certificate arrived later than that
+range, the old row was not read and \texttt{MERGE ... WHEN MATCHED THEN UPDATE SET *} replaced it with a new
+row that lacked information (\texttt{cert\_sha256s}, \texttt{has\_precert}, \texttt{cert\_ts}).
+(2) The code imported \texttt{datetime.UTC} (Python 3.11) but the Spark image runs Python 3.10, which
+only showed on the cluster. (3) In local tests the Python workers raised \texttt{ModuleNotFoundError:
+scamradar\_core}, because pytest extends the path of the driver only. (4) Executors were
+\texttt{OOMKilled} even for slices of a few minutes (Lesson~6).
+
+\textbf{System impact.} Silent loss of columns in \texttt{silver.cert\_domains} would corrupt every
+downstream table (features, gold, campaigns, ML scores), and nothing would fail loudly.
+
+\lessonpart{Approaches Tried}
+\textbf{Approach 1: restrict the existing rows by date before merging.} This is cheap because it reads
+little data.\\
+\emph{Trade-offs:} wrong, since the \texttt{MERGE} key has no date; rows of other days that match the key are
+overwritten.
+
+\textbf{Approach 2: read the existing rows by the merge key.} \texttt{compute\_updates} semi-joins the full
+silver table on \texttt{(cert\_key, fqdn)} and \texttt{regroup} merges old and new rows.\\
+\emph{Trade-offs:} correct, at the cost of a semi-join against the whole table (acceptable because the table
+is bucketed by registered domain).
+
+\textbf{Approach 3: pass the brand catalogue to the UDF through a closure.}\\
+\emph{Trade-offs:} the large catalogue is serialised with the task and rebuilt on every call.
+
+\textbf{Approach 4: load the catalogue once per Python worker process.} A cached loader
+(\texttt{lru\_cache}) plus a late import inside the UDF.\\
+\emph{Trade-offs:} the worker needs the code and \path{data/reference/brands.yaml} on its path, which the
+image provides (\texttt{PYTHONPATH=/opt/app:/opt/app/libs}) but the test session did not.
+
+\lessonpart{Final Solution}
+\textbf{Solution.} Merge on the same key as the \texttt{MERGE} (\path{jobs/batch_silver/job.py:63}), regroup with
+OR-ed flags, a set union of hashes, the smallest \texttt{cert\_ts} and the largest \texttt{last\_seen\_ts}
+(\path{jobs/batch_silver/transforms.py:147}); replace \texttt{datetime.UTC} by \texttt{timezone.utc}; set
+\texttt{PYTHONPATH} before creating the test SparkSession; run the UDF once per registered domain per
+day, with at most 50 subdomains (\path{jobs/batch_features/transforms.py:50}); read hourly slices without
+look-back.
+
+\textbf{Implementation.} A regression test simulates \texttt{run\_iceberg} over several days; putting the date
+filter back makes four tests fail. A second test uses a real local Iceberg catalogue with the jar of the image
+and checks that a daily run, a re-run and an hourly run all produce the same table.
+
+\textbf{Metrics and results.} On the cluster the silver job took 177--248\,s per slice (96,473 rows for the first
+6 minutes, 628,720 rows after 30 minutes of bronze), re-running a slice gave the same row count, and the
+features job produced 282,254 rows in 353\,s with the UDF called once per domain
+(\path{docs/benchmarks/batch.md}). The memory and shuffle settings are described in the next paragraphs.
+
+\lessonpart{Key Takeaways}
+\textbf{Technical insights.} \emph{Job optimisation:} the biggest saving came from reading less (hourly slices
+without look-back, one UDF call per domain instead of per certificate), not from tuning inside the UDF.
+\emph{Memory management:} Python workers of a UDF live outside the JVM heap, so executor
+\texttt{memoryOverhead} (1\,GB) matters as much as \texttt{memory} (Lesson~6). \emph{Partition tuning:} the
+manifests set \texttt{spark.sql.shuffle.partitions} to 4 for the small one-executor jobs; we also tried 8 and 16 on
+the silver job and saw no change, so we kept the small value; the tables are laid out with
+\texttt{days(...)} and \texttt{bucket(32, registered\_domain)} so that the merge and joins stay local (Lesson~4).
+\emph{Cost-based optimisation:} we did not enable \texttt{spark.sql.cbo.enabled} or collect column statistics, so we
+have no measurement of it. We chose join strategies by hint and measured them in a fixed-plan benchmark
+(adaptive query execution is on in the cluster manifests and off in the benchmark so that the plan does not
+change by itself).
+
+\textbf{Best practices.} For \texttt{MERGE}, read old rows by the merge key and not by the partition column.
+Test the write path as well as the DataFrame logic. Treat the Python version of the image as part of the
+contract and check it before using new syntax.
+
+\textbf{Recommendations.} Check the \texttt{PYTHONPATH} of the workers, not only of the driver. Enable and measure
+cost-based optimisation once a full day of data is available; today the data is too small (a few tens of
+minutes of bronze) to show a difference.
