@@ -13,7 +13,7 @@ Chi tiết: `docs/report/problem-definition.md`.
 
 ## 2. Kiến trúc Lambda
 
-Sơ đồ và lý do chọn: `docs/report/architecture.md` (P1, chưa merge lúc viết). Luồng chính:
+Sơ đồ và lý do chọn: `docs/report/architecture.md` (P1). Luồng chính:
 
 ```
 certstream-server-rust → collector → Kafka ct.raw ─┬─ stream_bronze → Iceberg bronze.ct_certs ─ batch_silver → batch_features → batch_graph / batch_ml → gold.*
@@ -22,7 +22,7 @@ certstream-server-rust → collector → Kafka ct.raw ─┬─ stream_bronze �
                                                                                               serving (Streamlit) đọc MongoDB
 ```
 
-Hạ tầng: cụm kind `bigd`, Spark 3.5.9 (spark-operator), Iceberg v2 qua Lakekeeper trên MinIO, MongoDB, Redis. Mọi job chạy với RAM nhỏ (driver 1g, 1 executor).
+Hạ tầng: cụm kind `bigd`, Spark 3.5.9 (spark-operator), Iceberg v2 qua Lakekeeper trên MinIO, MongoDB, Redis. Giám sát bằng Prometheus và Grafana, điều phối batch bằng Airflow (mục 4.7). Mọi job chạy với RAM nhỏ (driver 1g, 1 executor).
 
 ## 3. Nguồn dữ liệu
 
@@ -49,7 +49,17 @@ CertStream.dev trả `HTTP 401` ngày 11/12 và đóng ngày 13/12/2026, nên h�
 - Enrichment v1 (`enrichment/`): DNS A/AAAA/NS/MX chỉ qua resolver, ASN từ iptoasn ghim sha256; 4 truy vấn trong 0,18 giây cho một domain thử. **Mới merge, chưa deploy** nên `silver.enrichment` chưa có dữ liệu.
 
 ### 4.2 Speed layer (P3, `jobs/stream_detect`)
-Khử trùng bằng `withWatermark` + `dropDuplicatesWithinWatermark(sha256)`, đếm theo cửa sổ 1 phút và 1 giờ, phát hiện theo domain bằng `applyInPandasWithState` (trạng thái, timeout), ghi cảnh báo vào Kafka `alerts.v1`, MongoDB và Redis. Số đo duy nhất hiện có (`docs/benchmarks/streaming.md`): bản ghi trễ 20 phút bị bỏ, trễ 2 phút (trong watermark 5 phút) vẫn ra cảnh báo. Bảng watermark 1/5/15 phút, kill driver và độ trễ p50/p95 **chưa đo**.
+Khử trùng bằng `withWatermark` + `dropDuplicatesWithinWatermark(sha256)`, đếm theo cửa sổ 1 phút và 1 giờ, phát hiện theo domain bằng `applyInPandasWithState` (trạng thái, timeout), ghi cảnh báo vào Kafka `alerts.v1`, MongoDB và Redis. Số đo (`docs/benchmarks/streaming.md`, `docs/report/speed-layer.md`):
+
+| Watermark | Bản trễ bị bỏ | Bộ nhớ state (max) |
+| --- | --- | --- |
+| 1 phút | 4,46% | 70,5 MB |
+| 5 phút | 2,17% | 230,4 MB |
+| 15 phút | 0,23% | 304,5 MB |
+
+Đo cục bộ trên 1,3 triệu chứng chỉ thật của `ct.raw`, trong đó 5% bị làm trễ 0–20 phút **có chủ ý** (độ trễ là giả lập, không phải quan sát). Watermark dài giữ nhiều bản trễ hơn nhưng chậm đóng cửa sổ đúng bằng độ trễ đó và tốn state gấp khoảng 4,3 lần từ 1 lên 15 phút.
+
+Độ trễ đầu cuối (chứng chỉ vào `ct.lat` đến cảnh báo ở `alerts.lat`, topic và collection thử riêng, 1 core): p50 12 giây, p95 17 giây ở 10 cert/giây; p50 17 giây, p95 27 giây ở 30 cert/giây; quá tải ở 100 cert/giây (p50 67 giây). **Mục tiêu "vài giây" không đạt**: một core chỉ chịu khoảng 10–30 cert/giây trong khi nguồn thật là khoảng 320 cert/giây, nên job thật cần thêm executor và chấm điểm một lần thay vì hai. Trigger 2 giây cho kết quả tệ hơn (p50 24,6 giây) và chưa giải thích được. Thí nghiệm kill driver của `stream_detect` **chưa chạy**.
 
 ### 4.3 Batch layer (P4, `jobs/batch_silver`, `batch_features`, `batch_maintenance`)
 Chạy trên cụm 12/12/2026, mỗi job driver 1g + 1 executor 1g (`docs/benchmarks/batch.md`, mục A). RAM `available` thấp nhất 10,6 GB.
@@ -80,6 +90,10 @@ Hai dòng đầu **không** chứng minh phát hiện được phishing thật (
 ### 4.6 Serving (P5, `serving/`)
 Dashboard Streamlit đọc MongoDB; chỉ hiển thị domain dạng vô hiệu hoá, không có liên kết bấm được. Kịch bản demo: `docs/report/demo-script.md`. Chưa có số đo độ trễ của dashboard.
 
+### 4.7 Giám sát và điều phối (P1, P4)
+- **Giám sát.** Prometheus (giữ 2 ngày, không Alertmanager) và Grafana cùng namespace `monitoring` (`deploy/monitoring/`, `make deploy-monitoring`); dashboard `ScamRadar - vận hành` có 10 panel: cert/giây vào collector, ghi `ct.raw`, độ trễ micro-batch, `inputRate`, cảnh báo `alerts.v1`, collector đang kết nối, tuổi tin nhắn cuối, offset `ct.raw`, lag consumer group. Nguồn số đo: collector `:9100/metrics`, driver Spark `:4040/metrics/prometheus`, `kafka-exporter` của Strimzi. RAM đo 13/12/2026: Grafana 255 MiB (limit nâng lên 384 MiB), Prometheus 58 MiB, kafka-exporter 29 MiB.
+- **Điều phối.** Airflow một pod (`airflow standalone`, SQLite, LocalExecutor, replicas 0 mặc định, `make airflow-up`/`airflow-down`; RAM đo 1,1 GiB khi chạy). DAG `scamradar_daily` (`orchestration/dags/scamradar_daily.py`) chạy 01:00 UTC (08:00 giờ VN) cho ngày UTC liền trước, tạo tuần tự 7 SparkApplication (silver, features, gold, graph, score, campaigns, timeseries), mỗi bước driver 1g + 1 executor 1g, kiểm RAM trống trước và trong khi chờ (dưới 8 GB thì dừng chuỗi), luôn xoá app khi xong. Lát thử 12/12 06:00–06:06 UTC chạy trọn 7 bước, RAM trống thấp nhất khoảng 10 GB (Lesson 06).
+
 ## 5. Đối chiếu checklist Spark của môn
 
 | Mục | Nơi làm | Số đo / ghi chú |
@@ -95,7 +109,7 @@ Dashboard Streamlit đọc MongoDB; chỉ hiển thị domain dạng vô hiệu 
 | Caching | `jobs/batch_ml/job.py:69`, `jobs/batch_ml/model.py:110`, `jobs/stream_bronze/sink.py:97`, `benchmark.py:267` | 0,54 s so với 6,83 s (ba action) |
 | Explain | `benchmark.py:86`, kết quả trong `docs/benchmarks/batch.md` (`explain("formatted")` cho từng cấu hình) | |
 | Output mode | `jobs/stream_detect/job.py:119` (append), `:131` (update), `:145` (complete) | |
-| Watermark | `jobs/stream_detect/transform.py:71` | trễ 20 phút bị bỏ, trễ 2 phút giữ |
+| Watermark | `jobs/stream_detect/transform.py:71`, đo ở `jobs/stream_detect/bench/watermark.py` | 1/5/15 phút: bỏ 4,46% / 2,17% / 0,23%; state 70 / 230 / 305 MB |
 | State | `jobs/stream_detect/state.py:30-80` (state và timeout theo watermark) | |
 | Exactly-once | `jobs/stream_bronze/sink.py:40-66`, `jobs/stream_bronze/eos_check.py` | 4 lần kill, 240.000 = 240.000, trùng 0, mất 0 |
 | MLlib | `jobs/batch_ml/model.py:80-93` (Pipeline, LogisticRegression, GBT, CrossValidator) | xem 4.5 |
@@ -114,25 +128,23 @@ Số đo kỹ thuật (broadcast, bucketing, pruning, caching) chạy trên dữ
 | 04 | Data Storage | `docs/lessons/04-data-storage.md` | P4 |
 | 05 | System Integration | `docs/lessons/05-system-integration.md` | P5 |
 | 06 | Performance Optimization | `docs/lessons/06-performance-optimization.md` | P4 |
-| 07 | (chưa merge) | `docs/lessons/07-*.md` | P1 |
-| 08 | (chưa merge) | `docs/lessons/08-*.md` | P1 |
+| 07 | Monitoring & Debugging | `docs/lessons/07-monitoring-debugging.md` | P1 |
+| 08 | Scaling | `docs/lessons/08-scaling.md` | P1 |
 | 09 | Data Quality & Testing | `docs/lessons/09-data-quality-testing.md` | P3 |
 | 10 | Security & Governance | `docs/lessons/10-security-governance.md` | P5 |
 | 11 | Fault Tolerance | `docs/lessons/11-fault-tolerance.md` | P2 |
-
-Bài 07 và 08 sẽ cập nhật tên khi P1 merge.
 
 ## 7. Hạn chế và việc chưa làm
 
 - **Rò rỉ nhãn của model.** Nhãn sinh từ luật trên cùng các đặc trưng mà mô hình "đầy đủ" nhìn thấy (`brand_matched`, `keyword_count`, `risky_tld`, `has_confusables`, `brand_distance`), nên PR-AUC 0,997–1,000 chỉ cho thấy mô hình tái tạo luật. Chỉ số thật hơn là dòng "bỏ tín hiệu của luật": recall 0,21 (13/62 dương) ở precision 0,93, và vẫn là nhãn luật. Bộ kiểm tra chỉ có 62 mẫu dương. Chưa so được với điểm luật của speed layer.
 - **Safe Browsing.** Mã nằm ở `labeling/safebrowsing.py` nhưng chưa có nhãn Safe Browsing hay nhãn tay nào trong bảng nhãn; chưa nêu độ chính xác với phishing thật.
-- **Airflow.** Chưa có điều phối: thư mục `orchestration/` chưa tồn tại; job batch chạy tay bằng SparkApplication.
+- **Airflow.** Có DAG `scamradar_daily` nhưng pod tắt mặc định (replicas 0) để giữ RAM; mới chạy trọn một lát 6 phút (12/12 06:00–06:06 UTC), chưa chạy cả ngày theo lịch, và run theo lịch ngoài ý muốn đã phải xoá tay (Lesson 06).
 - **Trino.** Chưa dùng; bảng Iceberg chỉ truy vấn bằng Spark.
-- **Grafana.** Chưa có dashboard giám sát (thư mục `monitoring/` chưa có); đo tốc độ và RAM bằng lệnh tại chỗ.
+- **Grafana và Prometheus.** Đã có dashboard 10 panel nhưng không có Alertmanager, chưa có luật cảnh báo; lag theo consumer group trống với job Spark vì Spark không commit offset; job streaming chỉ lên dashboard khi bật PrometheusServlet trong `sparkConf`.
 - **Enrichment chưa chạy trên cụm**, nên `silver.enrichment` rỗng và đồ thị dùng nguồn `token`. MX chưa có cột trong hợp đồng (đề xuất thêm `mx_records ARRAY<STRING>`). Enrichment chưa đọc MongoDB `domains`.
 - **Backfill CT tiles** chưa có trong `ingestion/`, nên bronze mới chỉ có dữ liệu những ngày collector chạy, chưa có 7 ngày lịch sử.
 - **Dữ liệu ngắn.** Collector chạy theo đợt 6 giờ/ngày; batch mới trên vài chục phút bronze; chưa đo cả ngày. Sự kiện 11/11 chưa phân tích được vì không có dữ liệu quanh ngày đó.
 - **Fault tolerance mới chứng minh một ca.** Kill driver `stream_bronze` (4 lần, dữ liệu đứng yên). Chưa kill executor, broker Kafka, MinIO, hay kill khi collector đang ghi; `stream_detect` chưa có thí nghiệm kill driver.
-- **Speed layer.** Chưa đo độ trễ p50/p95 và bảng watermark 1/5/15 phút.
+- **Speed layer.** Độ trễ p50 12 giây ở 10 cert/giây, chưa đạt "vài giây"; một core chỉ chịu 10–30 cert/giây so với khoảng 320 cert/giây thật; độ trễ trong bảng watermark là giả lập, không quan sát.
 - **Nhiễu so khớp thương hiệu.** Từ khoá ngắn (`namabank`, `timo`) khớp nhầm; cần siết ở `scamradar_core.match_brand` (P3).
 - **CronJob lịch thu thập** chưa được quan sát chạy thật vào 01:00 và 07:00 giờ VN.

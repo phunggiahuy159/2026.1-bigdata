@@ -63,6 +63,7 @@ CertStream ─▶ Kafka ct.raw ─┬─▶ Speed: stream_detect ─▶ alerts.v
 
 - Hợp đồng dữ liệu trong `contracts/` (Kafka, Iceberg, MongoDB, Redis) giữ các tầng độc lập.
 - Chạy trên cụm kind, RAM nhỏ: driver 1g, một executor 1g.
+- Giám sát: Prometheus + Grafana (dashboard 10 panel: cert/giây, độ trễ micro-batch, cảnh báo, lag). Điều phối: Airflow, DAG `scamradar_daily` chạy 7 bước batch tuần tự lúc 01:00 UTC; Airflow tắt khi không dùng (1,1 GiB).
 
 ---
 
@@ -70,8 +71,9 @@ CertStream ─▶ Kafka ct.raw ─┬─▶ Speed: stream_detect ─▶ alerts.v
 
 - Đọc `ct.raw`, khử trùng theo `sha256`, chấm điểm luật 0–100 kèm lý do, trạng thái theo domain.
 - Ghi `alerts.v1`, MongoDB (`alerts`, `domains.speed`) và Redis, đều idempotent.
-- Số đo thật: thử **watermark 5 phút**: bản ghi trễ 20 phút bị loại, bản trễ 2 phút vẫn ra cảnh báo (kiểm thử cục bộ).
-- Chưa đo: độ trễ p50/p95 và thử giết driver. Nói thẳng, không bịa số.
+- **Watermark 1 / 5 / 15 phút** (1,3 triệu chứng chỉ thật, 5% bị làm trễ có chủ ý): bỏ 4,46% / 2,17% / 0,23%; state 70 / 230 / 305 MB.
+- **Độ trễ đầu cuối** (1 core): p50 12 s, p95 17 s ở 10 cert/s; p50 17 s ở 30 cert/s; quá tải ở 100 cert/s.
+- Mục tiêu "vài giây" **chưa đạt**: một core chỉ chịu 10–30 cert/s, nguồn thật khoảng 320 cert/s. Chưa thử giết driver của tầng speed.
 
 ---
 
@@ -158,7 +160,8 @@ An toàn: không có link bấm được; test tự quét mọi trang tìm domai
 
 - Nhãn yếu: Safe Browsing mới có 11 mẫu dương (domain mới chưa vào danh sách của Google); chưa có nhãn tay gán chéo; chưa so với baseline luật của tầng speed.
 - Lịch sử ngắn: một ngày đặc trưng có nhãn; chưa chia theo thời gian, chưa phân tích đột biến 11/11.
-- Độ trễ stream và khôi phục sau khi giết driver chưa đo.
+- Tầng speed: p50 12 s ở 10 cert/s, một core chỉ chịu 10–30 cert/s (thật khoảng 320); chưa thử giết driver `stream_detect`.
+- Airflow tắt mặc định, DAG mới chạy trọn một lát 6 phút; Grafana chưa có luật cảnh báo.
 - Chiến dịch dùng nguồn dự phòng `token`; bộ so khớp thương hiệu còn nhiễu với từ khoá ngắn.
 - Điểm batch ghi cho cả 282.254 domain: nên chỉ ghi trên một ngưỡng điểm.
 
