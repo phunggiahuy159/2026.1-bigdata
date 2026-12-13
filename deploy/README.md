@@ -109,7 +109,7 @@ argv hay repo). Hai manifest `batch_ml` nằm ở PR #36; chạy sau khi PR đó
 ### Giám sát và Airflow (tuần 3, bản gọn)
 
 - **Prometheus và Grafana:** `make deploy-monitoring` (Secret `grafana-admin` từ `GRAFANA_ADMIN_PASSWORD` trong `.env`,
-  tạo bằng `make secrets`). Prometheus giữ 2 ngày ở emptyDir, limit 512 MiB; Grafana limit 256 MiB. Mở
+  tạo bằng `make secrets`). Prometheus giữ 2 ngày ở emptyDir, limit 512 MiB; Grafana limit 384 MiB (255 MiB đo được ở limit 256 MiB, sát trần). Mở
   Grafana: `make grafana` rồi http://localhost:3000 (user `admin`).
 - **Nguồn số đo:** pod có annotation `prometheus.io/scrape` (collector `:9100/metrics`, driver Spark
   `:4040/metrics/prometheus`) và `kafka-exporter` của Strimzi (`kafkaExporter` trong `deploy/kafka/kafka-cluster.yaml`).

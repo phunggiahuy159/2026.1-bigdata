@@ -132,7 +132,7 @@ services:
     chart: null
     images: [docker.io/prom/prometheus:v3.17.0, docker.io/grafana/grafana:13.2.8]
     requests: {cpu: 150, memory: 384}
-    limits: {cpu: 800, memory: 768}
+    limits: {cpu: 800, memory: 896}
     disk_gib: 0
     images_checked: true
     resources_source: values

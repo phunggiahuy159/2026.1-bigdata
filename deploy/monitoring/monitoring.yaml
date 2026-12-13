@@ -149,7 +149,7 @@ spec:
           readinessProbe: {httpGet: {path: /api/health, port: web}, periodSeconds: 10}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
-            limits: {cpu: 300m, memory: 256Mi}
+            limits: {cpu: 300m, memory: 384Mi}
           volumeMounts:
             - {name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml}
             - {name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
