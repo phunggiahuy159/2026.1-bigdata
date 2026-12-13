@@ -25,3 +25,10 @@ The planned experiments (Spark 1 to 3 executors, memory, `spark.sql.shuffle.part
 **Approaches Tried** – (1) Merge `main` into the branch and resolve the one conflicting block (variables and `.PHONY`) by hand, keeping both sets of targets. (2) Keep per-module targets in the module's own `Makefile` (`serving/Makefile`) so they do not touch the root file.
 **Final Solution** – The conflict was resolved by merging `main` (no force push) and the tests were re-run (516 passed) before pushing. New module targets go in the module's own `Makefile`, included from the root only when the team agrees.
 **Key Takeaways** – A pull request with a conflict shows no CI result, which looks like "CI is slow". Check the mergeable state first, and pull `main` before editing a shared file.
+
+### Lesson 5: Measure each optional pod, and keep the heavy ones switchable
+**Problem Description** – The plan counted Prometheus, Grafana and Airflow with chart estimates (kube-prometheus-stack 2 GiB, Airflow 4 GiB) while the host had 11-14 GiB available and another project running.
+**Approaches Tried** – (1) Charts with operators and several components: too heavy for the budget. (2) Plain manifests: one Prometheus server (2-day retention, 512 MiB limit), one Grafana (256 MiB limit), one Airflow pod (`airflow standalone`, SQLite, LocalExecutor, 1.5 GiB limit, `replicas: 0` by default). (3) Measure after start (cgroup `memory.current`).
+**Final Solution** – Measured on 13 December 2026: Airflow 0.84 GiB right after start and 1.1 GiB after running a DAG that created a SparkApplication; Prometheus 58 MiB; Grafana 255 MiB (187 MiB anon, the rest reclaimable page cache, no OOM at the 256 MiB limit); kafka-exporter 29 MiB. `services.yaml` now counts them from the manifests (monitoring 384 MiB requests; Airflow 1 GiB only while on) and `make airflow-down` returns the RAM.
+**Key Takeaways** – Switching a heavy component on and off by `make` is cheaper than sizing the machine for it all the time. Page cache counts in cgroup memory, so judge a limit by the anonymous part and by `oom_kill` events, not by the raw number.
+

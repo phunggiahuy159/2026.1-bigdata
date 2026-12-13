@@ -1,0 +1,83 @@
+# Airflow gọn: MỘT pod chạy `airflow standalone` (api-server, scheduler, dag-processor, triggerer;
+# SQLite + LocalExecutor), namespace orchestration. Mặc định replicas 0; bật/tắt bằng
+# `make airflow-up` / `make airflow-down`. Trạng thái (SQLite) nằm trong filesystem của container, mất khi pod tắt; DAG nằm ở
+# ConfigMap airflow-dags (deploy/airflow/dags/, make deploy-airflow).
+# Xác thực: SimpleAuthManager mở cho mọi người (ALL_ADMINS), chỉ truy cập qua `kubectl port-forward`,
+# Service là ClusterIP. Không đưa ra ngoài cụm.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: airflow, namespace: orchestration}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: airflow-spark, namespace: spark}
+rules:
+  - apiGroups: [sparkoperator.k8s.io]
+    resources: [sparkapplications, scheduledsparkapplications]
+    verbs: [create, get, list, watch, delete, patch]
+  - apiGroups: [""]
+    resources: [pods, pods/log]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: airflow-spark, namespace: spark}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: airflow-spark}
+subjects:
+  - {kind: ServiceAccount, name: airflow, namespace: orchestration}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: airflow, namespace: orchestration, labels: {app: airflow}}
+spec:
+  replicas: 0
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: airflow}}
+  template:
+    metadata: {labels: {app: airflow}}
+    spec:
+      serviceAccountName: airflow
+      # ConfigMap mount có thư mục symlink ..data nên Airflow báo "recursive loop"; chép *.py ra emptyDir
+      initContainers:
+        - name: copy-dags
+          image: apache/airflow:3.2.2
+          command: [sh, -c, "cp -L /dag-src/*.py /opt/airflow/dags/"]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - {name: dag-src, mountPath: /dag-src}
+            - {name: dags, mountPath: /opt/airflow/dags}
+      containers:
+        - name: airflow
+          image: apache/airflow:3.2.2
+          command: [airflow, standalone]
+          env:
+            - {name: AIRFLOW__CORE__LOAD_EXAMPLES, value: "False"}
+            - {name: AIRFLOW__CORE__EXECUTOR, value: LocalExecutor}
+            - {name: AIRFLOW__CORE__PARALLELISM, value: "2"}
+            - {name: AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS, value: "True"}
+            - {name: AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES, value: "1"}
+            - {name: AIRFLOW__API__WORKERS, value: "1"}
+            - {name: AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK, value: "True"}
+          ports: [{name: web, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /api/v2/monitor/health, port: web}
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 20
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {cpu: "1", memory: 1536Mi}
+          volumeMounts:
+            - {name: dags, mountPath: /opt/airflow/dags}
+      volumes:
+        - {name: dag-src, configMap: {name: airflow-dags}}
+        - {name: dags, emptyDir: {sizeLimit: 16Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: airflow, namespace: orchestration}
+spec:
+  selector: {app: airflow}
+  ports: [{name: web, port: 8080, targetPort: web}]

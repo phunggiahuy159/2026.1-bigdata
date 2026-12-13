@@ -19,6 +19,7 @@ NAMES = (
     "MONGODB_ROOT_PASSWORD",
     "MONGODB_APP_PASSWORD",
     "REDIS_PASSWORD",
+    "GRAFANA_ADMIN_PASSWORD",
 )
 # giá trị sinh từ tên biến, không có chuỗi giống khoá thật trong mã nguồn
 ENV_VALUES = {name: f"fake-{name.lower().replace('_', '-')}-v1" for name in NAMES}
@@ -86,6 +87,7 @@ def test_creates_five_secrets_with_private_temp_files(sandbox):
         "mongodb-app",
         "spark-s3",
         "redis-auth",
+        "grafana-admin",
     ]
     assert set(read["modes"].split()) == {"600"}
     assert f"rootPassword={ENV_VALUES['MINIO_ROOT_PASSWORD']}" in read["capture"]
@@ -103,6 +105,7 @@ def test_passwords_never_appear_in_kubectl_argv(sandbox):
         "MONGODB_ROOT_PASSWORD",
         "MONGODB_APP_PASSWORD",
         "REDIS_PASSWORD",
+        "GRAFANA_ADMIN_PASSWORD",
     ):
         assert ENV_VALUES[name] not in read["log"]
     assert ENV_VALUES["CATALOG_ENCRYPTION_KEY"] not in read["log"]
@@ -119,6 +122,7 @@ def test_existing_secret_is_not_overwritten(sandbox):
         "mongodb-app",
         "spark-s3",
         "redis-auth",
+        "grafana-admin",
     ]
     assert "bỏ qua" in result.stdout
     assert ENV_VALUES["CATALOG_ENCRYPTION_KEY"] not in read["capture"]

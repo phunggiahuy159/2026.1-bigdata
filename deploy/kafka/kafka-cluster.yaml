@@ -50,6 +50,18 @@ spec:
       num.partitions: 6
       log.retention.hours: 48
       compression.type: producer
+  # Số đo theo topic/partition (offset mới nhất, số message) cho Prometheus ở cổng 9404. Spark không commit
+  # offset vào consumer group nên không có "lag" theo nhóm; tốc độ ghi ct.raw so với inputRate của job.
+  kafkaExporter:
+    topicRegex: "ct\\..*|alerts\\..*"
+    groupRegex: ".*"
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
   entityOperator:
     topicOperator:
       resources:

@@ -103,14 +103,15 @@ services:
   - name: airflow
     week: 3
     namespace: orchestration
-    chart: {repo: https://airflow.apache.org, name: airflow, version: 1.22.0}
-    # chart kèm PostgreSQL của Bitnami (bitnamilegacy, đóng băng): tắt, dùng PostgreSQL chính thức
-    images: [docker.io/apache/airflow:3.2.2, docker.io/postgres:18.6]
-    requests: {cpu: 1100, memory: 4096}
-    limits: {cpu: 3000, memory: 5632}
-    disk_gib: 5
+    # một pod `airflow standalone` (SQLite, LocalExecutor), mặc định replicas 0: make airflow-up/airflow-down
+    values: deploy/airflow/airflow.yaml
+    chart: null
+    images: [docker.io/apache/airflow:3.2.2]
+    requests: {cpu: 250, memory: 1024}
+    limits: {cpu: 1000, memory: 1536}
+    disk_gib: 0
     images_checked: true
-    resources_source: estimate
+    resources_source: values
 
   - name: trino
     week: 3
@@ -123,19 +124,15 @@ services:
     images_checked: true
     resources_source: estimate
 
-  - name: kube-prometheus-stack
+  - name: monitoring
     week: 3
     namespace: monitoring
-    chart: {repo: https://prometheus-community.github.io/helm-charts, name: kube-prometheus-stack, version: 92.13.1}
-    images:
-      - quay.io/prometheus/prometheus:v3.15.0-distroless
-      - quay.io/prometheus/alertmanager:v0.34.1
-      - quay.io/prometheus-operator/prometheus-operator:v0.94.1
-      - docker.io/grafana/grafana:13.2.4-distroless
-      - quay.io/prometheus/node-exporter:v1.12.1-distroless
-      - registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0
-    requests: {cpu: 850, memory: 2080}
-    limits: {cpu: 2600, memory: 3136}
-    disk_gib: 10
+    # Prometheus (một server, retention 2 ngày, emptyDir) + Grafana; không dùng kube-prometheus-stack
+    values: deploy/monitoring/monitoring.yaml
+    chart: null
+    images: [docker.io/prom/prometheus:v3.17.0, docker.io/grafana/grafana:13.2.8]
+    requests: {cpu: 150, memory: 384}
+    limits: {cpu: 800, memory: 768}
+    disk_gib: 0
     images_checked: true
-    resources_source: estimate
+    resources_source: values
