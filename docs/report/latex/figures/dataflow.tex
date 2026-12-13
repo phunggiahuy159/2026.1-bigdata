@@ -1,0 +1,39 @@
+% Data-flow and interaction diagram drawn with the LaTeX picture environment (no tikz available).
+\setlength{\unitlength}{1mm}
+\newcommand{\nbox}[5]{\put(#1,#2){\framebox(#3,#4){\begin{minipage}{#3\unitlength}\centering\scriptsize #5\end{minipage}}}}
+\begin{picture}(160,108)(0,6)
+% sources
+\nbox{0}{100}{24}{10}{CT logs\\(public)}
+\nbox{32}{100}{40}{10}{certstream-server-rust\\(ns ingestion)}
+\nbox{80}{100}{30}{10}{collector\\(01:00--07:00 VN)}
+\put(24,105){\vector(1,0){8}}
+\put(72,105){\vector(1,0){8}}
+% Kafka
+\nbox{0}{76}{160}{14}{\textbf{Kafka} (Strimzi, KRaft, 1 broker): \texttt{ct.raw} (6 partitions, key sha256) \quad \texttt{ct.dlq} (6) \quad \texttt{alerts.v1} (3, key eTLD+1)}
+\put(95,100){\vector(0,-1){10}}
+% speed layer
+\nbox{0}{56}{46}{12}{\textbf{stream\_bronze}\\ct.raw $\to$ Iceberg; bad rows $\to$ ct.dlq}
+\nbox{56}{56}{56}{12}{\textbf{stream\_detect}\\score 0--100 + reasons $\to$ alerts.v1, MongoDB, Redis}
+\nbox{118}{56}{42}{12}{enrichment (DNS, ASN)\\batch, reads alerts.v1}
+\put(10,76){\vector(0,-1){8}}
+\put(40,68){\vector(0,1){8}}
+\put(66,76){\vector(0,-1){8}}
+\put(92,68){\vector(0,1){8}}
+\put(139,76){\vector(0,-1){8}}
+% stores
+\nbox{0}{34}{60}{12}{\textbf{Iceberg on MinIO}\\catalog Lakekeeper; bronze, silver, gold}
+\nbox{68}{34}{30}{12}{\textbf{MongoDB}\\scamradar}
+\nbox{104}{34}{26}{12}{\textbf{Redis}\\counters, top-k}
+\put(23,56){\vector(0,-1){10}}
+\put(84,56){\vector(0,-1){10}}
+\put(108,56){\vector(0,-1){10}}
+% batch and serving
+\nbox{0}{10}{60}{12}{\textbf{Batch layer} (Spark)\\silver, features, gold, graph, ML}
+\nbox{84}{10}{46}{12}{\textbf{Streamlit}\\serving}
+\put(15,34){\vector(0,-1){12}}
+\put(45,22){\vector(0,1){12}}
+\put(60,16){\line(1,0){12}}
+\put(72,16){\vector(0,1){18}}
+\put(90,22){\vector(0,1){12}}
+\put(117,22){\vector(0,1){12}}
+\end{picture}
