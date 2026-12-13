@@ -94,8 +94,8 @@ services:
     values: deploy/spark-operator/values.yaml
     chart: {repo: https://kubeflow.github.io/spark-operator, name: spark-operator, version: 2.5.2}
     images: [ghcr.io/kubeflow/spark-operator/controller:2.5.2]
-    requests: {cpu: 200, memory: 512}
-    limits: {cpu: 1000, memory: 1024}
+    requests: {cpu: 200, memory: 640}
+    limits: {cpu: 1500, memory: 1536}
     disk_gib: 0
     images_checked: true
     resources_source: values
