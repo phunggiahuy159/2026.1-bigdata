@@ -77,7 +77,7 @@ Executor 1g + overhead 512m bị `OOMKilled` ở các cửa sổ 6–60 phút; o
 GraphFrames (`connectedComponents`, `pageRank`) gom domain thành chiến dịch: 74 chiến dịch, 773 domain, lớn nhất 41 domain, 116 giây. Vì `silver.enrichment` chưa có, đồ thị dùng nguồn dự phòng `token` (cùng thương hiệu, CA, ngày đầu thấy), **chưa phải** liên kết theo NS/IP/ASN. Hai trong ba chiến dịch lớn nhất là khớp nhầm của bộ so khớp thương hiệu với từ khoá ngắn (`namabank`, `timo`).
 
 ### 4.5 ML (P5, `jobs/batch_ml`)
-Nhãn là **nhãn yếu theo luật** (292 dương, 177.249 âm). Tập huấn luyện 141.982 dòng, kiểm tra 35.559 (62 dương), chia theo hash domain vì mới có một ngày đặc trưng. Điểm: 282.254 domain được chấm vào `gold.domain_scores` và khối `batch` của MongoDB.
+Nhãn chủ yếu là **nhãn yếu theo luật** (292 dương, 177.249 âm), thêm 3.008 nhãn Safe Browsing (11 dương, 2.997 âm yếu) sau khi tra 11.419 domain; với 3 mẫu dương Google có đặc trưng, mô hình luật bỏ sót cả 3 (xem mục 7). Tập huấn luyện 141.982 dòng, kiểm tra 35.559 (62 dương), chia theo hash domain vì mới có một ngày đặc trưng. Điểm: 282.254 domain được chấm vào `gold.domain_scores` và khối `batch` của MongoDB.
 
 | Mô hình | Đặc trưng | PR-AUC | Precision @0,5 | Recall @0,5 |
 | --- | --- | --- | --- | --- |
@@ -137,7 +137,7 @@ Số đo kỹ thuật (broadcast, bucketing, pruning, caching) chạy trên dữ
 ## 7. Hạn chế và việc chưa làm
 
 - **Rò rỉ nhãn của model.** Nhãn sinh từ luật trên cùng các đặc trưng mà mô hình "đầy đủ" nhìn thấy (`brand_matched`, `keyword_count`, `risky_tld`, `has_confusables`, `brand_distance`), nên PR-AUC 0,997–1,000 chỉ cho thấy mô hình tái tạo luật. Chỉ số thật hơn là dòng "bỏ tín hiệu của luật": recall 0,21 (13/62 dương) ở precision 0,93, và vẫn là nhãn luật. Bộ kiểm tra chỉ có 62 mẫu dương. Chưa so được với điểm luật của speed layer.
-- **Safe Browsing.** Mã nằm ở `labeling/safebrowsing.py` nhưng chưa có nhãn Safe Browsing hay nhãn tay nào trong bảng nhãn; chưa nêu độ chính xác với phishing thật.
+- **Safe Browsing.** Đã tra 11.419 domain (8.419 có cảnh báo, 3.000 mẫu lành) qua `labeling/safebrowsing.py`; Google chỉ đánh dấu 11 domain (`SOCIAL_ENGINEERING`). Mô hình huấn luyện bằng nhãn luật bỏ sót 0/3 mẫu dương có đặc trưng, nên rò rỉ nhãn chưa sửa được và chưa nêu được độ chính xác với phishing thật. Chưa có nhãn tay. Cần tra lại sau vài ngày và thêm nhãn tay gán chéo.
 - **Airflow.** Có DAG `scamradar_daily` nhưng pod tắt mặc định (replicas 0) để giữ RAM; mới chạy trọn một lát 6 phút (12/12 06:00–06:06 UTC), chưa chạy cả ngày theo lịch, và run theo lịch ngoài ý muốn đã phải xoá tay (Lesson 06).
 - **Trino.** Chưa dùng; bảng Iceberg chỉ truy vấn bằng Spark.
 - **Grafana và Prometheus.** Đã có dashboard 10 panel nhưng không có Alertmanager, chưa có luật cảnh báo; lag theo consumer group trống với job Spark vì Spark không commit offset; job streaming chỉ lên dashboard khi bật PrometheusServlet trong `sparkConf`.
