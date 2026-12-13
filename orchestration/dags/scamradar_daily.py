@@ -24,6 +24,7 @@ NAMESPACE = "spark"
 GROUP, VERSION, PLURAL = "sparkoperator.k8s.io", "v1beta2", "sparkapplications"
 DEFAULT_IMAGE = "bigd/spark:3.5.9-2"
 DEFAULT_MODEL = "s3a://models/domain_clf/v1"
+# Tên SparkApplication có tiền tố daily- để không xoá nhầm app cùng tên của người khác.
 MIN_AVAILABLE_MB = 8192
 TIMEOUT_S = 40 * 60
 
@@ -53,18 +54,18 @@ SPARK_CONF = {
 
 # (bước, tên SparkApplication, module/file, hàm tạo arguments, overhead driver, cần Mongo)
 STEPS = [
-    ("silver", "batch-silver", "batch_silver", lambda p: ["--start", p["day"], "--end", p["day"]]
+    ("silver", "daily-silver", "batch_silver", lambda p: ["--start", p["day"], "--end", p["day"]]
         + (["--hours", p["hours"]] if p["hours"] else []), "384m", False),
-    ("features", "batch-features", "batch_features",
+    ("features", "daily-features", "batch_features",
         lambda p: ["--start", p["day"], "--end", p["day"]], "384m", False),
-    ("gold", "batch-gold", "batch_features/gold_job.py",
+    ("gold", "daily-gold", "batch_features/gold_job.py",
         lambda p: ["--start", p["day"], "--end", p["day"]], "384m", False),
-    ("graph", "batch-graph", "batch_graph", lambda p: ["--run-date", p["day"]], "384m", False),
-    ("score", "batch-ml-score", "batch_ml",
+    ("graph", "daily-graph", "batch_graph", lambda p: ["--run-date", p["day"]], "384m", False),
+    ("score", "daily-score", "batch_ml",
         lambda p: ["score", "--day", p["day"], "--model-path", p["model"]], "768m", True),
-    ("campaigns", "batch-ml-campaigns", "batch_ml",
+    ("campaigns", "daily-campaigns", "batch_ml",
         lambda p: ["campaigns", "--run-date", p["day"]], "768m", True),
-    ("timeseries", "batch-timeseries", "batch_timeseries", lambda p: [], "384m", True),
+    ("timeseries", "daily-timeseries", "batch_timeseries", lambda p: [], "384m", True),
 ]  # fmt: skip
 
 
