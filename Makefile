@@ -15,7 +15,7 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	build-spark load-spark deploy-spark-operator smoke-spark \
+	report build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -105,6 +105,9 @@ deploy-mongo:
 deploy-redis:
 	helm upgrade --install redis groundhog2k/redis --version $(REDIS_VERSION) -n data \
 		-f deploy/redis/values.yaml --wait --timeout 5m
+
+report:
+	$(MAKE) -C docs/report/latex report
 
 build-spark:
 	docker build -f docker/spark/Dockerfile -t $(SPARK_IMAGE) .
