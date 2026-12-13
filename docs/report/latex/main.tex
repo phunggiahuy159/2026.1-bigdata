@@ -80,17 +80,17 @@ Source code: \url{https://github.com/phunggiahuy159/2026.1-bigdata}\par
 
 \begin{abstract}
 \noindent
-ScamRadar VN detects phishing websites that impersonate Vietnamese brands from the public
-Certificate Transparency (CT) logs. A Lambda architecture ingests certificates through Kafka,
-scores them in near real time with Spark Structured Streaming, and re-computes features, campaign
-graphs and models in nightly batch jobs over Iceberg tables on MinIO. Results are served from
-MongoDB and Redis through a Streamlit application. The whole system runs on a single-node
-Kubernetes (kind) cluster. Ingestion reads a self-hosted CertStream server at about 320 certificates per second, and a kill-driver
-experiment showed that the bronze table neither loses nor duplicates records (240,000 rows equal 240,000 Kafka
-records after four driver kills). The speed layer reaches a median end-to-end latency of 12 seconds at 10
-certificates per second, not yet the few seconds targeted, and the model metrics reflect weak rule-based
-labels rather than measured detection accuracy. This report follows the course requirements: problem
-definition, architecture, implementation, and the lessons learned.
+ScamRadar VN detects phishing websites that impersonate Vietnamese brands from the public Certificate
+Transparency (CT) logs, where a certificate often appears before a fake site goes live. A self-hosted
+CertStream server delivers about 320 certificates per second into Kafka. A Lambda architecture on a
+single-node Kubernetes (kind) cluster scores them with Spark Structured Streaming and recomputes features,
+campaign graphs and models in daily batch jobs over Iceberg tables on MinIO, serving results from MongoDB,
+Redis and Streamlit. Measured results: the bronze table lost and duplicated nothing across four driver kills
+(240,000 rows equal 240,000 Kafka records); a 1, 5 and 15 minute watermark drops 4.46\%, 2.17\% and 0.23\% of
+injected late records; end-to-end alert latency is p50 12 s at 10 certificates per second, short of the
+target, and one core sustains only 10--30 certificates per second; GraphFrames groups domains into 74
+campaigns. Model scores are near perfect only because the weak labels come from the same rules as the features
+(label leakage), so we claim no detection accuracy. Eleven lessons learned document the main incidents.
 \end{abstract}
 
 \tableofcontents
