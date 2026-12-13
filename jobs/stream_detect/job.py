@@ -13,7 +13,8 @@ Biến môi trường:
   KAFKA_BOOTSTRAP     mặc định bigd-kafka-kafka-bootstrap.kafka.svc:9092
   KAFKA_TOPIC         mặc định ct.raw;  ALERTS_TOPIC mặc định alerts.v1
   MONGODB_URI         bắt buộc (Secret);  MONGODB_DB mặc định scamradar
-  REDIS_URL           bắt buộc (Secret)
+  REDIS_URL           bắt buộc (Secret);  REDIS_DB tuỳ chọn thay số db cuối URL (chỉ khi đo)
+  MONGO_COLL_PREFIX   tiền tố tên collection (chỉ khi đo, để không ghi vào alerts/domains thật)
   CHECKPOINT_BASE     bắt buộc, ví dụ s3a://checkpoints/stream_detect
   BRANDS_PATH         mặc định data/reference/brands.yaml (image: /opt/app/data/reference)
   WATERMARK           mặc định "5 minutes";  MIN_SCORE mặc định 40
@@ -99,8 +100,11 @@ def main() -> None:
         "alerts_topic": os.environ.get("ALERTS_TOPIC", "alerts.v1"),
         "mongodb_uri": os.environ["MONGODB_URI"],
         "mongodb_db": os.environ.get("MONGODB_DB", "scamradar"),
+        "mongodb_prefix": os.environ.get("MONGO_COLL_PREFIX", ""),  # chỉ dùng khi đo (bench)
         "redis_url": os.environ["REDIS_URL"],
     }
+    if os.environ.get("REDIS_DB"):
+        conf["redis_url"] = conf["redis_url"].rsplit("/", 1)[0] + "/" + os.environ["REDIS_DB"]
     spark = (
         SparkSession.builder.appName(JOB_NAME)
         .config("spark.sql.session.timeZone", "UTC")

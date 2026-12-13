@@ -9,6 +9,7 @@ Việc ghi chạy trên executor theo partition bằng pymongo/redis, không ké
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
 
 # Image Spark chạy Python 3.10: không có datetime.UTC (3.11), nên dùng timezone.utc.
@@ -85,13 +86,13 @@ def speed_update(speed: dict, brand_id: str | None) -> list[dict]:
     return [{"$set": stage}]
 
 
-def write_mongo(rows: Iterable[dict], db) -> int:
+def write_mongo(rows: Iterable[dict], db, prefix: str = "") -> int:
     """Ghi các cảnh báo vào `alerts` và `domains`; trả số dòng đã xử lý."""
     n = 0
     for row in rows:
         alert, speed = alert_documents(row)
-        db["alerts"].replace_one({"_id": alert["_id"]}, alert, upsert=True)
-        db["domains"].update_one(
+        db[prefix + "alerts"].replace_one({"_id": alert["_id"]}, alert, upsert=True)
+        db[prefix + "domains"].update_one(
             {"_id": row["domain"]}, speed_update(speed, row.get("brand_id")), upsert=True
         )
         n += 1
@@ -148,6 +149,7 @@ def process_alerts_batch(alerts: DataFrame, batch_id: int, conf: dict) -> dict:
         newest = alerts.agg(F.max("alert_ts")).first()[0]
         if newest is None:
             return {"batch": batch_id, "alerts": 0}
+        t0 = time.time()
         (
             to_kafka_records(alerts)
             .write.format("kafka")
@@ -165,16 +167,25 @@ def process_alerts_batch(alerts: DataFrame, batch_id: int, conf: dict) -> dict:
                 return
             client = MongoClient(conf["mongodb_uri"], tz_aware=True, serverSelectionTimeoutMS=15000)
             try:
-                write_mongo(rows, client[conf["mongodb_db"]])
+                write_mongo(rows, client[conf["mongodb_db"]], conf.get("mongodb_prefix", ""))
             finally:
                 client.close()
             write_top(rows, redis.Redis.from_url(conf["redis_url"], decode_responses=True))
 
-        alerts.foreachPartition(per_partition)
+        t_kafka = time.time()
+        alerts.foreachPartition(per_partition)  # Mongo rồi Redis, theo partition
+        t_sinks = time.time()
         import redis
 
         trimmed = trim_top(redis.Redis.from_url(conf["redis_url"], decode_responses=True), newest)
-        return {"batch": batch_id, "alerts": alerts.count(), "trimmed": trimmed}
+        return {
+            "batch": batch_id,
+            "alerts": alerts.count(),
+            "trimmed": trimmed,
+            "kafka_done_ms": int(t_kafka * 1000),
+            "kafka_s": round(t_kafka - t0, 2),
+            "mongo_redis_s": round(t_sinks - t_kafka, 2),
+        }
     finally:
         alerts.unpersist()
 
