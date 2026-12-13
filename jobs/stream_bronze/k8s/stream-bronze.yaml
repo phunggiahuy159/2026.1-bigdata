@@ -31,7 +31,7 @@ spec:
     spark.hadoop.fs.s3a.connection.ssl.enabled: "false"
     spark.hadoop.fs.s3a.aws.credentials.provider: com.amazonaws.auth.EnvironmentVariableCredentialsProvider
     spark.sql.shuffle.partitions: "4"
-    spark.ui.enabled: "false"
+    spark.ui.enabled: "true"  # PrometheusServlet chạy trên UI; giữ retained* nhỏ ở dưới
     # Driver bị OOMKilled (giới hạn 1Gi) sau khoảng 15 phút vì giữ trạng thái job/stage/task và tiến trình
     # query của hàng trăm batch; giới hạn lại để bộ nhớ phẳng mà không tăng RAM.
     spark.ui.retainedJobs: "20"
@@ -39,6 +39,11 @@ spec:
     spark.ui.retainedTasks: "500"
     spark.sql.ui.retainedExecutions: "10"
     spark.sql.streaming.numRecentProgressUpdates: "10"
+    # Prometheus: PrometheusServlet trên UI driver (:4040/metrics/prometheus), kèm số đo streaming
+    spark.metrics.conf.*.sink.prometheusServlet.class: org.apache.spark.metrics.sink.PrometheusServlet
+    spark.metrics.conf.*.sink.prometheusServlet.path: /metrics/prometheus
+    spark.metrics.namespace: ${spark.app.name}
+    spark.sql.streaming.metricsEnabled: "true"
     # Không dùng dynamic allocation; executor bị xoá khi kết thúc, không để pod Completed
     spark.dynamicAllocation.enabled: "false"
     spark.kubernetes.executor.deleteOnTermination: "true"
@@ -47,6 +52,10 @@ spec:
     onSubmissionFailureRetries: 5
     onSubmissionFailureRetryInterval: 30
   driver:
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "4040"
+      prometheus.io/path: /metrics/prometheus
     cores: 1
     coreLimit: "1"
     memory: 768m

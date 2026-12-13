@@ -16,6 +16,7 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
 	build-spark load-spark deploy-spark-operator smoke-spark \
+	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
 	deploy-collect-schedule collect-on collect-off
@@ -128,6 +129,33 @@ secrets-stream-detect:
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
 	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/stream-detect.yaml | kubectl apply -f -
+
+# Prometheus + Grafana (namespace monitoring); dashboard từ deploy/monitoring/dashboards/*.json
+deploy-monitoring:
+	kubectl apply -f deploy/namespaces.yaml
+	kubectl create configmap grafana-dashboards -n monitoring --from-file=deploy/monitoring/dashboards \
+		--dry-run=client -o yaml | kubectl apply -f -
+	kubectl apply -f deploy/monitoring/monitoring.yaml
+	kubectl rollout status deployment/prometheus deployment/grafana -n monitoring --timeout=4m
+
+# Mở Grafana tại http://localhost:3000 (user admin, mật khẩu GRAFANA_ADMIN_PASSWORD trong .env); Ctrl-C để thoát
+grafana:
+	kubectl port-forward -n monitoring svc/grafana 3000:3000
+
+# Airflow một pod (replicas 0 mặc định). airflow-up bật, airflow-down tắt để nhường RAM.
+deploy-airflow:
+	kubectl apply -f deploy/namespaces.yaml
+	kubectl create configmap airflow-dags -n orchestration --from-file=deploy/airflow/dags \
+		--dry-run=client -o yaml | kubectl apply -f -
+	kubectl apply -f deploy/airflow/airflow.yaml
+
+airflow-up: deploy-airflow
+	kubectl scale deployment/airflow -n orchestration --replicas=1
+	kubectl rollout status deployment/airflow -n orchestration --timeout=6m
+	@echo "UI: kubectl port-forward -n orchestration svc/airflow 8080:8080 (http://localhost:8080)"
+
+airflow-down:
+	kubectl scale deployment/airflow -n orchestration --replicas=0
 
 deploy-core: deploy-storage secrets deploy-kafka deploy-minio deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis
 

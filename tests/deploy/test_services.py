@@ -186,3 +186,32 @@ def test_data_services_use_secrets_and_their_own_volume(name):
     assert secret_ref
     if name == "mongodb":
         assert "mongodb-app" in secret_ref
+
+
+def test_monitoring_and_airflow_manifests_have_limits_within_budget():
+    for path, cap in (("monitoring/monitoring.yaml", 512), ("airflow/airflow.yaml", 1536)):
+        docs = [d for d in yaml.safe_load_all((DEPLOY / path).read_text()) if d]
+        for d in docs:
+            if d["kind"] != "Deployment":
+                continue
+            spec = d["spec"]["template"]["spec"]
+            for c in spec.get("initContainers", []) + spec["containers"]:
+                res = c["resources"]
+                assert res["requests"] and res["limits"], (path, c["name"])
+                limit = res["limits"]["memory"]
+                mib = int(limit[:-2]) * (1024 if limit.endswith("Gi") else 1)
+                assert mib <= (512 if "prometheus" in c["name"] else cap), (path, c["name"])
+    airflow = next(
+        d
+        for d in yaml.safe_load_all((DEPLOY / "airflow/airflow.yaml").read_text())
+        if d and d["kind"] == "Deployment"
+    )
+    assert airflow["spec"]["replicas"] == 0  # bật bằng make airflow-up
+
+
+def test_dashboard_json_is_valid_and_provisioned():
+    import json
+
+    dash = json.loads((DEPLOY / "monitoring/dashboards/bigd-ops.json").read_text())
+    assert dash["uid"] == "bigd-ops" and len(dash["panels"]) >= 8
+    assert "grafana-dashboards" in (DEPLOY / "monitoring/monitoring.yaml").read_text()

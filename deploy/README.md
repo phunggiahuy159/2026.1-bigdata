@@ -18,9 +18,9 @@ CPU và RAM là requests (limits ở `services.yaml`); `values` = đã viết v�
 | MongoDB | 2 | `groundhog2k/mongodb` 0.8.4 | `mongo:8.3.18` | 0.25 | 1 GiB | 20 GiB | values |
 | Redis (8.10 ≥ 6.2) | 2 | `groundhog2k/redis` 2.4.8 | `redis:8.10.2` | 0.1 | 256 MiB | 2 GiB | values |
 | Spark Operator | 2 | `spark-operator` 2.5.2 | `kubeflow/spark-operator/controller:2.5.2` | 0.2 | 512 MiB | 0 | values |
-| Airflow | 3 | `airflow` 1.22.0 | `apache/airflow:3.2.2`, `postgres:18.6` | 1.1 | 4 GiB | 5 GiB | ước lượng |
+| Airflow (một pod `airflow standalone`, SQLite, LocalExecutor; replicas 0 mặc định) | 3 | manifest `deploy/airflow/` | `apache/airflow:3.2.2` | 0.25 | 1 GiB | 0 | values |
 | Trino | 3 | `trino` 1.45.0 | `trinodb/trino:484` | 1.0 | 4 GiB | 0 | ước lượng |
-| kube-prometheus-stack | 3 | `kube-prometheus-stack` 92.13.1 | Prometheus v3.15.0, Alertmanager v0.34.1, Operator v0.94.1, Grafana 13.2.4, node-exporter v1.12.1, kube-state-metrics v2.20.0 | 0.85 | 2 GiB | 10 GiB | ước lượng |
+| Prometheus + Grafana (không operator, không Alertmanager) | 3 | manifest `deploy/monitoring/` | `prom/prometheus:v3.17.0`, `grafana/grafana:13.2.8` | 0.15 | 384 MiB | 0 | values |
 | **Tổng nền tảng** | | | | **5.25 / 12 luồng** | **16.9 GiB** | **252 GiB** | |
 
 Tuần 1 (Kafka, MinIO, catalog): **1.75 CPU, 5.1 GiB RAM requests** (limits 5.5 CPU, 6.6 GiB), 215 GiB disk danh nghĩa.
@@ -72,7 +72,9 @@ thể chạy lại. Lệnh làm thay đổi cụm: chỉ chạy khi cả nhóm b
 | 12 | `make deploy-stream-bronze` | `ct.raw` sang Iceberg `bronze.ct_certs`; `make deploy-bronze-maintenance` dọn file nhỏ |
 | 13 | `make secrets-stream-detect deploy-stream-detect` | chấm điểm thời gian thực sang `alerts.v1`, MongoDB, Redis |
 | 14 | `make -f serving/Makefile build-serving load-serving deploy-serving` | Streamlit (namespace `serving`); `init-mongo-indexes` tạo index |
-| 15 | job batch, xem mục dưới | silver, đặc trưng, gold, chiến dịch (GraphFrames), ML và time series; Airflow và Trino **không làm** (tiết kiệm RAM) |
+| 15 | job batch, xem mục dưới | silver, đặc trưng, gold, chiến dịch (GraphFrames), ML và time series; Trino **không làm** (tiết kiệm RAM) |
+| 16 | `make deploy-monitoring` | Prometheus và Grafana (namespace `monitoring`), dashboard `ScamRadar - vận hành`; `make grafana` mở cổng 3000 |
+| 17 | `make airflow-up` / `make airflow-down` | Airflow một pod (namespace `orchestration`), mặc định tắt; DAG thử `smoke_spark_application` |
 
 `make deploy-core` gộp bước 1 đến 7 (storage, secrets, kafka, minio, catalog, topics, mongo, redis).
 Kiểm nhanh sau khi cài: `kubectl get pods -A`, `make smoke-spark` (tạo, ghi, đọc, xoá một bảng Iceberg).
@@ -103,6 +105,28 @@ Các bước còn lại của `batch_ml` (`train`, `score`) và `batch_timeserie
 `@NAME@` và `@ARGS@`. Bước `score` và `batch_timeseries` đọc `MONGODB_URI` từ Secret
 `mongodb-app-uri` ở namespace `spark`, tạo tay từ Secret `data/mongodb-app` (không đưa mật khẩu vào
 argv hay repo). Hai manifest `batch_ml` nằm ở PR #36; chạy sau khi PR đó vào `main`.
+
+### Giám sát và Airflow (tuần 3, bản gọn)
+
+- **Prometheus và Grafana:** `make deploy-monitoring` (Secret `grafana-admin` từ `GRAFANA_ADMIN_PASSWORD` trong `.env`,
+  tạo bằng `make secrets`). Prometheus giữ 2 ngày ở emptyDir, limit 512 MiB; Grafana limit 384 MiB (255 MiB đo được ở limit 256 MiB, sát trần). Mở
+  Grafana: `make grafana` rồi http://localhost:3000 (user `admin`).
+- **Nguồn số đo:** pod có annotation `prometheus.io/scrape` (collector `:9100/metrics`, driver Spark
+  `:4040/metrics/prometheus`) và `kafka-exporter` của Strimzi (`kafkaExporter` trong `deploy/kafka/kafka-cluster.yaml`).
+  Job streaming muốn lên dashboard phải bật UI và PrometheusServlet trong `sparkConf` như
+  `jobs/stream_bronze/k8s/stream-bronze.yaml` và `deploy/spark/stream-detect.yaml`
+  (`spark.metrics.conf.*.sink.prometheusServlet.*`, `spark.sql.streaming.metricsEnabled`), kèm `driver.annotations`.
+- **Dashboard** (`deploy/monitoring/dashboards/bigd-ops.json`, provisioned): cert/giây và DLQ của collector, tốc độ
+  ghi `ct.raw` so với tốc độ xử lý, độ trễ micro-batch và inputRate của hai job streaming, số cảnh báo `alerts.v1`.
+  Không có "lag theo consumer group" cho Spark vì Spark không commit offset vào Kafka; panel lag chỉ hiện khi
+  có nhóm khác commit. Chưa có luật cảnh báo (không Alertmanager).
+- **Airflow:** `make airflow-up` bật một pod (`airflow standalone`, limit 1.5 GiB, mở bằng
+  `kubectl port-forward -n orchestration svc/airflow 8080:8080`, không xác thực, chỉ trong cụm), `make airflow-down`
+  tắt. `make deploy-airflow` áp lại manifest và **đưa replicas về 0**; dùng `airflow-up` để cập nhật DAG khi đang chạy.
+  DAG nằm ở `deploy/airflow/dags/` (chép vào pod bằng initContainer); DAG thật của chuỗi batch do P4 thêm.
+  Quyền: ServiceAccount `airflow` chỉ tạo/xoá SparkApplication và đọc pod trong namespace `spark`.
+- **RAM đo ngày 2026-12-13 (cgroup, khi chạy):** Airflow 1.1 GiB, Prometheus 58 MiB, Grafana 255 MiB (anon 187 MiB,
+  còn lại là page cache), kafka-exporter 29 MiB.
 
 ### Ghi chú vận hành
 

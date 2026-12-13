@@ -26,6 +26,11 @@ spec:
     spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
     spark.sql.catalog.lakekeeper.client.region: us-east-1
     spark.sql.session.timeZone: UTC
+    # Prometheus: PrometheusServlet trên UI driver (:4040/metrics/prometheus), kèm số đo streaming
+    spark.metrics.conf.*.sink.prometheusServlet.class: org.apache.spark.metrics.sink.PrometheusServlet
+    spark.metrics.conf.*.sink.prometheusServlet.path: /metrics/prometheus
+    spark.metrics.namespace: ${spark.app.name}
+    spark.sql.streaming.metricsEnabled: "true"
     # state store theo partition shuffle: khớp 6 partition của ct.raw thay vì 200 mặc định (không đổi
     # được khi đã có checkpoint)
     spark.sql.shuffle.partitions: "6"
@@ -39,6 +44,10 @@ spec:
     onFailureRetryInterval: 30
     onSubmissionFailureRetryInterval: 30
   driver:
+    annotations:
+      prometheus.io/scrape: "true"
+      prometheus.io/port: "4040"
+      prometheus.io/path: /metrics/prometheus
     cores: 1
     coreLimit: "1"
     memory: 768m
