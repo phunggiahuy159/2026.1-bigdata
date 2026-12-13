@@ -3,7 +3,7 @@
 Measured on the `bigd` kind cluster, 12 December 2026, jobs `jobs/batch_ml/job.py` (label, train, score), Spark 3.5.9 with driver 1 g and one executor 1 g. Commands and raw `ML_REPORT` line are in the job log of `batch-ml-train`; the model itself is not committed (it lives in `s3a://models/domain_clf/v1`).
 
 ## Labels
-Source: `silver.domain_features` through the rules in `jobs/batch_ml/autolabel.py` (`labeling/RULES.md`). Safe Browsing labels and the hand-labelled CSV do not exist yet, so every label is a **weak rule label**.
+Source: `silver.domain_features` through the rules in `jobs/batch_ml/autolabel.py` (`labeling/RULES.md`). Almost every label is a **weak rule label**. Safe Browsing added 3,008 labels (11 positive), see the section "Safe Browsing labels" below; the hand-labelled CSV does not exist yet.
 
 | `label_source` | `label` | Domains |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Training set: 141,982 labelled domain-days; test set 35,559 (62 positives). **Sp
 - The near-perfect "full" rows show that the model reproduces the rules, **not** that it detects real phishing. With labels made from the same features, any model can score 1.0. We do not claim these figures as detection accuracy.
 - The "no rule signals" row is the more honest estimate of what structure alone gives against rule labels: it finds 13 of 62 positives (recall 0.21) at precision 0.93. It is weak, and it is still a rule-label result.
 - 62 test positives is a small test set: one more or fewer positive moves recall by 1.6 points.
-- Baseline of P3 (rule score in `scamradar_core`) on the same split is not measured yet. Real comparison needs Safe Browsing or hand labels (planned, see `labeling/RULES.md`).
+- Baseline of P3 (rule score in `scamradar_core`) on the same split is not measured yet. Real comparison needs more independent labels: Safe Browsing gave only 11 positives so far (see below), and hand labels are still planned (see `labeling/RULES.md`).
 
 ## Scoring run
 `batch_ml score` applies the saved model to the latest feature day, writes `gold.domain_scores` (score = round(probability x 100)) and the `batch` block of MongoDB `domains` by the merge rule in `contracts/mongodb/README.md`. 
