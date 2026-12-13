@@ -1,0 +1,110 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs,longtable,tabularx,array}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{fancyhdr}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+  numbers=left,numberstyle=\tiny\color{gray},columns=fullflexible,keepspaces=true}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{IT4043E -- Group 19}
+\fancyhead[R]{ScamRadar VN}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\graphicspath{{figures/}}
+
+% ---- Student IDs: fill in here (left blank on purpose) ----
+\newcommand{\sidHuy}{}
+\newcommand{\sidMinh}{}
+\newcommand{\sidTruong}{}
+\newcommand{\sidAn}{}
+\newcommand{\sidBinhAnh}{}
+
+% ---- Lessons Learned macros (format required by the course) ----
+% \lesson{X}{Title}: heading "Lesson X: Title", listed in the table of contents.
+\newcommand{\lesson}[2]{%
+  \clearpage
+  \subsection*{Lesson #1: #2}%
+  \addcontentsline{toc}{subsection}{Lesson #1: #2}}
+% \lessonpart{Name}: one of the four mandatory parts.
+\newcommand{\lessonpart}[1]{\medskip\par\noindent{\large\bfseries #1}\par\nopagebreak\smallskip}
+% \todo{Px}: placeholder shown in the PDF until the owner fills the section.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{TODO (#1)}}}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+{\large Hanoi University of Science and Technology\\
+School of Information and Communication Technology (SoICT)\par}
+\vspace{1.2cm}
+{\Large\bfseries IT4043E -- Big Data Storage and Processing\par}
+\vspace{0.4cm}
+{\large Lecturer: Tran Viet Trung\par}
+\vspace{1.8cm}
+{\huge\bfseries Real-time Detection of Phishing Websites\\Impersonating Vietnamese Brands\\[0.3cm] (ScamRadar VN)\par}
+\vspace{1.2cm}
+{\Large Group 19\par}
+\vspace{0.8cm}
+\begin{tabularx}{0.92\textwidth}{@{}lXl@{}}
+\toprule
+\textbf{Member} & \textbf{Role} & \textbf{Student ID}\\
+\midrule
+Phung Gia Huy & P1 -- Platform \& DevOps & \sidHuy\\
+Chu Xuan Minh & P2 -- Ingestion \& Bronze layer & \sidMinh\\
+Nguyen Dinh Truong & P3 -- Speed layer \& Detection & \sidTruong\\
+Vu Hai An & P4 -- Batch layer \& Graph & \sidAn\\
+Nguyen Binh Anh & P5 -- Labeling, ML \& Serving & \sidBinhAnh\\
+\bottomrule
+\end{tabularx}
+\vfill
+Source code: \url{https://github.com/phunggiahuy159/2026.1-bigdata}\par
+\vspace{0.3cm}
+{\large December 2026\par}
+\end{titlepage}
+
+\begin{abstract}
+\noindent
+ScamRadar VN detects phishing websites that impersonate Vietnamese brands from the public
+Certificate Transparency (CT) logs. A Lambda architecture ingests certificates through Kafka,
+scores them in near real time with Spark Structured Streaming, and re-computes features, campaign
+graphs and models in nightly batch jobs over Iceberg tables on MinIO. Results are served from
+MongoDB and Redis through a Streamlit application. The whole system runs on a single-node
+Kubernetes (kind) cluster. This report follows the course requirements: problem definition,
+architecture, implementation, and the lessons learned. \todo{all}: abstract to be refined at the end.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+\section{Problem Definition}
+\input{sections/1-problem-definition}
+
+\section{Architecture and Design}
+\input{sections/2-architecture}
+
+\section{Implementation Details}
+\input{sections/3-implementation}
+
+\section{Lessons Learned}
+\input{sections/4-lessons}
+
+\appendix
+\input{sections/appendix-spark-checklist}
+
+\end{document}
