@@ -1,0 +1,43 @@
+"""DAG scamradar_daily: kiểm cấu trúc spec/tham số mà không cần Airflow (stub airflow.sdk)."""
+
+import importlib.util
+import sys
+import types
+from pathlib import Path
+
+DAG_FILE = Path(__file__).parents[2] / "orchestration" / "dags" / "scamradar_daily.py"
+
+
+def load():
+    sdk = types.ModuleType("airflow.sdk")
+    sdk.dag = lambda **kw: lambda f: lambda: None
+    sdk.task = lambda **kw: lambda f: f
+    sdk.get_current_context = lambda: {}
+    sys.modules.setdefault("airflow", types.ModuleType("airflow"))
+    sys.modules["airflow.sdk"] = sdk
+    spec = importlib.util.spec_from_file_location("scamradar_daily", DAG_FILE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_steps_order_and_arguments():
+    m = load()
+    assert [s[0] for s in m.STEPS] == [
+        "silver", "features", "gold", "graph", "score", "campaigns", "timeseries",
+    ]  # fmt: skip
+    p = {"day": "2026-12-12", "hours": "6.0-6.1", "model": "s3a://m/x"}
+    args = {s[0]: s[3](p) for s in m.STEPS}
+    assert args["silver"] == ["--start", "2026-12-12", "--end", "2026-12-12", "--hours", "6.0-6.1"]
+    assert args["graph"] == ["--run-date", "2026-12-12"]
+    assert args["score"][:3] == ["score", "--day", "2026-12-12"]
+
+
+def test_spec_small_ram_and_one_executor():
+    m = load()
+    body = m.spec("x", "batch_graph", [], "img", "384m", True)["spec"]
+    assert body["driver"]["memory"] == "1g" and body["executor"]["memory"] == "1g"
+    assert body["executor"]["instances"] == 1
+    assert body["mainApplicationFile"] == "local:///opt/app/jobs/batch_graph/job.py"
+    assert m.main_file("batch_features/gold_job.py").endswith("batch_features/gold_job.py")
+    assert body["sparkConf"]["spark.sql.session.timeZone"] == "UTC"
