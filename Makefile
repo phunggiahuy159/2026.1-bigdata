@@ -145,7 +145,7 @@ grafana:
 # Airflow một pod (replicas 0 mặc định). airflow-up bật, airflow-down tắt để nhường RAM.
 deploy-airflow:
 	kubectl apply -f deploy/namespaces.yaml
-	kubectl create configmap airflow-dags -n orchestration --from-file=deploy/airflow/dags \
+	kubectl create configmap airflow-dags -n orchestration --from-file=deploy/airflow/dags --from-file=orchestration/dags \
 		--dry-run=client -o yaml | kubectl apply -f -
 	kubectl apply -f deploy/airflow/airflow.yaml
 
