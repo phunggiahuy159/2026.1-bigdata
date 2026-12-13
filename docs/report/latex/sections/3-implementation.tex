@@ -4,6 +4,157 @@
 \input{sections/impl-batch}
 \input{sections/impl-ml-serving}
 \subsection{Environment-specific configuration}
-\todo{P1}
+\label{sec:env}
+\begingroup\emergencystretch=3em
+
+\paragraph{Host and cluster.} Everything runs on one shared server (12 threads, 30~GB of RAM, Linux kernel 7.0, Docker 29.9) inside a single-node kind cluster named \texttt{bigd} (Kubernetes v1.37.0, node \texttt{bigd-control-plane}). The server also hosts an unrelated project, so the team reserves 4~GiB for the operating system and kind and plans the remaining 26~GiB (Table~\ref{tab:budget}). The directory \path{~/bigd/data} is mounted into the kind node as \path{/bigd-data}; all persistent volumes live there so that data survive deleting a pod or the cluster definition. The host kernel matters: MongoDB 8.3.13 refuses to start on kernels 6.19 and newer (MongoDB ticket SERVER-121912), so the cluster runs 8.3.18 (\path{deploy/mongodb/values.yaml}).
+
+\paragraph{Namespaces and storage.} Services are separated by namespace (Table~\ref{tab:namespaces}). Storage uses a StorageClass \texttt{bigd-data} without a provisioner and with reclaim policy \texttt{Retain}, and statically declared hostPath volumes (\path{deploy/storage/bigd-data.yaml}). The default \texttt{standard} class of kind writes into the node's own filesystem and is not used. The nominal sizes in Table~\ref{tab:namespaces} are upper bounds, not reservations: the disk had 65~GB free (86\% used) when this report was written, so retention is set from measurements. \path{ct.raw} is capped at 768~MiB per partition plus one 128~MiB segment, i.e.\ 5.25~GiB for six partitions, because at about 287~bytes per certificate after zstd and 320 certificates per second a 48-hour retention would need about 15~GB (\path{ingestion/kafka/topics.yaml}, lines 2--5; \path{docs/benchmarks/ingestion.md}, collector table). Bronze data grow by about 126~bytes per row, about 3.5~GB per day, and a daily maintenance job drops partitions older than three days.
+
+\begin{table}[H]
+\centering\small
+\caption{Namespaces, contents and nominal volume sizes (\texttt{deploy/namespaces.yaml}, \texttt{deploy/services.yaml}).}\label{tab:namespaces}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4cm}@{}}
+\toprule
+\textbf{Namespace} & \textbf{Contents} & \textbf{Volume (nominal)}\\
+\midrule
+\texttt{kafka} & Strimzi operator, Kafka broker, entity operator, Kafka exporter & 60 GiB\\
+\texttt{minio} & MinIO (buckets \texttt{warehouse}, \texttt{checkpoints}, \texttt{models}) & 150 GiB\\
+\texttt{iceberg} & Lakekeeper and its PostgreSQL & 5 GiB\\
+\texttt{data} & MongoDB, Redis & 20 GiB, 2 GiB\\
+\texttt{spark} & Spark Operator, all Spark jobs & none (S3 only)\\
+\texttt{ingestion} & \texttt{certstream-server}, \texttt{collector}, schedule CronJobs & none\\
+\texttt{serving} & Streamlit & none\\
+\texttt{monitoring} & Prometheus, Grafana & emptyDir (2 GiB, 256 MiB)\\
+\texttt{orchestration} & Airflow (replicas 0 by default) & none\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Secrets and configuration.} Nothing secret is stored in the repository, which is public. The file \path{.env} (ignored by git, mode 0600) holds the passwords; \path{.env.example} contains only dummy values. The command \texttt{make secrets} runs \path{deploy/scripts/create-secrets.sh}, which refuses empty values and values that still start with \texttt{changeme-}, never overwrites an existing Secret, and passes values through a private temporary file so that no password appears in a process argument list. Table~\ref{tab:secrets} lists the Secrets. Applications receive them as environment variables; in particular the Spark S3 credentials reach the driver and executors through \texttt{envFrom} on the Secret \texttt{spark-s3}, not through files in the image. At present these are the MinIO root credentials; splitting them into per-bucket accounts is planned for the security work.
+
+\begin{table}[H]
+\centering\small
+\caption{Kubernetes Secrets created from \texttt{.env}.}\label{tab:secrets}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Secret} & \textbf{Namespace} & \textbf{Used by}\\
+\midrule
+\texttt{minio-credentials} & \texttt{minio} & MinIO root user\\
+\texttt{catalog-postgres}, \texttt{catalog-encryption} & \texttt{iceberg} & Lakekeeper database and secret-store key\\
+\texttt{mongodb-credentials}, \texttt{mongodb-app} & \texttt{data} & MongoDB root; application user \texttt{scamradar\_app} (read/write on \texttt{scamradar}, not \texttt{admin})\\
+\texttt{redis-auth} & \texttt{data} & Redis \texttt{requirepass}\\
+\texttt{spark-s3} & \texttt{spark} & S3 access key of every Spark job\\
+\texttt{grafana-admin} & \texttt{monitoring} & Grafana administrator password\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Spark image and configuration.} All jobs use one image, \texttt{bigd/spark:3.5.9-2}, built from \path{docker/spark/Dockerfile} on the official Apache Spark 3.5.9 image (Scala 2.12, Java 17, Python 3.10) so that it matches \texttt{pyspark} 3.5.9 in \path{uv.lock}. Every extra jar is pinned by SHA-256 in \path{docker/spark/jars.txt} and verified at build time: Iceberg runtime and AWS bundle 1.10.1, Spark Kafka connector 3.5.9 (with kafka-clients 3.4.1), hadoop-aws 3.3.4 with the AWS SDK bundle 1.12.262, and GraphFrames 0.12.3 (two jars plus the Python package). The repository's \path{jobs/} and \path{libs/} are copied to \path{/opt/app} and placed on \texttt{PYTHONPATH}. The image is loaded into kind (\texttt{kind load docker-image}), so jobs use \texttt{imagePullPolicy: Never}.
+
+An important environment-specific detail is where the Spark configuration lives. In cluster mode Kubernetes mounts a ConfigMap over \path{/opt/spark/conf} and the driver starts with \texttt{--properties-file}, so a \path{spark-defaults.conf} baked into the image is ignored; the first smoke test failed with ``iceberg is not a valid Spark SQL Data Source'' for exactly this reason (Lesson~7). The catalog and storage settings are therefore part of the \texttt{sparkConf} block of every \texttt{SparkApplication}; Listing~\ref{lst:sparkconf} shows the common part.
+
+\begin{lstlisting}[caption={Common sparkConf of every job (deploy/spark/smoke-iceberg.yaml).},label={lst:sparkconf}]
+spark.sql.defaultCatalog: lakekeeper
+spark.sql.catalog.lakekeeper: org.apache.iceberg.spark.SparkCatalog
+spark.sql.catalog.lakekeeper.type: rest
+spark.sql.catalog.lakekeeper.uri: http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog
+spark.sql.catalog.lakekeeper.warehouse: bigd
+spark.sql.catalog.lakekeeper.io-impl: org.apache.iceberg.aws.s3.S3FileIO
+spark.sql.catalog.lakekeeper.s3.endpoint: http://minio.minio.svc:9000
+spark.sql.catalog.lakekeeper.s3.path-style-access: "true"
+spark.hadoop.fs.s3a.endpoint: http://minio.minio.svc:9000
+spark.hadoop.fs.s3a.path.style.access: "true"
+spark.sql.session.timeZone: UTC
+\end{lstlisting}
+
+Table~\ref{tab:sparksizes} gives the memory of the Spark pods as configured in the manifests. A pod's memory is its heap plus \texttt{memoryOverhead}, which is what Kubernetes reserves. The batch executor needed an overhead of 1~GiB: with 512~MiB it was killed by the kernel (exit 137) for windows of 1 hour, 30, 9 and even 6 minutes (\path{docs/benchmarks/batch.md}, notes of section A).
+
+\begin{table}[H]
+\centering\small
+\caption{Configured memory of the Spark pods (heap + overhead).}\label{tab:sparksizes}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Job} & \textbf{Driver} & \textbf{Executor (1 instance)} & \textbf{Notes}\\
+\midrule
+\path{stream_bronze} & 768 MiB + 256 MiB & 1536 MiB + 512 MiB & trigger 30 s, at most 20\,000 offsets per batch\\
+\path{stream_detect} & 768 MiB + 384 MiB & 1 GiB + 1 GiB & scores each name in two queries\\
+Batch jobs & 1 GiB & 1 GiB + 1 GiB overhead & shuffle partitions 8, one job at a time\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Resource budget.} Table~\ref{tab:budget} compares what the manifests request with what was measured. The figures marked ``measured'' were read from the container's cgroup (\path{memory.current}) or from \texttt{docker stats} on one occasion each and are not averages.
+
+\begin{table}[H]
+\centering\small
+\caption{Planned requests against measured use (single measurements, 12--13 December 2026).}\label{tab:budget}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+\textbf{Item} & \textbf{Planned} & \textbf{Measured}\\
+\midrule
+Platform requests, whole term & 5.25 CPU, 16.9 GiB (budget 26 GiB) & ---\\
+kind node with speed layer running & --- & 9.2 GiB of 30.6 GiB (\texttt{docker stats})\\
+Whole host in the same moment & --- & 15 GiB used, 14 GiB available\\
+Prometheus, Grafana, Kafka exporter & 384 MiB requests in total & 58 MiB, 255 MiB, 29 MiB\\
+Airflow (when on) & 1 GiB requests & 0.84 GiB at start, 1.1 GiB after one DAG run\\
+Collector, \texttt{certstream-server} & small & about 37 MiB and 25--38 MiB\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Test and CI environment.} Unit tests run Spark locally and need Java~17. The GitHub runner's default JDK later changed to a newer release, after which every Spark test failed with \texttt{UnsupportedOperationException: getSubject is not supported}; the CI workflow now installs Temurin 17 with \texttt{actions/setup-java} pinned by commit SHA (\path{.github/workflows/ci.yml}).
+\endgroup
+
 \subsection{Deployment strategy and monitoring setup}
-\todo{P1}
+\label{sec:deploy}
+\begingroup\emergencystretch=3em
+
+\paragraph{Deployment strategy.} Deployment is scripted so that any member can reproduce it without asking the platform owner. Every step is a \texttt{make} target that can be repeated safely (Helm \texttt{upgrade --install}, \texttt{kubectl apply}, Secrets that are never overwritten). The order matters because later steps depend on earlier ones: the catalog needs MinIO and PostgreSQL, the warehouse must be bootstrapped before any Spark job writes, and topics must exist because the broker has automatic topic creation turned off. Table~\ref{tab:order} gives the order; \texttt{make deploy-core} chains steps 1 to 7. Versions of charts and images are pinned, and changing the Spark, Iceberg or GraphFrames version must be announced to the whole team.
+
+\begin{table}[H]
+\centering\small
+\caption{Deployment order (\texttt{deploy/README.md}).}\label{tab:order}
+\begin{tabularx}{\textwidth}{@{}r>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{\#} & \textbf{Command} & \textbf{Result}\\
+\midrule
+1--2 & \texttt{make deploy-storage secrets} & namespaces, StorageClass and volumes; Secrets from \texttt{.env}\\
+3--4 & \texttt{make deploy-kafka deploy-minio} & Strimzi and Kafka 4.2.2 (KRaft); MinIO with three buckets\\
+5--6 & \texttt{make deploy-catalog bootstrap-catalog} & Lakekeeper; warehouse \texttt{bigd} on bucket \texttt{warehouse}\\
+7 & \texttt{make deploy-topics} & \path{ct.raw}, \path{ct.dlq}, \path{alerts.v1}\\
+8 & \texttt{make deploy-mongo deploy-redis} & MongoDB and Redis in \texttt{data}\\
+9--10 & \texttt{make deploy-spark-operator}\newline\texttt{build-spark load-spark} & Spark Operator 2.5.2; shared image loaded into kind\\
+11 & \texttt{make build-collector load-collector}\newline\texttt{deploy-certstream-server deploy-collector}\newline\texttt{deploy-collect-schedule} & ingestion and the 01:00--07:00 schedule\\
+12--13 & \texttt{make deploy-stream-bronze deploy-stream-detect} & the two streaming jobs\\
+14 & \texttt{make deploy-monitoring}, \texttt{make airflow-up} & Prometheus, Grafana; Airflow on demand\\
+15 & batch manifests in \path{jobs/*/k8s/} & silver, features, gold, graph, ML, run by Airflow DAG \path{scamradar_daily}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Code reaches \texttt{main} through pull requests: one branch per task, a review by another member, and CI. The CI workflow has two jobs: \texttt{lint-test} (locked \texttt{uv sync --all-packages}, \texttt{ruff check}, \texttt{ruff format --check}, \texttt{pytest}) and \texttt{gitleaks}, which scans for secrets because the repository is public. Pre-commit hooks run the same lint, a secret scan and a 1~MB file-size check. Branches that conflict with \texttt{main} show no CI result at all; the shared \path{Makefile} was the usual cause when several pull requests added targets at once.
+
+Three schedules keep the system within its resources. Collection runs only from 01:00 to 07:00 Vietnam time (two CronJobs scale the collector and the CT reader). A \texttt{ScheduledSparkApplication} runs Iceberg maintenance daily at 03:00 UTC (drop partitions older than three days, compact small files, expire snapshots but keep at least 50 because the exactly-once key needs them, remove orphan files). The Airflow DAG \path{scamradar_daily} creates the batch jobs one after another and stops if the free memory of the node falls below 8~GB. Airflow itself is a single pod (\texttt{airflow standalone}, SQLite, LocalExecutor) that is switched on and off with \texttt{make airflow-up} and \texttt{airflow-down}, and its service account may only manage \texttt{SparkApplication} objects in the \texttt{spark} namespace.
+
+\paragraph{Monitoring setup.} The monitoring stack is deliberately small. Prometheus v3.17.0 runs as one server with two days of retention on an \texttt{emptyDir} and a 512~MiB limit; Grafana 13.2.8 has a 384~MiB limit and a provisioned dashboard (\path{deploy/monitoring/}). We did not install the full \texttt{kube-prometheus-stack} chart because its estimated 2~GiB of requests did not fit the budget in Table~\ref{tab:budget}. Prometheus discovers pods through the Kubernetes API and scrapes those carrying the annotation \texttt{prometheus.io/scrape}: the collector on port 9100, and the Spark drivers of the two streaming jobs on port 4040 at \path{/metrics/prometheus}, which Spark serves when the UI is enabled together with the \texttt{PrometheusServlet} sink and \texttt{spark.sql.streaming.metricsEnabled}. A Kafka exporter, declared in the \texttt{Kafka} resource, publishes topic offsets. Table~\ref{tab:panels} lists the dashboard panels and their sources.
+
+\begin{table}[H]
+\centering\small
+\caption{Panels of the dashboard ``ScamRadar -- operations'' (\texttt{deploy/monitoring/dashboards/bigd-ops.json}).}\label{tab:panels}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Panel} & \textbf{Source metric}\\
+\midrule
+Certificates per second into the collector; DLQ rate & \texttt{ct\_collector\_certs\_total}, \texttt{ct\_collector\_dlq\_total}\\
+Write rate of \path{ct.raw} against processing rate & Kafka exporter offsets; streaming \texttt{processingRate\_total}\\
+Micro-batch latency; input rows per second & streaming \texttt{latency}, \texttt{inputRate\_total} of both jobs\\
+Alerts in the last hour; alert rate & Kafka exporter offsets of \path{alerts.v1}\\
+Collector connected; age of last message; \path{ct.raw} end offset & \texttt{ct\_collector\_connected}, \texttt{ct\_collector\_last\_message\_age\_seconds}\\
+Consumer-group lag & \texttt{kafka\_consumergroup\_lag} (empty for Spark, see below)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Limits of the monitoring.} We verified the queries against \path{stream_bronze} and the Kafka exporter, which returned values; the collector panels could not be checked because collection was off at the time, and both streaming jobs showed series with value zero for the same reason. There is no Alertmanager, so no alert rule fires: failures are found by reading the dashboard or \texttt{kubectl}. Logs are not aggregated; they are read with \texttt{kubectl logs}, including \texttt{--previous} for a crashed container. The panel for consumer-group lag stays empty because Spark's Kafka source tracks offsets in its checkpoint and does not commit them to Kafka, so the dashboard compares the write rate of \path{ct.raw} with each job's processing rate instead. Recovery times after killing a Kafka, Spark or MongoDB pod have not been measured; the only recovery experiment so far is the exactly-once test of \path{stream_bronze} (\path{docs/benchmarks/ingestion.md}). Lessons~7 and~8 describe the incidents found with these tools.
+\endgroup
