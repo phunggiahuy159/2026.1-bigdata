@@ -131,6 +131,8 @@ mặc định giữ `default` và 8192. Heap 768m chưa được thử dưới t
 `make deploy-stream-detect PROFILE=demo` bật `PREFILTER=1` cho `stream-detect` (bộ lọc `rlike` phía JVM trước UDF, `docs/benchmarks/streaming.md`; mặc định `PREFILTER=0`).
 Số đo của PREFILTER là local mode, chưa chạy trên cụm; lần chạy lại `bigd-mn` sẽ kiểm cùng với executor heap 1g và Airflow.
 
+DAG `scamradar_daily` (P4) ghim driver và executor vào node `bigd.role/batch` khi có env `SPARK_NODE_PIN=on` (mặc định `off`): P1 cần truyền `SPARK_NODE_PIN` vào `deploy/airflow/airflow.yaml` khi `NODE_PIN=on`.
+
 Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
 overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng
 bị OOMKilled khi hai job nộp cùng lúc, nên ở demo nộp từng job một.

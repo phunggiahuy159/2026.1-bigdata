@@ -5,6 +5,8 @@
 #   kubectl -n spark delete sparkapplication batch-gold
 # Khối sparkConf sao nguyên từ deploy/spark/smoke-iceberg.yaml.
 # Nhiều node (k3s): thay image bằng ${REGISTRY}bigd/spark:... và @PULL_POLICY@ bằng IfNotPresent (xem docs/deploy/multinode.md).
+# Ghim vào node batch: thêm `$(PIN_BATCH)` của Makefile (NODE_PIN=on) hoặc sed tương đương
+#   -e '/^spec:$/a\  nodeSelector:\n    bigd.role/batch: "true"'
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
 metadata:

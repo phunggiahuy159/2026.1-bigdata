@@ -91,3 +91,15 @@ def test_min_available_from_env(monkeypatch):
     assert load().MIN_AVAILABLE_MB == 8192
     monkeypatch.setenv("MIN_AVAILABLE_MB", "4096")
     assert load().MIN_AVAILABLE_MB == 4096
+
+
+def test_node_pin_off_has_no_node_selector(monkeypatch):
+    monkeypatch.delenv("SPARK_NODE_PIN", raising=False)
+    body = load().spec("x", "batch_graph", [], "img", "384m", False)["spec"]
+    assert "nodeSelector" not in body
+
+
+def test_node_pin_on_selects_batch_node(monkeypatch):
+    monkeypatch.setenv("SPARK_NODE_PIN", "on")
+    body = load().spec("x", "batch_graph", [], "img", "384m", False)["spec"]
+    assert body["nodeSelector"] == {"bigd.role/batch": "true"}

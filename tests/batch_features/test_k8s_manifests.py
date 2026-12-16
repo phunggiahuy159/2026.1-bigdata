@@ -56,3 +56,19 @@ def test_main_file_exists_in_repo(name):
     rel = spec["mainApplicationFile"].replace("local:///opt/app/", "")
     assert (ROOT / rel).is_file()
     assert "2026-12-12" in spec["arguments"]
+
+
+@pytest.mark.parametrize("name", MANIFESTS)
+def test_pin_batch_sed_adds_node_selector(name):
+    """Cùng phép sed với PIN_BATCH của Makefile: chèn nodeSelector ngay sau dòng `spec:`."""
+    text = MANIFESTS[name].read_text(encoding="utf-8")
+    assert "\nspec:\n" in text
+    pinned = text.replace("\nspec:\n", '\nspec:\n  nodeSelector:\n    bigd.role/batch: "true"\n', 1)
+    for key, value in {
+        "@SPARK_IMAGE@": "i",
+        "@DAY@": "d",
+        "@HOURS@": "0-6",
+        "@PULL_POLICY@": "Never",
+    }.items():
+        pinned = pinned.replace(key, value)
+    assert yaml.safe_load(pinned)["spec"]["nodeSelector"] == {"bigd.role/batch": "true"}
