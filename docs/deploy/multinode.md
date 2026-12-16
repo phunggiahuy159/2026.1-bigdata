@@ -336,6 +336,24 @@ lúc cuối (19:15): 2,18 / 5,67 / 2,45 GiB (tổng 10,3 GiB). Worker mang nhi�
 3. Trigger DAG khi đang pause thì chạy ở trạng thái `queued`; phải `unpause`.
 4. Còn thiếu: điểm batch cần mô hình; chưa đo độ trễ chứng chỉ đến cảnh báo; cần chạy lại với executor 1g + 1536m lâu hơn 8 phút.
 
+## Mô hình cho cụm sạch (điểm batch)
+
+Cụm mới chưa có mô hình ở `s3a://models/domain_clf/v1`, nên bước `score` không chạy và `domains` không có khối `batch`. Hai cách (Makefile riêng của P5: `jobs/batch_ml/Makefile`, chạy từ gốc repo):
+
+**(a) Chính: chép mô hình từ cụm `bigd`.** File tar nằm ngoài repo (không commit).
+
+```bash
+make -f jobs/batch_ml/Makefile model-export                       # cụm đang trỏ tới: chỉ GET từ MinIO
+KUBECONFIG=$HOME/bigd/kube/config-mn make -f jobs/batch_ml/Makefile model-import
+make -f jobs/batch_ml/Makefile demo-score DAY=2026-12-16 NODE_PIN=on   # cần ngày đó đã có silver.domain_features
+```
+
+`model-export` ghi `~/bigd/data/models/domain_clf-v1.tar` (đổi bằng `MODEL_TAR=`): đo ngày 16/12/2026 là **16 file, 51.200 byte (50 KiB)**, gồm toàn bộ PipelineModel (Imputer, VectorAssembler, GBT) và `metrics`; không chứa domain nào. `model-import` tạo bucket `models` nếu chưa có rồi ghi lại đúng các khoá `domain_clf/v1/...`, bỏ qua thành viên có `..` hoặc ngoài thư mục đó. Script (`jobs/batch_ml/model_transfer.py`) lấy khoá S3 từ Secret `spark-s3` bằng kubectl, mở và tắt `kubectl port-forward` của chính nó; khoá không vào argv hay log. Mặc định `export` và `import` dùng context hiện tại của KUBECONFIG, hoặc `python -m jobs.batch_ml.model_transfer --context <ctx> ...`. Mô hình được train trên dữ liệu của cụm `bigd` (nhãn luật), nên điểm là điểm của mô hình đó, không phải kết quả train lại trên cụm mới.
+
+**(b) Dự phòng: train ngay trên cụm.** `make -f jobs/batch_ml/Makefile demo-train DAY=<ngày> NODE_PIN=on [REGISTRY=... PULL_POLICY=IfNotPresent]` chạy lần lượt `label` và `train` (SparkApplication `batch-ml-label`, `batch-ml-train`) với `DAY` đã có trong `silver.domain_features` (mặc định hôm qua UTC), đợi từng bước COMPLETED hoặc FAILED (`STEP_TIMEOUT`, mặc định 1500 giây). Giữ driver và executor 1g như `batch-ml.yaml`, **không** hạ xuống 768m của `PROFILE=demo`, vì bước train từng bị `OOMKilled` khi giảm heap. Với một ngày đặc trưng thì chia train/test theo băm domain, và nhãn là nhãn luật; chỉ số không so được với cụm `bigd` (xem `docs/benchmarks/ml.md`). Chưa chạy trên cụm nhiều node.
+
+Kiểm đã làm: `make -n` cho `demo-train` với mặc định và với `NODE_PIN=on REGISTRY=reg.local:5000/ PULL_POLICY=IfNotPresent` (test trong `tests/batch_ml/test_model_transfer.py`); `model-export` chạy thật trên `bigd` (chỉ đọc). `model-import` mới được test với S3 giả, chưa chạy trên cụm đích.
+
 ## Việc còn lại
 
 - Dựng thật k3s trên VM, kiểm `STORAGE=local-path`, `KAFKA_REPLICAS=3` và registry (chưa chạy trên cụm nào).
