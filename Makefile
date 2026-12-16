@@ -19,6 +19,35 @@ SED_IMAGE = sed -e 's\#@SPARK_IMAGE@\#$(SPARK_IMAGE_FULL)\#' -e 's\#@PULL_POLICY
 KIND_CLUSTER ?= bigd
 COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 
+# Nhiều node (k3s), mọi biến mặc định giữ kind như cũ. Xem docs/deploy/multinode.md.
+#   STORAGE=local-path   PVC động của k3s thay PV hostPath tĩnh (bigd-data)
+#   KAFKA_REPLICAS=3     3 broker, replication factor 3, min.insync.replicas 2
+#   NODE_PIN=on          nodeSelector theo nhãn role: storage, serving, streaming, batch
+STORAGE ?= bigd-data
+KAFKA_REPLICAS ?= 1
+NODE_PIN ?= off
+PINNED := $(filter on,$(NODE_PIN))
+LOCAL_PATH := $(filter local-path,$(STORAGE))
+HELM_MINIO_EXTRA = $(if $(LOCAL_PATH),--set persistence.storageClass=local-path --set persistence.volumeName=null) $(if $(PINNED),-f deploy/pin/minio.yaml)
+HELM_CATALOG_EXTRA = $(if $(PINNED),-f deploy/pin/iceberg-catalog.yaml)
+HELM_MONGO_EXTRA = $(if $(PINNED),-f deploy/pin/mongodb.yaml)
+HELM_REDIS_EXTRA = $(if $(PINNED),-f deploy/pin/redis.yaml)
+# affinity ghi trên một dòng (flow YAML) để chèn bằng sed; PodTemplate của Strimzi không có nodeSelector
+AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: role, operator: In, values: [$(1)]}]}]}}}
+COMMA := ,
+KAFKA_LOCAL_SED = -e 's/^    class: bigd-data$$/    class: local-path/' -e '/^    selector:$$/$(COMMA)/^      bigd.volume: kafka$$/d'
+SED_KAFKA = sed -e '' $(if $(LOCAL_PATH),$(KAFKA_LOCAL_SED)) \
+	$(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/' \
+	-e 's/\(offsets.topic.replication.factor\|transaction.state.log.replication.factor\|default.replication.factor\): 1$$/\1: 3/' \
+	-e 's/\(transaction.state.log.min.isr\|min.insync.replicas\): 1$$/\1: 2/') \
+	$(if $(PINNED),-e '/^  roles: /a\  template:\n    pod:\n      affinity: $(call AFFINITY,storage)' -e '/^  kafkaExporter:$$/a\    template:\n      pod:\n        affinity: $(call AFFINITY,storage)')
+SED_TOPICS = sed -e '' $(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/')
+# Ghim SparkApplication: spec.nodeSelector; job của P2-P5 gọi `$(SED_IMAGE) $(PIN_STREAMING)` hoặc `$(PIN_BATCH)`
+PIN_STREAMING = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    role: streaming')
+PIN_BATCH = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    role: batch')
+PIN_BATCH_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        role: batch')
+PIN_SERVING_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        role: serving')
+
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
@@ -82,37 +111,37 @@ secrets:
 
 deploy-storage: storage-dirs
 	kubectl apply -f deploy/namespaces.yaml
-	kubectl apply -f deploy/storage/bigd-data.yaml
+	kubectl apply -f deploy/storage/$(if $(LOCAL_PATH),local-path,bigd-data).yaml
 
 deploy-kafka:
 	helm upgrade --install strimzi strimzi/strimzi-kafka-operator --version $(STRIMZI_VERSION) \
 		-n kafka -f deploy/kafka/strimzi-operator-values.yaml --wait --timeout 5m
-	kubectl apply -n kafka -f deploy/kafka/kafka-cluster.yaml
+	$(SED_KAFKA) deploy/kafka/kafka-cluster.yaml | kubectl apply -n kafka -f -
 	kubectl wait kafka/bigd-kafka -n kafka --for=condition=Ready --timeout=10m
 
 deploy-minio:
 	helm upgrade --install minio minio/minio --version $(MINIO_VERSION) -n minio \
-		-f deploy/minio/values.yaml --wait --timeout 5m
+		-f deploy/minio/values.yaml $(HELM_MINIO_EXTRA) --wait --timeout 5m
 
 deploy-catalog:
 	helm upgrade --install iceberg-catalog lakekeeper/lakekeeper --version $(LAKEKEEPER_VERSION) \
-		-n iceberg -f deploy/iceberg-catalog/values.yaml --wait --timeout 10m
+		-n iceberg -f deploy/iceberg-catalog/values.yaml $(HELM_CATALOG_EXTRA) --wait --timeout 10m
 
 bootstrap-catalog:
 	bash deploy/scripts/bootstrap-catalog.sh
 
 deploy-topics:
-	kubectl apply -f ingestion/kafka/topics.yaml
+	$(SED_TOPICS) ingestion/kafka/topics.yaml | kubectl apply -f -
 	kubectl wait kafkatopic/ct.raw kafkatopic/ct.dlq kafkatopic/alerts.v1 -n kafka \
 		--for=condition=Ready --timeout=2m
 
 deploy-mongo:
 	helm upgrade --install mongodb groundhog2k/mongodb --version $(MONGODB_VERSION) -n data \
-		-f deploy/mongodb/values.yaml --wait --timeout 5m
+		-f deploy/mongodb/values.yaml $(HELM_MONGO_EXTRA) --wait --timeout 5m
 
 deploy-redis:
 	helm upgrade --install redis groundhog2k/redis --version $(REDIS_VERSION) -n data \
-		-f deploy/redis/values.yaml --wait --timeout 5m
+		-f deploy/redis/values.yaml $(HELM_REDIS_EXTRA) --wait --timeout 5m
 
 report:
 	$(MAKE) -C docs/report/latex report
@@ -131,7 +160,7 @@ deploy-spark-operator:
 # Job thử: tạo, ghi, đọc lại bảng Iceberg trong warehouse bigd (bảng smoke.ping)
 smoke-spark:
 	kubectl delete sparkapplication smoke-iceberg -n spark --ignore-not-found
-	$(SED_IMAGE) deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_BATCH) deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
 
 # Secret stream-detect (namespace spark): chép từ Secret của MongoDB và Redis ở namespace data
 secrets-stream-detect:
@@ -139,7 +168,7 @@ secrets-stream-detect:
 
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
-	$(SED_IMAGE) deploy/spark/stream-detect.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_STREAMING) deploy/spark/stream-detect.yaml | kubectl apply -f -
 
 # Prometheus + Grafana (namespace monitoring); dashboard từ deploy/monitoring/dashboards/*.json
 deploy-monitoring:
@@ -158,7 +187,7 @@ deploy-airflow:
 	kubectl apply -f deploy/namespaces.yaml
 	kubectl create configmap airflow-dags -n orchestration --from-file=deploy/airflow/dags --from-file=orchestration/dags \
 		--dry-run=client -o yaml | kubectl apply -f -
-	$(SED_IMAGE) deploy/airflow/airflow.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_BATCH_POD) deploy/airflow/airflow.yaml | kubectl apply -f -
 
 airflow-up: deploy-airflow
 	kubectl scale deployment/airflow -n orchestration --replicas=1
@@ -185,7 +214,7 @@ push-images:
 	docker push $(REGISTRY)$(COLLECTOR_IMAGE_NAME)
 
 deploy-collector:
-	sed 's|bigd/collector:dev|$(REGISTRY)$(COLLECTOR_IMAGE_NAME)|$(if $(REGISTRY),; s|imagePullPolicy: IfNotPresent|imagePullPolicy: $(PULL_POLICY)|)' ingestion/k8s/collector.yaml | kubectl apply -f -
+	sed $(PIN_SERVING_POD) -e 's|bigd/collector:dev|$(REGISTRY)$(COLLECTOR_IMAGE_NAME)|$(if $(REGISTRY),; s|imagePullPolicy: IfNotPresent|imagePullPolicy: $(PULL_POLICY)|)' ingestion/k8s/collector.yaml | kubectl apply -f -
 	kubectl rollout status deployment/collector -n ingestion --timeout=3m
 
 deploy-certstream-server:

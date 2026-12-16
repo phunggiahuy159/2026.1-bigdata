@@ -1,0 +1,7 @@
+# NODE_PIN=on: ghim Lakekeeper và PostgreSQL catalog vào VM lưu trữ
+catalog:
+  nodeSelector:
+    role: storage
+postgresql:
+  nodeSelector:
+    role: storage

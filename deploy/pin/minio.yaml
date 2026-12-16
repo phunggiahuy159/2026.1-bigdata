@@ -1,0 +1,3 @@
+# NODE_PIN=on: ghim MinIO vào VM lưu trữ (docs/deploy/multinode.md)
+nodeSelector:
+  role: storage

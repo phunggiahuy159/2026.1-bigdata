@@ -1,0 +1,3 @@
+# NODE_PIN=on: ghim vào VM phục vụ (serving)
+nodeSelector:
+  role: serving
