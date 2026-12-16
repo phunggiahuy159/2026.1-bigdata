@@ -61,7 +61,9 @@ DEMO_SPARK_SED = -e '/^ *driver:/$(COMMA)/^ *executor:/s/memory: 1g\b/memory: 76
 DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memory: 768m/memory: 1g/'
 PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED))
 DEMO_PREFILTER_SED = -e 's/{name: PREFILTER$(COMMA) value: "0"}/{name: PREFILTER$(COMMA) value: "1"}/'
-PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED) $(DEMO_PREFILTER_SED))
+# Đề xuất của P3 (docs/benchmarks/streaming.md): trigger 30 giây (batch lớn hơn) và executor 2 core
+DEMO_TRIGGER_SED = -e 's/{name: TRIGGER_SECONDS$(COMMA) value: "10"}/{name: TRIGGER_SECONDS$(COMMA) value: "30"}/' -e '/^ *executor:/$(COMMA)$$s/cores: 1$$/cores: 2/' -e '/^ *executor:/$(COMMA)$$s/coreLimit: "1"/coreLimit: "2"/'
+PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED) $(DEMO_PREFILTER_SED) $(DEMO_TRIGGER_SED))
 # Airflow: DAG scamradar_daily (P4) đọc SPARK_PROFILE và MIN_AVAILABLE_MB; ngưỡng demo theo RAM của VM batch (VM3 khoảng 3 GiB)
 DEMO_MIN_AVAILABLE_MB ?= 2048
 DEMO_AIRFLOW_SED = -e 's/{name: SPARK_PROFILE$(COMMA) value: "default"}/{name: SPARK_PROFILE$(COMMA) value: "demo"}/' -e 's/{name: MIN_AVAILABLE_MB$(COMMA) value: "8192"}/{name: MIN_AVAILABLE_MB$(COMMA) value: "$(DEMO_MIN_AVAILABLE_MB)"}/'
