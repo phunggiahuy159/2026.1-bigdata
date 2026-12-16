@@ -92,12 +92,19 @@ def _scorer(brands_yaml: str):
     return _BRANDS_CACHE[key]
 
 
-def score_names(df: DataFrame, brands_bc, min_score: int) -> DataFrame:
+def score_names(
+    df: DataFrame, brands_bc, min_score: int, prefilter_regex: str | None = None
+) -> DataFrame:
     """Chấm điểm từng tên bằng scamradar_core (UDF); giữ domain gốc có điểm >= min_score.
 
     `brands_bc` là Broadcast chứa nội dung brands.yaml; executor tự dựng Scorer, không đọc file.
-    Chính chủ và other_domains có điểm 0 nên bị lọc ở đây.
+    Chính chủ và other_domains có điểm 0 nên bị lọc ở đây. `prefilter_regex` (tuỳ chọn, xem
+    prefilter.py) loại trước phía JVM những tên không thể khớp thương hiệu.
     """
+    if prefilter_regex:
+        from jobs.stream_detect.prefilter import prefilter_condition
+
+        df = df.where(prefilter_condition(F.col("fqdn"), prefilter_regex))
 
     @F.udf(returnType=SCORE_SCHEMA)
     def score(fqdn):

@@ -51,9 +51,17 @@ def read_kafka(spark: SparkSession, bootstrap: str, topic: str):
     return r.load()
 
 
-def scored_stream(spark: SparkSession, bootstrap: str, topic: str, brands_bc, watermark, min_score):
+def scored_stream(
+    spark: SparkSession,
+    bootstrap: str,
+    topic: str,
+    brands_bc,
+    watermark,
+    min_score,
+    prefilter_regex=None,
+):
     certs = dedupe_certs(parse_ct_raw(read_kafka(spark, bootstrap, topic)), watermark)
-    return score_names(explode_names(certs), brands_bc, min_score)
+    return score_names(explode_names(certs), brands_bc, min_score, prefilter_regex)
 
 
 def counts_stream(scored):
@@ -115,9 +123,14 @@ def main() -> None:
 
     path = Path(os.environ.get("BRANDS_PATH") or default_brands_path())
     brands_bc = spark.sparkContext.broadcast(path.read_text(encoding="utf-8"))
+    pre = None
+    if os.environ.get("PREFILTER", "0").lower() in ("1", "true", "yes", "on"):
+        from jobs.stream_detect.prefilter import build_prefilter_regex
+
+        pre = build_prefilter_regex(brands_bc.value)  # mặc định tắt: giữ hành vi cũ
     rule_version = f"core-{scamradar_core.__version__}"
 
-    scored = scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score)
+    scored = scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score, pre)
     alerts = (
         track_domains(scored, rule_version, ttl_ms)
         .writeStream.outputMode("append")
@@ -131,7 +144,7 @@ def main() -> None:
         .start()
     )
     counts = (
-        counts_stream(scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score))
+        counts_stream(scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score, pre))
         .writeStream.outputMode("update")
         .foreachBatch(
             lambda df, i: print(
@@ -145,7 +158,9 @@ def main() -> None:
     queries = [alerts, counts]
     if os.environ.get("ENABLE_TOTALS") == "1":
         queries.append(
-            totals_stream(scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score))
+            totals_stream(
+                scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score, pre)
+            )
             .writeStream.outputMode("complete")
             .foreachBatch(print_totals)
             .option("checkpointLocation", f"{base}/totals")

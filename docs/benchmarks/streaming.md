@@ -72,3 +72,42 @@ Kafka timestamp of the alert in `alerts.lat` minus Kafka timestamp of the certif
   job is roughly 10-30 certificates/s, while `ct.raw` carries about 320/s live (`docs/report/data-source.md`).
   The live job therefore needs more executors, and scoring once instead of twice, before the latency figure
   would hold at the real rate. Not done.
+
+## Cheap pre-filter before the scoring UDF (`PREFILTER`, local)
+
+Why: one core scores only 10-30 certificates/s in the cluster job, while `ct.raw` carries about 320/s live.
+`PREFILTER=1` (default off) puts a JVM-side `rlike` before the Python UDF so that only names that can match a
+brand reach Python. Code: `jobs/stream_detect/prefilter.py`; measurement: `jobs/stream_detect/bench/prefilter.py`
+(local mode, no cluster, no domain opened). The regex is generated from `brands.yaml` with the same rules as
+`scamradar_core.matching`: keywords of 4 characters or fewer and aliases must appear whole; keywords of 5-11
+characters must appear with at most one edit (substitution, deletion, insertion); keywords of 12 or more
+characters need one of three pieces intact (pigeonhole, as `match_brand` does for 2 edits). Each character is
+widened by the confusable table (digits for letters, `rn`~m, `vv`~w, `cl`~d), separators are removed first, and
+names with `xn--` or non-ASCII characters always pass. The patterns are merged into a prefix tree, because a
+flat alternation (one branch per variant) was only 1.3x faster (101 s against 132 s) while the tree is 5x.
+
+**Recall**, against the same names scored without the filter (alert = score >= 40):
+
+| Set | Names | Kept by filter | Brand-matched names lost | Alerts lost |
+| --- | ---: | ---: | ---: | ---: |
+| Regression CSVs (`tests/scamradar_core`, hand-written) | 199 | 108 (54.3%) | 0 of 51 | 1 of 44 |
+| 300,000 real `ct.raw` certificates (275,758 distinct names) | 275,758 | 43,747 (15.9%) | 0 of 862 | 2 of 629 |
+
+Every name that matches a brand (exact, homoglyph or typo) is kept, so no typo or homoglyph case is lost. What
+is lost are alerts that do **not** match any brand and reach 40 only by stacking generic signals (keywords,
+risky TLD, hyphens, long label): `hxxps://update-account-secure-login[.]icu` (50) in the regression set, and
+two long `.ph` names (45, 42) in the real sample. Both of those contain the word instagram or facebook, but
+these brands are `optional` in `brands.yaml` and not loaded. With the filter on, the job reports only
+brand-related alerts; this is a trade-off, and the default stays off.
+
+**Throughput**, first 100,000 certificates of the same sample (144,024 names), `local[2]`, one machine, scoring
+only (Kafka, state and sinks not included), two runs each:
+
+| PREFILTER | Alerts | Time (s) | Names/s |
+| --- | ---: | ---: | ---: |
+| off | 363 | 132.2 / 129.6 | 1,089 / 1,111 |
+| on | 361 | 25.2 / 25.0 | 5,712 / 5,754 |
+
+About 5.2x on this sample. The gain depends on the share of names that pass (15.9% here); a sample with more
+brand-like names gains less. These are scoring-stage figures in local mode; we did not measure the end-to-end
+latency of the cluster job with the filter on.
