@@ -3,6 +3,9 @@
 #   sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-p5ml#' -e 's#@PULL_POLICY@#Never#' -e 's#@NAME@#batch-ml-label#' \
 #       -e 's#@ARGS@#["label","--start","2026-12-11","--end","2026-12-12"]#' \
 #       jobs/batch_ml/k8s/batch-ml.yaml | kubectl apply -f -
+# Ghim vào node batch (nhiều máy): thêm vào sed
+#   -e '/^spec:$/a\  nodeSelector:\n    bigd.role/batch: "true"'
+# (hoặc `$(SED_IMAGE) $(PIN_BATCH)` từ Makefile gốc khi NODE_PIN=on); spec.nodeSelector áp cho driver và executor.
 #   kubectl -n spark delete sparkapplication batch-ml-label    # trước lần chạy kế tiếp
 # Nhiều node (k3s): image đã push lên registry (make push-images): dùng
 #   @SPARK_IMAGE@ = reg.local:5000/bigd/spark:3.5.9-p5ml và @PULL_POLICY@ = IfNotPresent (xem docs/deploy/multinode.md).
