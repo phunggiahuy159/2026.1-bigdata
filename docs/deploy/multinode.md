@@ -91,6 +91,61 @@ test trong `tests/deploy/test_multinode.py` chạy phần `sed` của từng tar
 - P5: Deployment Streamlit thêm `nodeSelector: {role: serving}` (hoặc `sed $(PIN_SERVING_POD)` ở target deploy).
 - Trong `SparkApplication`, `spec.nodeSelector` áp cho driver và executor; chưa kiểm trên cụm thật.
 
+## Máy ít RAM: PROFILE=demo
+
+Mục tiêu: tổng RAM các VM khoảng 8 GB cho phần luôn chạy. `PROFILE` mặc định là `default` (giữ như cũ);
+`PROFILE=demo` đổi tài nguyên lúc apply, không sửa file của P2–P5:
+
+```bash
+make deploy-core deploy-spark-operator PROFILE=demo
+make deploy-stream-detect PROFILE=demo   # speed layer, luôn chạy
+```
+
+**Các số dưới đây là giới hạn (limits) khai trong manifest, chưa phải số đo.** Chúng là giá trị đặt để thử; số đo thật
+làm ở bước chạy thử trên kind nhiều node. Các mức nhỏ hơn chưa được thử dưới tải nên có thể bị OOMKilled.
+
+| Thành phần | `default` | `demo` | Cách đổi |
+| --- | --- | --- | --- |
+| Kafka broker (heap) | 3 GiB (heap 1536m) | 1 GiB (heap 512m) | `sed` KafkaNodePool (`KAFKA_DEMO_SED`) |
+| MinIO | 2 GiB | 512 MiB | `deploy/profile/demo/minio.yaml` |
+| MongoDB (WiredTiger cache) | 1.5 GiB (0.5 GB) | 512 MiB (0.25 GB) | `mongodb.yaml` |
+| Redis (`maxmemory`) | 512 MiB (320mb) | 192 MiB (128mb) | `redis.yaml` |
+| Lakekeeper | 512 MiB | 256 MiB | `iceberg-catalog.yaml` |
+| PostgreSQL catalog | 512 MiB | 256 MiB | `iceberg-catalog.yaml` |
+| Spark Operator controller / webhook | 1 GiB / 512 MiB | 512 MiB / 256 MiB | `spark-operator.yaml` |
+| Strimzi operator, kafka-exporter, topic operator | 384 / 128 / 256 MiB | không đổi | |
+| `stream-detect` (driver + executor, cả overhead) | 1152 + 2048 MiB | 1152 + 1536 MiB | `PROFILE_SPARK`, `PROFILE_DETECT` |
+| `stream-bronze` (driver + executor) | 1024 + 2048 MiB | không đổi | |
+| Job batch | heap 1g | heap 768m, overhead giữ nguyên | `PROFILE_SPARK` trong `$(SED_IMAGE)` |
+
+Tổng giới hạn tính bằng `tests/deploy/test_profile_demo.py` từ chính các file trên: nền tảng
+**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **6,8 GiB**; thêm cả `stream-bronze` là **9,8 GiB**.
+Vì vậy phần luôn chạy là nền tảng cộng `stream-detect` (dưới 8 GiB), còn `stream-bronze`, batch, Grafana và Airflow chỉ bật khi trình diễn
+(bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8 GiB, có thêm `stream-bronze` ≤ 10 GiB, và `default` không đổi.
+
+Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
+overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng
+bị OOMKilled khi hai job nộp cùng lúc, nên ở demo nộp từng job một.
+
+**Đánh đổi về Strimzi entity operator.** CR Kafka hiện chỉ có `topicOperator` (không có user operator, vì listener `plain` không dùng KafkaUser),
+nên đã không tốn RAM cho user operator. Bỏ nốt topic operator (256 MiB) sau khi `make deploy-topics` xong là khả thi:
+xoá khối `entityOperator` khỏi CR; đổi lại các KafkaTopic không còn được đối soát (sửa partition hay retention phải làm bằng tay),
+nên chưa làm mặc định.
+
+### Phương án 3 VM
+
+| VM | Vai | Chạy (giới hạn) | Tổng |
+| --- | --- | --- | --- |
+| VM1 | k3s server và storage (`role=storage`) | Strimzi 384, Kafka 1024, kafka-exporter 128, topic operator 256, MinIO 512, Lakekeeper 256, PostgreSQL 256, Spark Operator 512 + 256 | khoảng 3,5 GiB |
+| VM2 | streaming và serving (`role=streaming`, `role=serving`) | MongoDB 512, Redis 192, `stream-detect` 2688; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,3 GiB, 6,3 GiB khi bật `stream-bronze` (3072) |
+| VM3 | batch (`role=batch`) | một job batch (driver 768m + 384m, executor 768m + 1g) 2,9 GiB | 2,9 GiB khi chạy |
+
+Cộng giới hạn của VM1 và VM2 là 6,8 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
+nếu các VM còn rất ít dư; cần đo thật. Kubelet và k3s mỗi VM cũng tốn RAM, chưa đo.
+
+Chỉ bật khi trình diễn: `stream-bronze` (+3,0 GiB; thiếu nó thì `ct.raw` không được ghi vào Iceberg bronze), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
+(`make deploy-monitoring`, 0,9 GiB tổng limit), thu thập CT (`make collect-on`).
+
 ## Việc còn lại
 
 - Dựng thật k3s trên VM, kiểm `STORAGE=local-path`, `KAFKA_REPLICAS=3` và registry (chưa chạy trên cụm nào).

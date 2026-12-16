@@ -1,0 +1,8 @@
+# PROFILE=demo: MinIO nhỏ lại cho máy ít RAM (chưa đo, kiểm ở bước chạy thử trên kind nhiều node)
+resources:
+  requests:
+    cpu: 250m
+    memory: 384Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi

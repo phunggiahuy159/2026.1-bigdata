@@ -15,7 +15,7 @@ PULL_POLICY ?= Never
 SPARK_IMAGE_FULL := $(REGISTRY)$(SPARK_IMAGE)
 COLLECTOR_IMAGE_NAME = bigd/collector:$(COLLECTOR_TAG)
 # Dùng chung khi apply manifest có @SPARK_IMAGE@ và @PULL_POLICY@ (job của P2-P5 gọi như các target dưới đây)
-SED_IMAGE = sed -e 's\#@SPARK_IMAGE@\#$(SPARK_IMAGE_FULL)\#' -e 's\#@PULL_POLICY@\#$(PULL_POLICY)\#'
+SED_IMAGE = sed -e 's\#@SPARK_IMAGE@\#$(SPARK_IMAGE_FULL)\#' -e 's\#@PULL_POLICY@\#$(PULL_POLICY)\#' $(PROFILE_SPARK)
 KIND_CLUSTER ?= bigd
 COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 
@@ -28,15 +28,14 @@ KAFKA_REPLICAS ?= 1
 NODE_PIN ?= off
 PINNED := $(filter on,$(NODE_PIN))
 LOCAL_PATH := $(filter local-path,$(STORAGE))
-HELM_MINIO_EXTRA = $(if $(LOCAL_PATH),--set persistence.storageClass=local-path --set persistence.volumeName=null) $(if $(PINNED),-f deploy/pin/minio.yaml)
-HELM_CATALOG_EXTRA = $(if $(PINNED),-f deploy/pin/iceberg-catalog.yaml)
-HELM_MONGO_EXTRA = $(if $(PINNED),-f deploy/pin/mongodb.yaml)
-HELM_REDIS_EXTRA = $(if $(PINNED),-f deploy/pin/redis.yaml)
+HELM_MINIO_EXTRA = $(call PROFILE_VALUES,minio) $(if $(LOCAL_PATH),--set persistence.storageClass=local-path --set persistence.volumeName=null) $(if $(PINNED),-f deploy/pin/minio.yaml)
+HELM_CATALOG_EXTRA = $(call PROFILE_VALUES,iceberg-catalog) $(if $(PINNED),-f deploy/pin/iceberg-catalog.yaml)
+HELM_MONGO_EXTRA = $(call PROFILE_VALUES,mongodb) $(if $(PINNED),-f deploy/pin/mongodb.yaml)
+HELM_REDIS_EXTRA = $(call PROFILE_VALUES,redis) $(if $(PINNED),-f deploy/pin/redis.yaml)
 # affinity ghi trên một dòng (flow YAML) để chèn bằng sed; PodTemplate của Strimzi không có nodeSelector
 AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: role, operator: In, values: [$(1)]}]}]}}}
-COMMA := ,
 KAFKA_LOCAL_SED = -e 's/^    class: bigd-data$$/    class: local-path/' -e '/^    selector:$$/$(COMMA)/^      bigd.volume: kafka$$/d'
-SED_KAFKA = sed -e '' $(if $(LOCAL_PATH),$(KAFKA_LOCAL_SED)) \
+SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LOCAL_PATH),$(KAFKA_LOCAL_SED)) \
 	$(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/' \
 	-e 's/\(offsets.topic.replication.factor\|transaction.state.log.replication.factor\|default.replication.factor\): 1$$/\1: 3/' \
 	-e 's/\(transaction.state.log.min.isr\|min.insync.replicas\): 1$$/\1: 2/') \
@@ -47,6 +46,20 @@ PIN_STREAMING = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    role: stream
 PIN_BATCH = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    role: batch')
 PIN_BATCH_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        role: batch')
 PIN_SERVING_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        role: serving')
+
+# PROFILE=demo: cấu hình cho máy ít RAM (tổng khoảng 8 GiB cho phần luôn chạy). Mặc định `default` giữ như cũ.
+# Giá trị chưa đo trên cụm; số đo thật làm ở bước chạy thử trên kind nhiều node. Xem docs/deploy/multinode.md.
+COMMA := ,
+PROFILE ?= default
+DEMO := $(filter demo,$(PROFILE))
+PROFILE_VALUES = $(if $(DEMO),-f deploy/profile/demo/$(1).yaml)
+KAFKA_DEMO_SED = -e 's/^    -Xms: 1536m$$/    -Xms: 512m/' -e 's/^    -Xmx: 1536m$$/    -Xmx: 512m/' -e 's/^\(      memory:\) 3Gi$$/\1 1Gi/'
+# SparkApplication: heap 1g thành 768m cho driver và executor; stream-detect còn giảm overhead executor 1g xuống 768m.
+# Không đụng stream-bronze (executor 1536m+512m là mức đã sửa sau OOMKilled) và overhead job batch (512m từng bị OOMKilled).
+DEMO_SPARK_SED = -e '/^ *driver:/$(COMMA)/^ *executor:/s/memory: 1g\b/memory: 768m/' -e '/^ *executor:/$(COMMA)$$s/memory: 1g\b/memory: 768m/'
+DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memoryOverhead: 1g\b/memoryOverhead: 768m/'
+PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED))
+PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED))
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
@@ -154,7 +167,7 @@ load-spark:
 
 deploy-spark-operator:
 	helm upgrade --install spark-operator spark-operator/spark-operator \
-		--version $(SPARK_OPERATOR_VERSION) -n spark -f deploy/spark-operator/values.yaml \
+		--version $(SPARK_OPERATOR_VERSION) -n spark -f deploy/spark-operator/values.yaml $(call PROFILE_VALUES,spark-operator) \
 		--wait --timeout 5m
 
 # Job thử: tạo, ghi, đọc lại bảng Iceberg trong warehouse bigd (bảng smoke.ping)
@@ -168,7 +181,7 @@ secrets-stream-detect:
 
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
-	$(SED_IMAGE) $(PIN_STREAMING) deploy/spark/stream-detect.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_STREAMING) $(PROFILE_DETECT) deploy/spark/stream-detect.yaml | kubectl apply -f -
 
 # Prometheus + Grafana (namespace monitoring); dashboard từ deploy/monitoring/dashboards/*.json
 deploy-monitoring:
