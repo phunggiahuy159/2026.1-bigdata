@@ -203,10 +203,10 @@ collect-off:
 
 deploy-stream-bronze:
 	kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
-	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
+	$(SED_IMAGE) jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
 
 deploy-bronze-maintenance:
-	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' jobs/stream_bronze/k8s/bronze-maintenance.yaml | kubectl apply -f -
+	$(SED_IMAGE) jobs/stream_bronze/k8s/bronze-maintenance.yaml | kubectl apply -f -
 
 # Dung lượng (KB) của warehouse (gồm bronze.ct_certs), checkpoint trên MinIO và dữ liệu Kafka.
 # Đo mỗi giờ: 0 * * * * make -C <repo> bronze-size >> ~/bigd/work/p2/bronze-size.log

@@ -8,7 +8,7 @@ spec:
   type: Python
   mode: cluster
   image: "@SPARK_IMAGE@"
-  imagePullPolicy: Never
+  imagePullPolicy: "@PULL_POLICY@"
   sparkVersion: "3.5.9"
   mainApplicationFile: local:///opt/app/jobs/stream_bronze/eos_check.py
   arguments: @ARGS@
