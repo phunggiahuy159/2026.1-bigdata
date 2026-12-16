@@ -19,7 +19,7 @@ EXTRA_CONF = {"spark.sql.shuffle.partitions", "spark.sql.adaptive.enabled", "spa
 def load(path, **subst):
     text = path.read_text(encoding="utf-8")
     for key, value in {"@SPARK_IMAGE@": "bigd/spark:3.5.9-2", "@DAY@": "2026-12-12",
-                       "@HOURS@": "0-6", **subst}.items():  # fmt: skip
+                       "@HOURS@": "0-6", "@PULL_POLICY@": "Never", **subst}.items():  # fmt: skip
         text = text.replace(key, value)
     return yaml.safe_load(text)
 
@@ -42,6 +42,8 @@ def test_one_shot_small_memory(name):
     assert spec["driver"]["memory"] == "1g" and spec["executor"]["memory"] == "1g"
     assert spec["executor"]["instances"] == 1
     assert spec["image"] == "bigd/spark:3.5.9-2"
+    assert spec["imagePullPolicy"] == "Never"
+    assert "@PULL_POLICY@" in MANIFESTS[name].read_text(encoding="utf-8")
     assert spec["mainApplicationFile"].startswith("local:///opt/app/jobs/")
     assert "schedule" not in spec and "dynamicAllocation" not in spec
     for role in ("driver", "executor"):

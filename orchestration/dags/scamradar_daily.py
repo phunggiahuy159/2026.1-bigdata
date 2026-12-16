@@ -15,6 +15,7 @@ Tham số khi trigger bằng tay (`airflow dags trigger scamradar_daily --conf '
   steps  danh sách bước, ví dụ "silver,features" để chạy một phần
 """
 
+import os
 import time
 from datetime import datetime
 
@@ -22,7 +23,8 @@ from airflow.sdk import dag, get_current_context, task
 
 NAMESPACE = "spark"
 GROUP, VERSION, PLURAL = "sparkoperator.k8s.io", "v1beta2", "sparkapplications"
-DEFAULT_IMAGE = "bigd/spark:3.5.9-2"
+DEFAULT_IMAGE = os.environ.get("SPARK_IMAGE", "bigd/spark:3.5.9-2")
+PULL_POLICY = os.environ.get("SPARK_PULL_POLICY", "Never")
 DEFAULT_MODEL = "s3a://models/domain_clf/v1"
 # Tên SparkApplication có tiền tố daily- để không xoá nhầm app cùng tên của người khác.
 MIN_AVAILABLE_MB = 8192
@@ -95,7 +97,7 @@ def spec(name: str, module: str, arguments: list[str], image: str, drv_oh: str, 
             "type": "Python",
             "mode": "cluster",
             "image": image,
-            "imagePullPolicy": "Never",
+            "imagePullPolicy": PULL_POLICY,
             "sparkVersion": "3.5.9",
             "mainApplicationFile": main_file(module),
             "arguments": arguments,
