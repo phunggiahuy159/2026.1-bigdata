@@ -54,10 +54,11 @@ PROFILE ?= default
 DEMO := $(filter demo,$(PROFILE))
 PROFILE_VALUES = $(if $(DEMO),-f deploy/profile/demo/$(1).yaml)
 KAFKA_DEMO_SED = -e 's/^    -Xms: 1536m$$/    -Xms: 512m/' -e 's/^    -Xmx: 1536m$$/    -Xmx: 512m/' -e 's/^\(      memory:\) 3Gi$$/\1 1Gi/'
-# SparkApplication: heap 1g thành 768m cho driver và executor; stream-detect còn giảm overhead executor 1g xuống 768m.
+# SparkApplication: heap 1g thành 768m cho driver và executor; stream-detect còn giảm overhead executor 1g xuống 768m và giữ heap executor 1g
+# (768m+768m bị OOMKilled exit 137 khi chạy thử trên bigd-mn, working set 1530/1536 MiB).
 # Không đụng stream-bronze (executor 1536m+512m là mức đã sửa sau OOMKilled) và overhead job batch (512m từng bị OOMKilled).
 DEMO_SPARK_SED = -e '/^ *driver:/$(COMMA)/^ *executor:/s/memory: 1g\b/memory: 768m/' -e '/^ *executor:/$(COMMA)$$s/memory: 1g\b/memory: 768m/'
-DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memoryOverhead: 1g\b/memoryOverhead: 768m/'
+DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memoryOverhead: 1g\b/memoryOverhead: 768m/' -e '/^ *executor:/$(COMMA)$$s/memory: 768m/memory: 1g/'
 PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED))
 PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED))
 
@@ -270,7 +271,7 @@ mn-up:
 		echo "MemAvailable $$avail kB < $(MN_MIN_AVAILABLE_KB) kB: không tạo cụm $(MN_CLUSTER)"; exit 1; fi
 	@if kind get clusters 2>/dev/null | grep -qx $(MN_CLUSTER); then echo "cụm $(MN_CLUSTER) đã có"; exit 1; fi
 	mkdir -p $(dir $(MN_KUBECONFIG))
-	kind create cluster --name $(MN_CLUSTER) --config deploy/kind/bigd-mn.yaml --kubeconfig $(MN_KUBECONFIG) --wait 5m
+	kind create cluster --retain --name $(MN_CLUSTER) --config deploy/kind/bigd-mn.yaml --kubeconfig $(MN_KUBECONFIG) --wait 5m
 	KUBECONFIG=$(MN_KUBECONFIG) kubectl taint nodes --all node-role.kubernetes.io/control-plane- || true
 	KUBECONFIG=$(MN_KUBECONFIG) kubectl apply -f deploy/kind/local-path-storageclass.yaml
 	KUBECONFIG=$(MN_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch

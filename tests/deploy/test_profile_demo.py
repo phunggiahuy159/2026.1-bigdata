@@ -13,7 +13,7 @@ PLATFORM_BUDGET_MIB = 5 * 1024
 ALWAYS_ON_BUDGET_MIB = (
     8 * 1024
 )  # nền tảng + stream-detect (speed layer); bronze chỉ bật khi trình diễn
-WITH_BRONZE_BUDGET_MIB = 10 * 1024
+WITH_BRONZE_BUDGET_MIB = 11 * 1024
 
 
 def _mib(text) -> float:
@@ -154,7 +154,7 @@ def test_demo_streaming_jobs_fit_budget_and_keep_known_floors():
     detect_executor = _render("deploy-stream-detect", "demo", "stream-detect")[0]["spec"][
         "executor"
     ]
-    assert detect_executor["memory"] == "768m" and detect_executor["memoryOverhead"] == "768m"
+    assert detect_executor["memory"] == "1g" and detect_executor["memoryOverhead"] == "768m"
 
 
 def test_demo_sed_rewrites_batch_job_heap_but_not_overhead(tmp_path):
