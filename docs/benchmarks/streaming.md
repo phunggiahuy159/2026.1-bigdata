@@ -46,7 +46,8 @@ was at most about 2 minutes (30,000-record sample).
 ## End-to-end latency, `ct.lat` to `alerts.lat` (cluster)
 
 Code: `jobs/stream_detect/bench/latency.py`, manifest `jobs/stream_detect/bench/stream-detect-lat.yaml`
-(image `bigd/spark:3.5.9-p3`). The production `stream-detect` was paused during the test and restored after.
+(image `@SPARK_IMAGE@`, default `bigd/spark:3.5.9-2`). The production `stream-detect` was paused during the test and restored after. To run it, substitute the placeholders the same way as the Makefile: `sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-2#' -e 's#@PULL_POLICY@#Never#' jobs/stream_detect/bench/stream-detect-lat.yaml | kubectl apply -f -`
+(multi-node k3s: image `$REGISTRY/bigd/spark:3.5.9-2` and `IfNotPresent`, see `docs/deploy/multinode.md`).
 Test topics `ct.lat` and `alerts.lat`, MongoDB collections `lat_alerts`, `lat_domains`, Redis db 1: none of
 the real topics, collections or keys was written. Input: real `ct.raw` records replayed at a fixed rate with
 `MIN_SCORE=0` (every new registered domain becomes an alert, to get thousands of samples). Latency =

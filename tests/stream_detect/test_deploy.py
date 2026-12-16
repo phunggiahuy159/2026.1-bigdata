@@ -31,3 +31,11 @@ def test_image_has_python_deps_and_brands():
     lock = (ROOT / "uv.lock").read_text()
     for pkg in re.findall(r"(pandas|pyarrow|pymongo|redis|pyyaml)==([\d.]+)", docker):
         assert f'name = "{pkg[0]}"\nversion = "{pkg[1]}"' in lock, pkg
+
+
+def test_bench_manifest_has_image_placeholders():
+    spec = yaml.safe_load((ROOT / "jobs/stream_detect/bench/stream-detect-lat.yaml").read_text())[
+        "spec"
+    ]
+    assert spec["image"] == "@SPARK_IMAGE@"
+    assert spec["imagePullPolicy"] == "@PULL_POLICY@"
