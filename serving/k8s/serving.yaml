@@ -26,7 +26,7 @@ spec:
       containers:
         - name: serving
           image: bigd/serving:dev  # deploy-serving thay bằng tag thật
-          imagePullPolicy: IfNotPresent  # image nạp vào kind bằng `kind load`
+          imagePullPolicy: IfNotPresent  # kind: `kind load`; nhiều node: deploy-serving đặt theo PULL_POLICY
           env:
             - name: SCAMRADAR_DATA
               value: mongo
