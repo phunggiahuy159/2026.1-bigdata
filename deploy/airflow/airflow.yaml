@@ -56,6 +56,9 @@ spec:
             - {name: AIRFLOW__CORE__LOAD_EXAMPLES, value: "False"}
             - {name: SPARK_IMAGE, value: "@SPARK_IMAGE@"}
             - {name: SPARK_PULL_POLICY, value: "@PULL_POLICY@"}
+            # PROFILE=demo: SPARK_PROFILE=demo và MIN_AVAILABLE_MB theo RAM của VM batch (Makefile)
+            - {name: SPARK_PROFILE, value: "default"}
+            - {name: MIN_AVAILABLE_MB, value: "8192"}
             - {name: AIRFLOW__CORE__EXECUTOR, value: LocalExecutor}
             - {name: AIRFLOW__CORE__PARALLELISM, value: "2"}
             - {name: AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS, value: "True"}
