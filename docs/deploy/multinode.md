@@ -293,7 +293,8 @@ Theo `docs/report/demo-script.md` (P5). Chạy khi monitor cho phép; mọi lệ
 4. [ ] Dashboard mở được: `KUBECONFIG=~/bigd/kube/config-mn kubectl port-forward -n serving svc/serving 8501:8501`, rồi mở `http://localhost:8501`. Trang **Feed cảnh báo** hiện cảnh báo mới (domain dạng `hxxps://abc[.]com`, không có liên kết; không mở domain nào).
 5. [ ] Có điểm batch: `make airflow-up PROFILE=demo NODE_PIN=on`, bật `stream-bronze` (cần dữ liệu bronze), trigger `scamradar_daily` trên lát nhỏ với bước `score` hoặc chạy `batch_ml score` một lần; trang **Gộp điểm speed và batch** có cột batch (không chỉ "Chỉ speed").
 6. [ ] `docker stats` từng node và `free -m` khi mọi thứ chạy; `MemAvailable` không dưới 8 GB (dưới thì `make mn-down` ngay).
-7. [ ] `make collect-off`, `make airflow-down`, `make mn-down`; cụm `bigd` không bị đụng.
+7. [ ] Độ trễ cảnh báo: sau khi thu thập chạy vài phút, `KUBECONFIG=~/bigd/kube/config-mn make detect-latency DETECT_MINUTES=10` (chỉ đọc `alerts.v1`); ghi p50, p95, max vào `docs/benchmarks/streaming.md`. p50 tăng dần theo giờ nghĩa là job không theo kịp luồng.
+8. [ ] `make collect-off`, `make airflow-down`, `make mn-down`; cụm `bigd` không bị đụng.
 
 ## Kết quả chạy thử lần cuối
 

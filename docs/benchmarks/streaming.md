@@ -155,3 +155,30 @@ executor can have it, 2 cores. One core at about 1,350 certificates/s locally is
 cluster figure (234-342 rows/s per query) was well below the local one for the same code, which we did not explain (S3 checkpoint, Kafka,
 Mongo and Redis sinks are all absent here), so one core is not proven and two is the safer figure. Not run on
 the cluster.
+
+## Latency of the running job, read-only (`make detect-latency`)
+
+Command: `make detect-latency [DETECT_MINUTES=15] [DETECT_END=now|latest]` (any cluster, uses `KUBECONFIG`). It
+reads `alerts.v1` through `kubectl exec` into the broker (consumer without offset commit, nothing is written),
+and prints p50, p95 and max of `Kafka write time - alert_ts`, where `alert_ts` is the `seen_ts` the collector
+gave the certificate. So it covers collector, Kafka, Spark and the write to `alerts.v1`; it does not include
+the MongoDB write that follows (median 0.72 s per batch, see above) and it assumes node clocks agree. It prints
+statistics only, no domain. Code: `jobs/stream_detect/bench/detect_latency.py`.
+
+First run, on the `bigd` cluster, on **old data**: `alerts.v1` held 8,424 alerts written on 12 Dec 2026 between
+06:44 and 09:28 UTC, produced by the **old configuration** (one core, three queries each scoring, no
+`PREFILTER`, no `SCORE_CACHE`, trigger 10 s). It is not the configuration of `PROFILE=demo`.
+
+| Alerts written in (UTC, 12 Dec) | Alerts | p50 (s) | p95 (s) |
+| --- | ---: | ---: | ---: |
+| 06:00-07:00 | 626 | 243 | 419 |
+| 07:00-08:00 | 3,506 | 787 | 1,776 |
+| 08:00-09:00 | 1,868 | 2,221 | 3,002 |
+| 09:00-09:28 | 2,424 | 3,715 | 4,749 |
+
+Last 15 minutes of that data (`DETECT_END=latest`): 2,424 alerts, p50 3,714.7 s, p95 4,749.3 s, max 4,878.4 s;
+last 120 minutes: 6,275 alerts, p50 2,347.2 s, p95 4,559.8 s. Latency grew every hour: the job was falling
+behind the input and the delay was a growing backlog, which agrees with the throughput gap in the sections
+above (one core, about 10-30 certificates/s per query against about 320/s). We did not check why the backlog
+started or what the job was doing before 06:44. These numbers say nothing about the current configuration
+(`PREFILTER`, `SCORE_CACHE`, `TRIGGER_SECONDS=30`, 2 cores), which still has to be measured with this command.
