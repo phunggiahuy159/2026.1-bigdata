@@ -115,14 +115,14 @@ làm ở bước chạy thử trên kind nhiều node. Các mức nhỏ hơn ch�
 | PostgreSQL catalog | 512 MiB | 256 MiB | `iceberg-catalog.yaml` |
 | Spark Operator controller / webhook | 1 GiB / 512 MiB | 512 MiB / 256 MiB | `spark-operator.yaml` |
 | Strimzi operator, kafka-exporter, topic operator | 384 / 128 / 256 MiB | không đổi | |
-| `stream-detect` (driver + executor, cả overhead) | 1152 + 2048 MiB | 1152 + 1536 MiB | `PROFILE_SPARK`, `PROFILE_DETECT` |
+| `stream-detect` (driver + executor, cả overhead) | 1152 + 2048 MiB | 1152 + 1792 MiB (executor heap 1g, overhead 768m) | `PROFILE_SPARK`, `PROFILE_DETECT` |
 | `stream-bronze` (driver + executor) | 1024 + 2048 MiB | không đổi | |
 | Job batch | heap 1g | heap 768m, overhead giữ nguyên | `PROFILE_SPARK` trong `$(SED_IMAGE)` |
 
 Tổng giới hạn tính bằng `tests/deploy/test_profile_demo.py` từ chính các file trên: nền tảng
-**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **6,8 GiB**; thêm cả `stream-bronze` là **9,8 GiB**.
+**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **7,1 GiB**; thêm cả `stream-bronze` là **10,1 GiB**.
 Vì vậy phần luôn chạy là nền tảng cộng `stream-detect` (dưới 8 GiB), còn `stream-bronze`, batch, Grafana và Airflow chỉ bật khi trình diễn
-(bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8 GiB, có thêm `stream-bronze` ≤ 10 GiB, và `default` không đổi.
+(bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8 GiB, có thêm `stream-bronze` ≤ 11 GiB, và `default` không đổi.
 
 Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
 overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng
@@ -138,10 +138,10 @@ nên chưa làm mặc định.
 | VM | Vai | Chạy (giới hạn) | Tổng |
 | --- | --- | --- | --- |
 | VM1 | k3s server và storage (`bigd.role/storage`) | Strimzi 384, Kafka 1024, kafka-exporter 128, topic operator 256, MinIO 512, Lakekeeper 256, PostgreSQL 256, Spark Operator 512 + 256 | khoảng 3,5 GiB |
-| VM2 | streaming và serving (`bigd.role/streaming`, `bigd.role/serving`) | MongoDB 512, Redis 192, `stream-detect` 2688; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,3 GiB, 6,3 GiB khi bật `stream-bronze` (3072) |
+| VM2 | streaming và serving (`bigd.role/streaming`, `bigd.role/serving`) | MongoDB 512, Redis 192, `stream-detect` 2944; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,6 GiB, 6,6 GiB khi bật `stream-bronze` (3072) |
 | VM3 | batch (`bigd.role/batch`) | một job batch (driver 768m + 384m, executor 768m + 1g) 2,9 GiB | 2,9 GiB khi chạy |
 
-Cộng giới hạn của VM1 và VM2 là 6,8 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
+Cộng giới hạn của VM1 và VM2 là 7,1 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
 nếu các VM còn rất ít dư; cần đo thật. Kubelet và k3s mỗi VM cũng tốn RAM, chưa đo.
 
 Chỉ bật khi trình diễn: `stream-bronze` (+3,0 GiB; thiếu nó thì `ct.raw` không được ghi vào Iceberg bronze), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
@@ -171,7 +171,7 @@ Quy trình thử (làm khi monitor cho phép; mọi bước dưới chưa chạy
 1. `make mn-up`, rồi `make build-spark build-collector mn-load`.
 2. `make mn-deploy` (tương đương `deploy-core` với `PROFILE=demo STORAGE=local-path NODE_PIN=on`, thêm Spark Operator, `stream-detect`, certstream-server và collector). Cần `.env` cho `make secrets`.
 3. Bật thu thập: `KUBECONFIG=~/bigd/kube/config-mn make collect-on`, để chạy khoảng 10 phút.
-4. Đo RAM từng node: `docker stats --no-stream bigd-mn-control-plane bigd-mn-worker bigd-mn-worker2`; so với bảng 3 VM (VM1 khoảng 3,5 GiB, VM2 khoảng 3,3 GiB, theo giới hạn) và `docker stats` toàn máy.
+4. Đo RAM từng node: `docker stats --no-stream bigd-mn-control-plane bigd-mn-worker bigd-mn-worker2`; so với bảng 3 VM (VM1 khoảng 3,5 GiB, VM2 khoảng 3,6 GiB, theo giới hạn) và `docker stats` toàn máy.
 5. Kiểm pod nằm đúng node: `make mn-status` (cột NODE): Kafka, MinIO, Lakekeeper, PostgreSQL ở `bigd-mn-control-plane`; MongoDB, Redis, collector, driver và executor `stream-detect` ở `bigd-mn-worker`.
 6. Kiểm có cảnh báo vào MongoDB (chạy trong pod, mật khẩu không in ra):
    `KUBECONFIG=~/bigd/kube/config-mn kubectl exec -n data statefulset/mongodb -- sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"scamradar\").domains.countDocuments()"'`
@@ -180,6 +180,53 @@ Quy trình thử (làm khi monitor cho phép; mọi bước dưới chưa chạy
 
 Ghi vào `docs/benchmarks/scaling.md` số `docker stats` theo node, pod nào bị OOMKilled hoặc Pending, và thời gian từ `mn-up` đến khi `stream-detect` chạy.
 Hạn chế của cách thử này: các node là container trên cùng một máy nên không đo được độ trễ mạng giữa máy; `stream-bronze`, Airflow và Grafana không bật (chỉ khi trình diễn).
+
+## Kết quả chạy thử 16/12
+
+Chạy trên cụm `bigd-mn` (kind, 1 control-plane và 2 worker) ngày 16/12/2026, `PROFILE=demo STORAGE=local-path NODE_PIN=on PULL_POLICY=IfNotPresent`,
+cụm `bigd` tạm dừng trong lúc thử. Cả quá trình khoảng 30 phút; `MemAvailable` của máy thấp nhất 15,9 GiB (16300 MiB), không chạm ngưỡng 8 GB.
+
+**RAM từng node** (`docker stats`, lúc đang thu thập, sau khoảng 9 phút; làm tròn):
+
+| Node | Vai (nhãn) | `docker stats` | cgroup (gồm page cache) | Ngân sách demo (giới hạn) |
+| --- | --- | --- | --- | --- |
+| `bigd-mn-control-plane` | storage | 1,83 GiB | 2,4 GiB | 3,5 GiB (gồm cả Spark Operator, thực tế nằm ở worker2) |
+| `bigd-mn-worker` | streaming, serving | 2,69 GiB (CPU 109%) | 3,1 GiB | 3,6 GiB (MongoDB, Redis, stream-detect; chưa tính collector và certstream-server) |
+| `bigd-mn-worker2` | batch | 0,64 GiB | 0,75 GiB | không có job nào, chỉ các operator |
+| Tổng ba node | | 5,2 GiB | | |
+
+Working set từng container (crictl): Kafka broker 613 MiB (heap 512m, limit 1 GiB), MinIO 156, PostgreSQL catalog 63, kube-apiserver 477, etcd 86,
+MongoDB 138, driver stream-detect 857 (limit 1152), executor stream-detect 1530 (limit 1536), Strimzi operator 249, topic operator 155.
+Máy chủ: `MemAvailable` 16,9 GiB lúc đầu thu thập, 15,9–16,4 GiB suốt phần còn lại, 21,2 GiB sau `mn-down` (khi bigd đang dừng).
+Số đo là một lần chạy trong 10 phút, chưa lặp lại.
+
+**Pod nằm ở đâu** (`make mn-status`): đúng nhãn cho các pod được ghim.
+
+| Node | Pod |
+| --- | --- |
+| `bigd-mn-control-plane` | Kafka broker, kafka-exporter, MinIO, Lakekeeper, PostgreSQL catalog |
+| `bigd-mn-worker` | MongoDB, Redis, collector, certstream-server (không ghim, scheduler chọn), driver và executor stream-detect |
+| `bigd-mn-worker2` | Strimzi operator, entity operator, Spark Operator webhook (không ghim nên rơi vào node batch) |
+
+Spark Operator controller và các operator chưa ghim; nên ghim chúng vào node `storage` khi cần giữ node batch trống.
+
+**Kết quả:** sau khoảng 10 phút thu thập, MongoDB `scamradar.domains` có 39 tài liệu do speed layer ghi (không mở domain nào). Không đếm riêng topic `alerts.v1`.
+`collect-off` đưa collector và certstream-server về 0 replica.
+
+**Lỗi đã gặp**
+
+1. `kind create` lỗi: kubelet của worker thoát với `inotify_init: too many open files` (và `fsnotify watcher init: too many open files`).
+   Máy đặt `fs.inotify.max_user_instances = 128`, cụm `bigd` và các container khác đã dùng gần hết nên node thứ hai không còn instance cho cAdvisor.
+   Tránh: dừng cụm `bigd` khi thử (đã làm lần này), hoặc nâng `fs.inotify.max_user_instances` lên 512 (cần root, ghi vào `~/bigd/teardown.sh`).
+   `mn-up` nay dùng `kind create --retain` để container còn lại và đọc được log kubelet (`docker exec <node> journalctl -u kubelet`).
+2. `make build-collector` lỗi `"/ingestion/certstream": not found`: `.dockerignore` loại hết (`*`) và chỉ cho qua file của Spark.
+   Sửa: thêm `!ingestion/__init__.py` và `!ingestion/certstream/`.
+3. `make mn-deploy` lần đầu dừng ngay ở `deploy-storage` vì `failed to download openapi ... EOF` từ API server, ngay sau `mn-load`; chạy lại thì qua (khoảng 12 phút đến khi stream-detect được nộp). Chưa rõ nguyên nhân.
+4. Executor `stream-detect` bị OOMKilled (exit 137) sau khoảng 2,5 phút với 768m + 768m; executor thay thế sống tiếp nhưng working set 1530/1536 MiB, sát trần.
+   Sửa trên nhánh này: `PROFILE=demo` giữ heap executor 1g (1g + 768m = 1792 MiB); tổng giới hạn nền tảng + stream-detect thành 7,1 GiB, vẫn dưới 8 GiB. **Chưa chạy lại để kiểm.**
+5. Spark Operator controller khởi động lại một lần (`Error`, exit 1, trong lúc nộp job); chưa lấy được log nguyên nhân.
+
+Việc tiếp theo: chạy lại với executor 1g để kiểm không còn OOMKilled, lấy log controller nếu lặp lại, ghi số vào `docs/benchmarks/scaling.md`.
 
 ## Việc còn lại
 
