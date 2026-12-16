@@ -1,6 +1,6 @@
 # make deploy-bronze-maintenance: mỗi ngày 03:00 UTC xoá bronze cũ hơn 3 ngày, gộp file nhỏ, expire snapshot
 # và dọn file mồ côi (jobs/stream_bronze/maintenance.py). Đĩa máy chủ ít chỗ nên bronze phải giữ nhỏ.
-# Chạy tay một lần: kubectl create -f <(sed ... ) hoặc đổi schedule; chỉ in dung lượng: thêm --report-only.
+# Chạy tay một lần: $(SED_IMAGE) của Makefile (thay @SPARK_IMAGE@ và @PULL_POLICY@) rồi kubectl create -f -; chỉ in dung lượng: thêm --report-only.
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: ScheduledSparkApplication
 metadata:
@@ -15,7 +15,7 @@ spec:
     type: Python
     mode: cluster
     image: "@SPARK_IMAGE@"
-    imagePullPolicy: Never
+    imagePullPolicy: "@PULL_POLICY@"
     sparkVersion: "3.5.9"
     mainApplicationFile: local:///opt/app/jobs/stream_bronze/maintenance.py
     arguments: ["--keep-days", "3"]

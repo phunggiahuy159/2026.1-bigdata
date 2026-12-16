@@ -85,7 +85,10 @@ def test_image_placeholder_substituted_by_make():
     assert "@SPARK_IMAGE@" in load("bronze-maintenance.yaml")["spec"]["template"]["image"]
     for target in ("deploy-stream-bronze", "deploy-bronze-maintenance"):
         body = makefile.split(f"\n{target}:\n", 1)[1].split("\n\n", 1)[0]
-        assert "sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#'" in body, target
+        assert "$(SED_IMAGE) jobs/stream_bronze/k8s/" in body, target
+    for name in ("stream-bronze", "bronze-maintenance", "eos-test", "eos-check"):
+        text = (ROOT / "jobs/stream_bronze/k8s" / f"{name}.yaml").read_text(encoding="utf-8")
+        assert 'imagePullPolicy: "@PULL_POLICY@"' in text, name
 
 
 def test_driver_state_bounded_and_executors_cleaned():

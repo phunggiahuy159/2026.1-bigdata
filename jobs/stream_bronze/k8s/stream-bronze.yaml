@@ -1,5 +1,5 @@
 # make deploy-stream-bronze: SparkApplication chạy liên tục Kafka ct.raw -> Iceberg bronze.ct_certs.
-# @SPARK_IMAGE@ được make thay bằng bigd/spark:$(SPARK_IMAGE_TAG) (cùng tag với stream-detect).
+# @SPARK_IMAGE@ và @PULL_POLICY@ được make thay qua $(SED_IMAGE) (REGISTRY và PULL_POLICY; mặc định kind: Never).
 # Theo mẫu deploy/spark/smoke-iceberg.yaml: sparkConf của catalog Lakekeeper và MinIO sao nguyên khối,
 # khoá S3 lấy từ Secret spark-s3. Image nạp vào kind bằng `make load-spark`, code job nằm sẵn ở /opt/app.
 apiVersion: sparkoperator.k8s.io/v1beta2
@@ -11,7 +11,7 @@ spec:
   type: Python
   mode: cluster
   image: "@SPARK_IMAGE@"
-  imagePullPolicy: Never
+  imagePullPolicy: "@PULL_POLICY@"
   sparkVersion: "3.5.9"
   mainApplicationFile: local:///opt/app/jobs/stream_bronze/job.py
   sparkConf:
