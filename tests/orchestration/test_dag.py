@@ -41,3 +41,19 @@ def test_spec_small_ram_and_one_executor():
     assert body["mainApplicationFile"] == "local:///opt/app/jobs/batch_graph/job.py"
     assert m.main_file("batch_features/gold_job.py").endswith("batch_features/gold_job.py")
     assert body["sparkConf"]["spark.sql.session.timeZone"] == "UTC"
+
+
+def test_image_and_pull_policy_from_env(monkeypatch):
+    monkeypatch.setenv("SPARK_IMAGE", "reg.local:5000/bigd/spark:3.5.9-2")
+    monkeypatch.setenv("SPARK_PULL_POLICY", "IfNotPresent")
+    m = load()
+    body = m.spec("x", "batch_graph", [], m.DEFAULT_IMAGE, "384m", False)["spec"]
+    assert body["image"] == "reg.local:5000/bigd/spark:3.5.9-2"
+    assert body["imagePullPolicy"] == "IfNotPresent"
+
+
+def test_defaults_without_env(monkeypatch):
+    monkeypatch.delenv("SPARK_IMAGE", raising=False)
+    monkeypatch.delenv("SPARK_PULL_POLICY", raising=False)
+    m = load()
+    assert m.DEFAULT_IMAGE == "bigd/spark:3.5.9-2" and m.PULL_POLICY == "Never"

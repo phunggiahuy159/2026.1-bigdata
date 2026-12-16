@@ -1,10 +1,11 @@
 # Chạy MỘT LẦN: silver.enrichment (hoặc đặc trưng token) -> gold.campaigns bằng GraphFrames.
 # Từng lần một, driver 1g, 1 executor 1g. Cần checkpoint s3a://checkpoints/batch_graph (bucket checkpoints
 # đã có cho stream_bronze). Xoá SparkApplication trước lần kế tiếp.
-#   sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-2#' -e 's#@DAY@#2026-12-12#g' \
+#   sed -e 's#@SPARK_IMAGE@#bigd/spark:3.5.9-2#' -e "s#@PULL_POLICY@#Never#" -e 's#@DAY@#2026-12-12#g' \
 #       jobs/batch_graph/k8s/batch-graph.yaml | kubectl apply -f -
 #   kubectl -n spark delete sparkapplication batch-graph
 # Khối sparkConf sao nguyên từ deploy/spark/smoke-iceberg.yaml.
+# Nhiều node (k3s): thay image bằng ${REGISTRY}bigd/spark:... và @PULL_POLICY@ bằng IfNotPresent (xem docs/deploy/multinode.md).
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
 metadata:
@@ -14,7 +15,7 @@ spec:
   type: Python
   mode: cluster
   image: "@SPARK_IMAGE@"
-  imagePullPolicy: Never
+  imagePullPolicy: "@PULL_POLICY@"
   sparkVersion: "3.5.9"
   mainApplicationFile: local:///opt/app/jobs/batch_graph/job.py
   arguments: ["--run-date", "@DAY@"]
