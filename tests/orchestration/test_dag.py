@@ -57,3 +57,37 @@ def test_defaults_without_env(monkeypatch):
     monkeypatch.delenv("SPARK_PULL_POLICY", raising=False)
     m = load()
     assert m.DEFAULT_IMAGE == "bigd/spark:3.5.9-2" and m.PULL_POLICY == "Never"
+
+
+def _drv_exec(m):
+    body = m.spec("x", "batch_graph", [], "img", "384m", False)["spec"]
+    return body["driver"], body["executor"]
+
+
+def test_default_profile_keeps_1g(monkeypatch):
+    monkeypatch.delenv("SPARK_PROFILE", raising=False)
+    drv, exe = _drv_exec(load())
+    assert drv["memory"] == "1g" and exe["memory"] == "1g"
+
+
+def test_demo_profile_smaller_heap_same_overhead(monkeypatch):
+    monkeypatch.setenv("SPARK_PROFILE", "demo")
+    drv, exe = _drv_exec(load())
+    assert drv["memory"] == "768m" and exe["memory"] == "768m"
+    assert exe["memoryOverhead"] == "1g"  # 512m từng bị OOMKilled: không giảm
+    assert drv["memoryOverhead"] == "384m" and exe["instances"] == 1
+
+
+def test_unknown_profile_fails(monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("SPARK_PROFILE", "tiny")
+    with pytest.raises(KeyError):
+        load()
+
+
+def test_min_available_from_env(monkeypatch):
+    monkeypatch.delenv("MIN_AVAILABLE_MB", raising=False)
+    assert load().MIN_AVAILABLE_MB == 8192
+    monkeypatch.setenv("MIN_AVAILABLE_MB", "4096")
+    assert load().MIN_AVAILABLE_MB == 4096

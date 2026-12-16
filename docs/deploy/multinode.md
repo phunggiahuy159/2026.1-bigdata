@@ -124,6 +124,8 @@ Tổng giới hạn tính bằng `tests/deploy/test_profile_demo.py` từ chính
 Vì vậy phần luôn chạy là nền tảng cộng `stream-detect` (dưới 8 GiB), còn `stream-bronze`, batch, Grafana và Airflow chỉ bật khi trình diễn
 (bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8 GiB, có thêm `stream-bronze` ≤ 10 GiB, và `default` không đổi.
 
+DAG `scamradar_daily` (P4) đọc `SPARK_PROFILE` (`default` hoặc `demo`; `demo` đặt heap driver và executor 768m, overhead giữ nguyên) và `MIN_AVAILABLE_MB` (mặc định 8192) từ env: P1 cần truyền hai biến này vào `deploy/airflow/airflow.yaml` khi `PROFILE=demo`. Heap 768m chưa được thử dưới tải trong `docs/benchmarks/batch.md`.
+
 Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
 overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng
 bị OOMKilled khi hai job nộp cùng lúc, nên ở demo nộp từng job một.
