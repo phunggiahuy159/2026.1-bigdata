@@ -18,4 +18,6 @@ Checkpoint: `$CHECKPOINT_BASE/{alerts,counts,totals}`; đổi output mode thì p
 Biến môi trường: xem docstring của `job.py`. Chạy trên cụm: `make secrets-stream-detect deploy-stream-detect`.
 Python của image là 3.10: không dùng `datetime.UTC` và cú pháp 3.11 trong code chạy trên executor.
 
+`SCORE_CACHE` (mặc định bật) nhớ điểm theo fqdn trong worker để các truy vấn không chấm lại cùng một tên; batch lớn hơn (`TRIGGER_SECONDS`) tăng thông lượng nhiều nhất (số đo trong `docs/benchmarks/streaming.md`).
+
 `PREFILTER=1` (mặc định tắt) lọc rẻ phía JVM trước UDF để chỉ tên có thể khớp thương hiệu vào Python: không mất ca khớp thương hiệu nào trên tập đã đo, nhanh khoảng 5 lần ở local mode, nhưng bỏ cảnh báo không gắn thương hiệu (xem `docs/benchmarks/streaming.md`).

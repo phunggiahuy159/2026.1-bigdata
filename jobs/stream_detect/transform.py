@@ -6,6 +6,8 @@ batch). Trạng thái theo domain nằm ở state.py.
 
 from __future__ import annotations
 
+import os
+
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
@@ -92,6 +94,29 @@ def _scorer(brands_yaml: str):
     return _BRANDS_CACHE[key]
 
 
+_SCORE_CACHE: dict[tuple[int, str], tuple] = {}
+_SCORE_CACHE_MAX = 50_000
+
+
+def _score_cached(brands_yaml: str, fqdn: str) -> tuple:
+    """Điểm theo fqdn, nhớ trong tiến trình worker: các truy vấn của job đọc cùng nguồn nên chấm
+    cùng tên; kết quả chỉ phụ thuộc (brands.yaml, fqdn). Bật bằng SCORE_CACHE=1; đầy thì xoá hết."""
+
+    def compute():
+        r = _scorer(brands_yaml).score(fqdn)
+        return (r.domain, r.score, r.brand_id, r.reasons)
+
+    if os.environ.get("SCORE_CACHE", "1") != "1":
+        return compute()
+    key = (hash(brands_yaml), fqdn)
+    hit = _SCORE_CACHE.get(key)
+    if hit is None:
+        if len(_SCORE_CACHE) >= _SCORE_CACHE_MAX:
+            _SCORE_CACHE.clear()
+        hit = _SCORE_CACHE[key] = compute()
+    return hit
+
+
 def score_names(
     df: DataFrame, brands_bc, min_score: int, prefilter_regex: str | None = None
 ) -> DataFrame:
@@ -108,8 +133,7 @@ def score_names(
 
     @F.udf(returnType=SCORE_SCHEMA)
     def score(fqdn):
-        r = _scorer(brands_bc.value).score(fqdn)
-        return (r.domain, r.score, r.brand_id, r.reasons)
+        return _score_cached(brands_bc.value, fqdn)
 
     return (
         df.withColumn("s", score("fqdn"))
