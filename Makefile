@@ -54,11 +54,11 @@ PROFILE ?= default
 DEMO := $(filter demo,$(PROFILE))
 PROFILE_VALUES = $(if $(DEMO),-f deploy/profile/demo/$(1).yaml)
 KAFKA_DEMO_SED = -e 's/^    -Xms: 1536m$$/    -Xms: 512m/' -e 's/^    -Xmx: 1536m$$/    -Xmx: 512m/' -e 's/^\(      memory:\) 3Gi$$/\1 1Gi/'
-# SparkApplication: heap 1g thành 768m cho driver và executor; stream-detect còn giảm overhead executor 1g xuống 768m và giữ heap executor 1g
-# (768m+768m bị OOMKilled exit 137 khi chạy thử trên bigd-mn, working set 1530/1536 MiB).
+# SparkApplication: heap 1g thành 768m cho driver và executor; riêng executor stream-detect giữ 1g + 1g
+# (768m+768m rồi 1g+768m đều bị OOMKilled exit 137 khi chạy thử trên bigd-mn, working set 1530 và 1748 MiB).
 # Không đụng stream-bronze (executor 1536m+512m là mức đã sửa sau OOMKilled) và overhead job batch (512m từng bị OOMKilled).
 DEMO_SPARK_SED = -e '/^ *driver:/$(COMMA)/^ *executor:/s/memory: 1g\b/memory: 768m/' -e '/^ *executor:/$(COMMA)$$s/memory: 1g\b/memory: 768m/'
-DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memoryOverhead: 1g\b/memoryOverhead: 768m/' -e '/^ *executor:/$(COMMA)$$s/memory: 768m/memory: 1g/'
+DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memory: 768m/memory: 1g/'
 PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED))
 DEMO_PREFILTER_SED = -e 's/{name: PREFILTER$(COMMA) value: "0"}/{name: PREFILTER$(COMMA) value: "1"}/'
 PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED) $(DEMO_PREFILTER_SED))

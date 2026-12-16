@@ -115,12 +115,12 @@ làm ở bước chạy thử trên kind nhiều node. Các mức nhỏ hơn ch�
 | PostgreSQL catalog | 512 MiB | 256 MiB | `iceberg-catalog.yaml` |
 | Spark Operator controller / webhook | 1 GiB / 512 MiB | 512 MiB / 256 MiB | `spark-operator.yaml` |
 | Strimzi operator, kafka-exporter, topic operator | 384 / 128 / 256 MiB | không đổi | |
-| `stream-detect` (driver + executor, cả overhead) | 1152 + 2048 MiB | 1152 + 1792 MiB (executor heap 1g, overhead 768m) | `PROFILE_SPARK`, `PROFILE_DETECT` |
+| `stream-detect` (driver + executor, cả overhead) | 1152 + 2048 MiB | 1152 + 2048 MiB (executor giữ 1g + 1g) | `PROFILE_SPARK`, `PROFILE_DETECT` |
 | `stream-bronze` (driver + executor) | 1024 + 2048 MiB | không đổi | |
 | Job batch | heap 1g | heap 768m, overhead giữ nguyên | `PROFILE_SPARK` trong `$(SED_IMAGE)` |
 
 Tổng giới hạn tính bằng `tests/deploy/test_profile_demo.py` từ chính các file trên: nền tảng
-**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **7,1 GiB**; thêm cả `stream-bronze` là **10,1 GiB**.
+**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **7,3 GiB**; thêm cả `stream-bronze` là **10,3 GiB**.
 Vì vậy phần luôn chạy là nền tảng cộng `stream-detect` (dưới 8 GiB), còn `stream-bronze`, batch, Grafana và Airflow chỉ bật khi trình diễn
 (bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8 GiB, có thêm `stream-bronze` ≤ 11 GiB, và `default` không đổi.
 
@@ -145,10 +145,10 @@ nên chưa làm mặc định.
 | VM | Vai | Chạy (giới hạn) | Tổng |
 | --- | --- | --- | --- |
 | VM1 | k3s server và storage (`bigd.role/storage`) | Strimzi 384, Kafka 1024, kafka-exporter 128, topic operator 256, MinIO 512, Lakekeeper 256, PostgreSQL 256, Spark Operator 512 + 256 | khoảng 3,5 GiB |
-| VM2 | streaming và serving (`bigd.role/streaming`, `bigd.role/serving`) | MongoDB 512, Redis 192, `stream-detect` 2944; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,6 GiB, 6,6 GiB khi bật `stream-bronze` (3072) |
+| VM2 | streaming và serving (`bigd.role/streaming`, `bigd.role/serving`) | MongoDB 512, Redis 192, `stream-detect` 3200; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,8 GiB, 6,8 GiB khi bật `stream-bronze` (3072) |
 | VM3 | batch (`bigd.role/batch`) | một job batch (driver 768m + 384m, executor 768m + 1g) 2,9 GiB | 2,9 GiB khi chạy |
 
-Cộng giới hạn của VM1 và VM2 là 7,1 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
+Cộng giới hạn của VM1 và VM2 là 7,3 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
 nếu các VM còn rất ít dư; cần đo thật. Kubelet và k3s mỗi VM cũng tốn RAM, chưa đo.
 
 Chỉ bật khi trình diễn: `stream-bronze` (+3,0 GiB; thiếu nó thì `ct.raw` không được ghi vào Iceberg bronze), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
@@ -178,7 +178,7 @@ Quy trình thử (làm khi monitor cho phép; mọi bước dưới chưa chạy
 1. `make mn-up`, rồi `make build-spark build-collector mn-load`.
 2. `make mn-deploy` (tương đương `deploy-core` với `PROFILE=demo STORAGE=local-path NODE_PIN=on`, thêm Spark Operator, `stream-detect`, certstream-server và collector). Cần `.env` cho `make secrets`.
 3. Bật thu thập: `KUBECONFIG=~/bigd/kube/config-mn make collect-on`, để chạy khoảng 10 phút.
-4. Đo RAM từng node: `docker stats --no-stream bigd-mn-control-plane bigd-mn-worker bigd-mn-worker2`; so với bảng 3 VM (VM1 khoảng 3,5 GiB, VM2 khoảng 3,6 GiB, theo giới hạn) và `docker stats` toàn máy.
+4. Đo RAM từng node: `docker stats --no-stream bigd-mn-control-plane bigd-mn-worker bigd-mn-worker2`; so với bảng 3 VM (VM1 khoảng 3,5 GiB, VM2 khoảng 3,8 GiB, theo giới hạn) và `docker stats` toàn máy.
 5. Kiểm pod nằm đúng node: `make mn-status` (cột NODE): Kafka, MinIO, Lakekeeper, PostgreSQL ở `bigd-mn-control-plane`; MongoDB, Redis, collector, driver và executor `stream-detect` ở `bigd-mn-worker`.
 6. Kiểm có cảnh báo vào MongoDB (chạy trong pod, mật khẩu không in ra):
    `KUBECONFIG=~/bigd/kube/config-mn kubectl exec -n data statefulset/mongodb -- sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"scamradar\").domains.countDocuments()"'`
@@ -234,6 +234,52 @@ Spark Operator controller và các operator chưa ghim; nên ghim chúng vào no
 5. Spark Operator controller khởi động lại một lần (`Error`, exit 1, trong lúc nộp job); chưa lấy được log nguyên nhân.
 
 Việc tiếp theo: chạy lại với executor 1g để kiểm không còn OOMKilled, lấy log controller nếu lặp lại, ghi số vào `docs/benchmarks/scaling.md`.
+
+## Kết quả chạy thử lần 2
+
+Chạy lại `bigd-mn` ngày 16/12/2026 (17:58 đến 18:19, khoảng 21 phút), `PROFILE=demo STORAGE=local-path NODE_PIN=on`, cụm `bigd` tạm dừng.
+`MemAvailable` thấp nhất 10,0 GiB (10231 MiB lúc `stream-detect`, `stream-bronze`, Airflow và job batch cùng chạy), không chạm ngưỡng 8 GB.
+`mn-up`, `mn-load`, `mn-deploy` (khoảng 9 phút) chạy một lần không lỗi. Để batch có dữ liệu đầu vào tôi bật thêm `stream-bronze` bằng `make deploy-stream-bronze` (không có `PROFILE`, nên 2 GiB executor như mặc định).
+
+**(a) Executor `stream-detect` heap 1g vẫn bị OOMKilled.** Với 1g + 768m (limit 1792 MiB), working set của executor: 1689 MiB lúc 18:11, 1748 MiB lúc 18:14;
+lúc 18:18:20 (khoảng 10 phút sau khi chạy) executor 1 thoát exit 137 (`SIGKILL, possible container OOM`), Spark Operator tạo executor 2 (working set 1169 MiB lúc 18:19).
+Vậy 1792 MiB chưa đủ cho `stream-detect`; mức 2048 MiB mặc định (1g + 1g) là mức đã dùng. Kết luận: **PROFILE=demo không nên giảm overhead executor `stream-detect`**
+(chưa thử 1g + 1g trên bigd-mn). Trên nhánh này `PROFILE=demo` đã đặt lại executor `stream-detect` 1g + 1g; nền tảng + `stream-detect` là 7,3 GiB, vẫn dưới 8 GiB. **Chưa chạy lại để kiểm.**
+
+**(b) PREFILTER=1 chạy trên cụm.** Hai query của `stream-detect` (Prometheus servlet của driver, cùng một lần chạy):
+
+| Lúc | inputRate (dòng/s) | processingRate (dòng/s) | latency (s) |
+| --- | --- | --- | --- |
+| 18:11 | 553 và 624 | 234 và 253 | 94 và 91 |
+| 18:14 | 665 và 667 | 342 và 332 | 184 và 184 |
+
+Tốc độ xử lý khoảng 230–340 dòng/s mỗi query, so với 10–30 chứng chỉ/s mỗi core đo ở lần trước (`docs/benchmarks/streaming.md`, không bật PREFILTER) và khoảng 320/s của luồng thật.
+Nhưng inputRate lớn hơn processingRate và latency tăng từ 91 lên 184 s, nghĩa là job vẫn không theo kịp (đang xử lý backlog từ khi khởi động, một executor 1 core).
+Các số `Rate` ở 18:16 và 18:19 y hệt 18:14, nên gauge có thể không cập nhật khi executor bị kill; cũng không có lần đo tốc độ nào ở lần chạy trước để so sánh trực tiếp.
+Số tài liệu trong MongoDB `scamradar.domains` sau khoảng 10 phút thu thập: **207** (lần trước 39 trong cùng khoảng thời gian, không PREFILTER). Hai lần chạy khác nhau về nhiều thứ (backlog, executor), nên đây chỉ là gợi ý, chưa phải so sánh có kiểm soát.
+
+**(c) Airflow và batch.** `make airflow-up PROFILE=demo` chạy được (pod Airflow working set 0,9–1,2 GiB). Bỏ tạm dừng DAG (`airflow dags unpause scamradar_daily`) làm lịch chạy bù một lần
+`scheduled__2026-12-16T01:00` ngay, nên lần trigger tay với lát giờ nhỏ (`{"hours":"18.2-18.25","steps":"silver"}`) nằm trong hàng đợi và chưa chạy. Chuỗi chạy bù: bước **silver** thành công sau 1 phút 47 giây
+(18:16:13 đến 18:18:00), bước features đang chạy lúc `mn-down`; các bước sau chưa chạy. Silver chạy trên ngày 16/12 gồm khoảng 5 phút dữ liệu bronze; không đếm số dòng.
+Pod driver của DAG nằm ở `bigd-mn-control-plane`, không phải node batch, vì DAG chưa đặt nodeSelector (việc của P4: `bigd.role/batch: "true"`). Executor features nằm ở worker (cùng node với `stream-detect`).
+
+**RAM từng node khi `stream-detect`, `stream-bronze`, Airflow và batch cùng chạy** (`docker stats`, 18:19):
+
+| Node | silver chạy (18:18) | features chạy (18:19) |
+| --- | --- | --- |
+| `bigd-mn-control-plane` | 2,70 GiB | 2,72 GiB |
+| `bigd-mn-worker` | 3,28 GiB | 3,82 GiB |
+| `bigd-mn-worker2` | 3,99 GiB | 4,00 GiB |
+| Tổng | 9,98 GiB | 10,54 GiB |
+
+Trước khi có batch (18:11): 1,78 / 3,27 / 3,49 GiB. Working set lớn nhất đo được: executor `stream-bronze` 1888 MiB, executor `stream-detect` 1748 MiB, executor features 1065 MiB, Airflow 1164 MiB, driver `stream-detect` 846 MiB, driver `stream-bronze` 685 MiB.
+`stream-bronze`, Strimzi operator và Spark Operator rơi vào `bigd-mn-worker2` vì không được ghim.
+
+**Việc tiếp theo**
+- P1: chạy lại `bigd-mn` với executor `stream-detect` 1g + 1g để kiểm không còn OOMKilled.
+- P4: DAG thêm nodeSelector `bigd.role/batch` cho SparkApplication; khi `unpause` trên cụm thử nên đặt `catchup=False` hoặc pause lại trước khi trigger tay.
+- P2: `deploy-stream-bronze` chưa nhận `PROFILE`, `PIN_STREAMING` và `PULL_POLICY` (xem phần việc tiếp theo ở trên).
+- Chưa kiểm: chuỗi batch đầy đủ, `alerts.v1` đếm riêng, tốc độ PREFILTER sau khi backlog hết.
 
 ## Việc còn lại
 
