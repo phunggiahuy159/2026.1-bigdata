@@ -30,10 +30,10 @@ PULL_POLICY = os.environ.get("SPARK_PULL_POLICY", "Never")
 DEFAULT_MODEL = "s3a://models/domain_clf/v1"
 # Tên SparkApplication có tiền tố daily- để không xoá nhầm app cùng tên của người khác.
 MIN_AVAILABLE_MB = int(os.environ.get("MIN_AVAILABLE_MB", "8192"))
-HEAP = {"default": "1g", "demo": "768m"}[SPARK_PROFILE]  # profile lạ: lỗi ngay khi nạp DAG
-# (overhead executor 512m từng bị OOMKilled nên không giảm; xem docs/benchmarks/batch.md).
+# SPARK_PROFILE=demo khớp PROFILE=demo của Makefile (P1): heap driver và executor 768m, overhead giữ
+# nguyên (overhead executor 512m từng bị OOMKilled nên không giảm; xem docs/benchmarks/batch.md).
 SPARK_PROFILE = os.environ.get("SPARK_PROFILE", "default")
-HEAP = {"default": "1g", "demo": "768m"}[SPARK_PROFILE]  # profile lạ thì lỗi ngay khi nạp DAG
+HEAP = {"default": "1g", "demo": "768m"}[SPARK_PROFILE]  # profile lạ: lỗi ngay khi nạp DAG
 TIMEOUT_S = 40 * 60
 
 # Khối sparkConf giống deploy/spark/smoke-iceberg.yaml và manifest trong jobs/*/k8s/.
