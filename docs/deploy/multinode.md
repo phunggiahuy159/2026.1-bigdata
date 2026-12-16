@@ -131,7 +131,7 @@ mặc định giữ `default` và 8192. Heap 768m chưa được thử dưới t
 `make deploy-stream-detect PROFILE=demo` bật `PREFILTER=1` cho `stream-detect` (bộ lọc `rlike` phía JVM trước UDF, `docs/benchmarks/streaming.md`; mặc định `PREFILTER=0`).
 Số đo của PREFILTER là local mode, chưa chạy trên cụm; lần chạy lại `bigd-mn` sẽ kiểm cùng với executor heap 1g và Airflow.
 
-DAG `scamradar_daily` (P4) ghim driver và executor vào node `bigd.role/batch` khi có env `SPARK_NODE_PIN=on` (mặc định `off`): P1 cần truyền `SPARK_NODE_PIN` vào `deploy/airflow/airflow.yaml` khi `NODE_PIN=on`.
+DAG `scamradar_daily` (P4) ghim driver và executor vào node `bigd.role/batch` khi có env `SPARK_NODE_PIN=on` (mặc định `off`). Khi `NODE_PIN=on`, `make deploy-airflow` đặt `SPARK_NODE_PIN=on` trong `deploy/airflow/airflow.yaml`; mặc định giữ `off`.
 
 Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
 overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng
@@ -170,14 +170,14 @@ Không đụng cụm `bigd` và `~/bigd/kube/config`. Khi gõ tay lệnh kubectl
 | Target | Việc |
 | --- | --- |
 | `make mn-up` | kiểm `MemAvailable` ≥ 14 GB (nhỏ hơn thì không tạo), tạo cụm, bỏ taint, thêm StorageClass `local-path` |
-| `make build-spark build-collector mn-load` | nạp image vào cả 3 node bằng `kind load` (không cần registry) |
+| `make build-spark build-collector`, `make -f serving/Makefile build-serving`, rồi `make mn-load` | nạp image Spark, collector và `bigd/serving` vào cả 3 node bằng `kind load` (không cần registry); tag serving do `serving/Makefile` quyết định |
 | `make mn-deploy` | `deploy-core deploy-spark-operator secrets-stream-detect deploy-stream-detect deploy-certstream-server deploy-collector` với `PROFILE=demo STORAGE=local-path NODE_PIN=on PULL_POLICY=IfNotPresent` |
 | `make mn-status` | `kubectl get pods -A -o wide` trên cụm thử |
 | `make mn-down` | xoá cụm `bigd-mn` |
 
 Quy trình thử (làm khi monitor cho phép; mọi bước dưới chưa chạy):
 
-1. `make mn-up`, rồi `make build-spark build-collector mn-load`.
+1. `make mn-up`, rồi `make build-spark build-collector`, `make -f serving/Makefile build-serving` và `make mn-load`.
 2. `make mn-deploy` (tương đương `deploy-core` với `PROFILE=demo STORAGE=local-path NODE_PIN=on`, thêm Spark Operator, `stream-detect`, certstream-server và collector). Cần `.env` cho `make secrets`.
 3. Bật thu thập: `KUBECONFIG=~/bigd/kube/config-mn make collect-on`, để chạy khoảng 10 phút.
 4. Đo RAM từng node: `docker stats --no-stream bigd-mn-control-plane bigd-mn-worker bigd-mn-worker2`; so với bảng 3 VM (VM1 khoảng 3,5 GiB, VM2 khoảng 3,8 GiB, theo giới hạn) và `docker stats` toàn máy.
@@ -282,6 +282,18 @@ Trước khi có batch (18:11): 1,78 / 3,27 / 3,49 GiB. Working set lớn nhất
 - P4: DAG thêm nodeSelector `bigd.role/batch` cho SparkApplication; khi `unpause` trên cụm thử nên đặt `catchup=False` hoặc pause lại trước khi trigger tay.
 - P2: `deploy-stream-bronze` chưa nhận `PROFILE`, `PIN_STREAMING` và `PULL_POLICY` (xem phần việc tiếp theo ở trên).
 - Chưa kiểm: chuỗi batch đầy đủ, `alerts.v1` đếm riêng, tốc độ PREFILTER sau khi backlog hết.
+
+## Danh sách kiểm tra cho lần chạy thử cuối
+
+Theo `docs/report/demo-script.md` (P5). Chạy khi monitor cho phép; mọi lệnh có `KUBECONFIG=~/bigd/kube/config-mn` ngay trước, không đụng cụm `bigd`.
+
+1. [ ] `make mn-up`, build 3 image (`build-spark`, `build-collector`, `make -f serving/Makefile build-serving`), `make mn-load`, `make mn-deploy`; `serving` rollout xong, Secret `serving` có (`kubectl get secret serving -n serving`, không in giá trị).
+2. [ ] `make mn-status`: pod đúng node (Kafka, MinIO, Lakekeeper, PostgreSQL ở `storage`; MongoDB, Redis, collector, `stream-detect`, `serving` ở `streaming/serving`; job batch và driver DAG ở `batch`).
+3. [ ] `make collect-on`; sau 5 đến 10 phút `stream-detect` vẫn chạy, executor không OOMKilled (`kubectl get events -n spark`), MongoDB `scamradar.alerts` và `domains` tăng.
+4. [ ] Dashboard mở được: `KUBECONFIG=~/bigd/kube/config-mn kubectl port-forward -n serving svc/serving 8501:8501`, rồi mở `http://localhost:8501`. Trang **Feed cảnh báo** hiện cảnh báo mới (domain dạng `hxxps://abc[.]com`, không có liên kết; không mở domain nào).
+5. [ ] Có điểm batch: `make airflow-up PROFILE=demo NODE_PIN=on`, bật `stream-bronze` (cần dữ liệu bronze), trigger `scamradar_daily` trên lát nhỏ với bước `score` hoặc chạy `batch_ml score` một lần; trang **Gộp điểm speed và batch** có cột batch (không chỉ "Chỉ speed").
+6. [ ] `docker stats` từng node và `free -m` khi mọi thứ chạy; `MemAvailable` không dưới 8 GB (dưới thì `make mn-down` ngay).
+7. [ ] `make collect-off`, `make airflow-down`, `make mn-down`; cụm `bigd` không bị đụng.
 
 ## Việc còn lại
 
