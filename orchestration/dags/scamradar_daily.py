@@ -13,6 +13,8 @@ Tham số khi trigger bằng tay (`airflow dags trigger scamradar_daily --conf '
   image  tag image Spark (mặc định bigd/spark:3.5.9-2)
   model  đường dẫn mô hình (mặc định s3a://models/domain_clf/v1); rỗng thì bỏ bước score
   steps  danh sách bước, ví dụ "silver,features" để chạy một phần
+Biến môi trường của pod Airflow: SPARK_IMAGE, SPARK_PULL_POLICY, SPARK_PROFILE (default|demo),
+MIN_AVAILABLE_MB (mặc định 8192).
 """
 
 import os
@@ -27,7 +29,11 @@ DEFAULT_IMAGE = os.environ.get("SPARK_IMAGE", "bigd/spark:3.5.9-2")
 PULL_POLICY = os.environ.get("SPARK_PULL_POLICY", "Never")
 DEFAULT_MODEL = "s3a://models/domain_clf/v1"
 # Tên SparkApplication có tiền tố daily- để không xoá nhầm app cùng tên của người khác.
-MIN_AVAILABLE_MB = 8192
+MIN_AVAILABLE_MB = int(os.environ.get("MIN_AVAILABLE_MB", "8192"))
+HEAP = {"default": "1g", "demo": "768m"}[SPARK_PROFILE]  # profile lạ: lỗi ngay khi nạp DAG
+# (overhead executor 512m từng bị OOMKilled nên không giảm; xem docs/benchmarks/batch.md).
+SPARK_PROFILE = os.environ.get("SPARK_PROFILE", "default")
+HEAP = {"default": "1g", "demo": "768m"}[SPARK_PROFILE]  # profile lạ thì lỗi ngay khi nạp DAG
 TIMEOUT_S = 40 * 60
 
 # Khối sparkConf giống deploy/spark/smoke-iceberg.yaml và manifest trong jobs/*/k8s/.
@@ -104,11 +110,11 @@ def spec(name: str, module: str, arguments: list[str], image: str, drv_oh: str, 
             "sparkConf": SPARK_CONF,
             "restartPolicy": {"type": "Never"},
             "driver": {
-                "cores": 1, "coreLimit": "1", "memory": "1g", "memoryOverhead": drv_oh,
+                "cores": 1, "coreLimit": "1", "memory": HEAP, "memoryOverhead": drv_oh,
                 "serviceAccount": "spark-operator-spark", "envFrom": env,
             },
             "executor": {
-                "instances": 1, "cores": 1, "coreLimit": "1", "memory": "1g",
+                "instances": 1, "cores": 1, "coreLimit": "1", "memory": HEAP,
                 "memoryOverhead": "1g", "envFrom": env,
             },
         },
