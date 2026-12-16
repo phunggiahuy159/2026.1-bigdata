@@ -1,4 +1,5 @@
 # Đối chiếu sau thí nghiệm kill driver: @ARGS@ là mảng đối số JSON của eos_check.py (xem docs/benchmarks/ingestion.md).
+# Áp: python thay @ARGS@, rồi `make` dùng $(SED_IMAGE) $(PIN_BATCH): sed -e ... (NODE_PIN=on ghim bigd.role/batch).
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
 metadata:

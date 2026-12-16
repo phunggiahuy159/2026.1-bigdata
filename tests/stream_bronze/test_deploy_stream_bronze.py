@@ -1,6 +1,7 @@
 """DDL khớp contract, câu lệnh dọn bronze, manifest SparkApplication khớp mẫu của P1."""
 
 import re
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -85,7 +86,7 @@ def test_image_placeholder_substituted_by_make():
     assert "@SPARK_IMAGE@" in load("bronze-maintenance.yaml")["spec"]["template"]["image"]
     for target in ("deploy-stream-bronze", "deploy-bronze-maintenance"):
         body = makefile.split(f"\n{target}:\n", 1)[1].split("\n\n", 1)[0]
-        assert "$(SED_IMAGE) jobs/stream_bronze/k8s/" in body, target
+        assert "$(SED_IMAGE) " in body and "jobs/stream_bronze/k8s/" in body, target
     for name in ("stream-bronze", "bronze-maintenance", "eos-test", "eos-check"):
         text = (ROOT / "jobs/stream_bronze/k8s" / f"{name}.yaml").read_text(encoding="utf-8")
         assert 'imagePullPolicy: "@PULL_POLICY@"' in text, name
@@ -97,3 +98,49 @@ def test_driver_state_bounded_and_executors_cleaned():
     assert int(conf["spark.sql.streaming.numRecentProgressUpdates"]) <= 20
     assert conf["spark.dynamicAllocation.enabled"] == "false"
     assert conf["spark.kubernetes.executor.deleteOnTermination"] == "true"
+
+
+def _rendered(target: str, *variables: str) -> list:
+    """Chạy phần `sed ... | kubectl apply` của `make -n`, trả các tài liệu YAML sẽ được áp."""
+    out = subprocess.run(
+        ["make", "-n", *variables, target], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+    docs = []
+    for line in out.splitlines():
+        if line.startswith("sed ") and "| kubectl apply" in line:
+            script = line.split(" | kubectl apply")[0]
+            res = subprocess.run(
+                ["bash", "-c", script], cwd=ROOT, check=True, capture_output=True, text=True
+            )
+            docs += [d for d in yaml.safe_load_all(res.stdout) if d]
+    return docs
+
+
+def test_pin_off_adds_no_node_selector():
+    for target in ("deploy-stream-bronze", "deploy-bronze-maintenance", "deploy-collector"):
+        assert (
+            "nodeSelector"
+            not in subprocess.run(
+                ["make", "-n", target], cwd=ROOT, check=True, capture_output=True, text=True
+            ).stdout
+        ), target
+
+
+def test_pin_on_stream_bronze_selects_streaming_node():
+    (app,) = _rendered("deploy-stream-bronze", "NODE_PIN=on")
+    assert app["kind"] == "SparkApplication"
+    assert app["spec"]["nodeSelector"] == {"bigd.role/streaming": "true"}
+    assert app["spec"]["imagePullPolicy"] == "Never"
+
+
+def test_pin_on_maintenance_selects_batch_node_inside_template():
+    (app,) = _rendered("deploy-bronze-maintenance", "NODE_PIN=on")
+    assert app["kind"] == "ScheduledSparkApplication"
+    assert app["spec"]["template"]["nodeSelector"] == {"bigd.role/batch": "true"}
+    assert "nodeSelector" not in app["spec"]
+
+
+def test_pin_on_collector_selects_serving_node():
+    docs = _rendered("deploy-collector", "NODE_PIN=on")
+    dep = next(d for d in docs if d["kind"] == "Deployment")
+    assert dep["spec"]["template"]["spec"]["nodeSelector"] == {"bigd.role/serving": "true"}

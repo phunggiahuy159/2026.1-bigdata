@@ -1,5 +1,6 @@
 # Thí nghiệm exactly-once (docs/benchmarks/ingestion.md): ghi vào bảng thử bronze_test.ct_certs_eos, checkpoint
 # riêng, đọc khoảng offset cố định. @STARTING@ thay bằng JSON offset đầu; không đụng bronze.ct_certs thật.
+# Áp bằng $(SED_IMAGE) $(PIN_STREAMING) (NODE_PIN=on ghim bigd.role/streaming) cùng sed thay @STARTING@.
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
 metadata:
