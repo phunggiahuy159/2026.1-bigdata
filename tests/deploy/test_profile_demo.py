@@ -10,8 +10,10 @@ ROOT = Path(__file__).resolve().parents[2]
 DEMO = ROOT / "deploy/profile/demo"
 # Ngân sách theo giới hạn (MiB): nền tảng luôn chạy, và thêm hai job streaming (cả overhead).
 PLATFORM_BUDGET_MIB = 5 * 1024
-ALWAYS_ON_BUDGET_MIB = 8 * 1024  # nền tảng + stream-bronze; stream-detect chỉ bật khi trình diễn
-WITH_DETECT_BUDGET_MIB = 10 * 1024
+ALWAYS_ON_BUDGET_MIB = (
+    8 * 1024
+)  # nền tảng + stream-detect (speed layer); bronze chỉ bật khi trình diễn
+WITH_BRONZE_BUDGET_MIB = 10 * 1024
 
 
 def _mib(text) -> float:
@@ -137,15 +139,15 @@ def test_demo_kafka_heap_and_mongo_cache():
     assert "maxmemory 128mb" in _values("redis", "demo")["redisConfig"]
 
 
-def test_demo_always_on_fits_8_gib_without_stream_detect():
-    bronze = yaml.safe_load((ROOT / "jobs/stream_bronze/k8s/stream-bronze.yaml").read_text())
-    assert sum(_platform_mib("demo").values()) + _spark_total(bronze) <= ALWAYS_ON_BUDGET_MIB
+def test_demo_always_on_platform_plus_stream_detect_fits_8_gib():
+    detect = _render("deploy-stream-detect", "demo", "stream-detect")[0]
+    assert sum(_platform_mib("demo").values()) + _spark_total(detect) <= ALWAYS_ON_BUDGET_MIB
 
 
 def test_demo_streaming_jobs_fit_budget_and_keep_known_floors():
     demo, default = _streaming_mib("demo"), _streaming_mib("default")
     assert demo < default
-    assert sum(_platform_mib("demo").values()) + demo <= WITH_DETECT_BUDGET_MIB
+    assert sum(_platform_mib("demo").values()) + demo <= WITH_BRONZE_BUDGET_MIB
     # stream-bronze: executor 1536m + 512m là mức sau OOMKilled, profile demo không giảm
     bronze = yaml.safe_load((ROOT / "jobs/stream_bronze/k8s/stream-bronze.yaml").read_text())
     assert bronze["spec"]["executor"]["memory"] == "1536m"

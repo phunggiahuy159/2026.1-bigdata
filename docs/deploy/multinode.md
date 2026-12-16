@@ -98,7 +98,7 @@ Mục tiêu: tổng RAM các VM khoảng 8 GB cho phần luôn chạy. `PROFILE`
 
 ```bash
 make deploy-core deploy-spark-operator PROFILE=demo
-make deploy-stream-detect PROFILE=demo
+make deploy-stream-detect PROFILE=demo   # speed layer, luôn chạy
 ```
 
 **Các số dưới đây là giới hạn (limits) khai trong manifest, chưa phải số đo.** Chúng là giá trị đặt để thử; số đo thật
@@ -119,9 +119,9 @@ làm ở bước chạy thử trên kind nhiều node. Các mức nhỏ hơn ch�
 | Job batch | heap 1g | heap 768m, overhead giữ nguyên | `PROFILE_SPARK` trong `$(SED_IMAGE)` |
 
 Tổng giới hạn tính bằng `tests/deploy/test_profile_demo.py` từ chính các file trên: nền tảng
-**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-bronze` thì demo là **7,2 GiB**; thêm cả `stream-detect` là **9,8 GiB**.
-Vì vậy muốn dưới 8 GiB thì `stream-detect` chỉ bật khi trình diễn (bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng
-`stream-bronze` ≤ 8 GiB, có thêm `stream-detect` ≤ 10 GiB, và `default` không đổi.
+**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **6,8 GiB**; thêm cả `stream-bronze` là **9,8 GiB**.
+Vì vậy phần luôn chạy là nền tảng cộng `stream-detect` (dưới 8 GiB), còn `stream-bronze`, batch, Grafana và Airflow chỉ bật khi trình diễn
+(bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8 GiB, có thêm `stream-bronze` ≤ 10 GiB, và `default` không đổi.
 
 Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
 overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng
@@ -137,13 +137,13 @@ nên chưa làm mặc định.
 | VM | Vai | Chạy (giới hạn) | Tổng |
 | --- | --- | --- | --- |
 | VM1 | k3s server và storage (`role=storage`) | Strimzi 384, Kafka 1024, kafka-exporter 128, topic operator 256, MinIO 512, Lakekeeper 256, PostgreSQL 256, Spark Operator 512 + 256 | khoảng 3,5 GiB |
-| VM2 | streaming và serving (`role=streaming`, `role=serving`) | MongoDB 512, Redis 192, `stream-bronze` 3072; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,7 GiB, 6,3 GiB khi bật `stream-detect` |
+| VM2 | streaming và serving (`role=streaming`, `role=serving`) | MongoDB 512, Redis 192, `stream-detect` 2688; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,3 GiB, 6,3 GiB khi bật `stream-bronze` (3072) |
 | VM3 | batch (`role=batch`) | một job batch (driver 768m + 384m, executor 768m + 1g) 2,9 GiB | 2,9 GiB khi chạy |
 
-Cộng giới hạn của VM1 và VM2 là 7,2 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
+Cộng giới hạn của VM1 và VM2 là 6,8 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
 nếu các VM còn rất ít dư; cần đo thật. Kubelet và k3s mỗi VM cũng tốn RAM, chưa đo.
 
-Chỉ bật khi trình diễn: `stream-detect` (+2,6 GiB), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
+Chỉ bật khi trình diễn: `stream-bronze` (+3,0 GiB; thiếu nó thì `ct.raw` không được ghi vào Iceberg bronze), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
 (`make deploy-monitoring`, 0,9 GiB tổng limit), thu thập CT (`make collect-on`).
 
 ## Việc còn lại
