@@ -187,3 +187,48 @@ def test_demo_sed_rewrites_batch_job_heap_but_not_overhead(tmp_path):
         rendered["spec"]["executor"]["memoryOverhead"]
         == original["spec"]["executor"]["memoryOverhead"]
     )
+
+
+def _env(container: dict) -> dict:
+    return {e["name"]: e["value"] for e in container["env"]}
+
+
+def test_demo_enables_prefilter_default_keeps_it_off():
+    default = _render("deploy-stream-detect", "default", "stream-detect")[0]
+    demo = _render("deploy-stream-detect", "demo", "stream-detect")[0]
+    assert _env(default["spec"]["driver"])["PREFILTER"] == "0"
+    assert _env(demo["spec"]["driver"])["PREFILTER"] == "1"
+    # ngoài PREFILTER, env của driver giống nhau
+    rest = {k: v for k, v in _env(demo["spec"]["driver"]).items() if k != "PREFILTER"}
+    assert rest == {k: v for k, v in _env(default["spec"]["driver"]).items() if k != "PREFILTER"}
+
+
+def _airflow_env(profile: str, *extra: str) -> dict:
+    out = subprocess.run(
+        ["make", "-n", f"PROFILE={profile}", *extra, "deploy-airflow"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    line = next(x for x in out.splitlines() if x.startswith("sed ") and "airflow.yaml" in x)
+    res = subprocess.run(
+        ["bash", "-c", line.split(" | kubectl apply")[0]],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    deployment = next(d for d in yaml.safe_load_all(res.stdout) if d and d["kind"] == "Deployment")
+    return _env(deployment["spec"]["template"]["spec"]["containers"][0])
+
+
+def test_airflow_demo_passes_spark_profile_and_min_available():
+    default = _airflow_env("default")
+    assert default["SPARK_PROFILE"] == "default" and default["MIN_AVAILABLE_MB"] == "8192"
+    demo = _airflow_env("demo")
+    assert demo["SPARK_PROFILE"] == "demo" and demo["MIN_AVAILABLE_MB"] == "2048"
+    assert _airflow_env("demo", "DEMO_MIN_AVAILABLE_MB=3000")["MIN_AVAILABLE_MB"] == "3000"
+    assert {k: v for k, v in demo.items() if k not in ("SPARK_PROFILE", "MIN_AVAILABLE_MB")} == {
+        k: v for k, v in default.items() if k not in ("SPARK_PROFILE", "MIN_AVAILABLE_MB")
+    }

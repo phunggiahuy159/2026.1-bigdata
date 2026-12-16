@@ -58,6 +58,7 @@ spec:
       - {name: STARTING_OFFSETS, value: "latest"}
       - {name: WATERMARK, value: "5 minutes"}
       - {name: MIN_SCORE, value: "40"}
+      - {name: PREFILTER, value: "0"} # PROFILE=demo đổi thành "1" (docs/benchmarks/streaming.md)
     envFrom:
       - secretRef:
           name: spark-s3
