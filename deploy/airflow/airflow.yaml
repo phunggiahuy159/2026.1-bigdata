@@ -54,6 +54,8 @@ spec:
           command: [airflow, standalone]
           env:
             - {name: AIRFLOW__CORE__LOAD_EXAMPLES, value: "False"}
+            - {name: SPARK_IMAGE, value: "@SPARK_IMAGE@"}
+            - {name: SPARK_PULL_POLICY, value: "@PULL_POLICY@"}
             - {name: AIRFLOW__CORE__EXECUTOR, value: LocalExecutor}
             - {name: AIRFLOW__CORE__PARALLELISM, value: "2"}
             - {name: AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS, value: "True"}

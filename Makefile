@@ -9,13 +9,20 @@ REDIS_VERSION := 2.4.8
 SPARK_OPERATOR_VERSION := 2.5.2
 SPARK_IMAGE_TAG := 3.5.9-2
 SPARK_IMAGE := bigd/spark:$(SPARK_IMAGE_TAG)
+# Nhiều node (k3s): REGISTRY=reg.local:5000/ PULL_POLICY=IfNotPresent. Mặc định (kind): rỗng và Never.
+REGISTRY ?=
+PULL_POLICY ?= Never
+SPARK_IMAGE_FULL := $(REGISTRY)$(SPARK_IMAGE)
+COLLECTOR_IMAGE_NAME = bigd/collector:$(COLLECTOR_TAG)
+# Dùng chung khi apply manifest có @SPARK_IMAGE@ và @PULL_POLICY@ (job của P2-P5 gọi như các target dưới đây)
+SED_IMAGE = sed -e 's\#@SPARK_IMAGE@\#$(SPARK_IMAGE_FULL)\#' -e 's\#@PULL_POLICY@\#$(PULL_POLICY)\#'
 KIND_CLUSTER ?= bigd
 COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	report build-spark load-spark deploy-spark-operator smoke-spark \
+	report push-images build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -30,6 +37,7 @@ help:
 	@echo "deploy-redis   cài Redis (đụng cụm)"
 	@echo "deploy-topics  tạo KafkaTopic ct.raw, ct.dlq, alerts.v1 (đụng cụm)"
 	@echo "build-collector  docker build image bigd/collector:$(COLLECTOR_TAG) (không đụng cụm)"
+	@echo "push-images      docker tag + push image spark và collector lên REGISTRY (nhiều node)"
 	@echo "load-collector   kind load image collector vào cụm $(KIND_CLUSTER) (đụng cụm)"
 	@echo "deploy-certstream-server  áp certstream-server-rust (nguồn CertStream trong cụm) (đụng cụm)"
 	@echo "deploy-collector áp Deployment collector, thay image theo COLLECTOR_TAG (đụng cụm)"
@@ -123,7 +131,7 @@ deploy-spark-operator:
 # Job thử: tạo, ghi, đọc lại bảng Iceberg trong warehouse bigd (bảng smoke.ping)
 smoke-spark:
 	kubectl delete sparkapplication smoke-iceberg -n spark --ignore-not-found
-	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
+	$(SED_IMAGE) deploy/spark/smoke-iceberg.yaml | kubectl apply -f -
 
 # Secret stream-detect (namespace spark): chép từ Secret của MongoDB và Redis ở namespace data
 secrets-stream-detect:
@@ -131,7 +139,7 @@ secrets-stream-detect:
 
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
-	sed 's#@SPARK_IMAGE@#$(SPARK_IMAGE)#' deploy/spark/stream-detect.yaml | kubectl apply -f -
+	$(SED_IMAGE) deploy/spark/stream-detect.yaml | kubectl apply -f -
 
 # Prometheus + Grafana (namespace monitoring); dashboard từ deploy/monitoring/dashboards/*.json
 deploy-monitoring:
@@ -150,7 +158,7 @@ deploy-airflow:
 	kubectl apply -f deploy/namespaces.yaml
 	kubectl create configmap airflow-dags -n orchestration --from-file=deploy/airflow/dags --from-file=orchestration/dags \
 		--dry-run=client -o yaml | kubectl apply -f -
-	kubectl apply -f deploy/airflow/airflow.yaml
+	$(SED_IMAGE) deploy/airflow/airflow.yaml | kubectl apply -f -
 
 airflow-up: deploy-airflow
 	kubectl scale deployment/airflow -n orchestration --replicas=1
@@ -168,8 +176,16 @@ build-collector:
 load-collector:
 	kind load docker-image bigd/collector:$(COLLECTOR_TAG) --name $(KIND_CLUSTER)
 
+# Đẩy image lên registry (nhiều node): docker tag rồi push, cần REGISTRY=host:port/ (có dấu / cuối)
+push-images:
+	@test -n "$(REGISTRY)" || { echo "đặt REGISTRY=host:port/ (có dấu / cuối)"; exit 1; }
+	docker tag $(SPARK_IMAGE) $(SPARK_IMAGE_FULL)
+	docker push $(SPARK_IMAGE_FULL)
+	docker tag $(COLLECTOR_IMAGE_NAME) $(REGISTRY)$(COLLECTOR_IMAGE_NAME)
+	docker push $(REGISTRY)$(COLLECTOR_IMAGE_NAME)
+
 deploy-collector:
-	sed 's|bigd/collector:dev|bigd/collector:$(COLLECTOR_TAG)|' ingestion/k8s/collector.yaml | kubectl apply -f -
+	sed 's|bigd/collector:dev|$(REGISTRY)$(COLLECTOR_IMAGE_NAME)|$(if $(REGISTRY),; s|imagePullPolicy: IfNotPresent|imagePullPolicy: $(PULL_POLICY)|)' ingestion/k8s/collector.yaml | kubectl apply -f -
 	kubectl rollout status deployment/collector -n ingestion --timeout=3m
 
 deploy-certstream-server:
