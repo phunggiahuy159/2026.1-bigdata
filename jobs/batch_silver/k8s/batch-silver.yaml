@@ -6,6 +6,8 @@
 # @HOURS@ dạng H0-H1 (UTC, nửa mở), ví dụ 0-6 hoặc 0-24 cho cả ngày; muốn ít RAM hơn thì chia nhỏ hơn,
 # kết quả không đổi (MERGE hợp nhất theo khoá). Khối sparkConf sao nguyên từ deploy/spark/smoke-iceberg.yaml.
 # Nhiều node (k3s): thay image bằng ${REGISTRY}bigd/spark:... và @PULL_POLICY@ bằng IfNotPresent (xem docs/deploy/multinode.md).
+# Ghim vào node batch: thêm `$(PIN_BATCH)` của Makefile (NODE_PIN=on) hoặc sed tương đương
+#   -e '/^spec:$/a\  nodeSelector:\n    bigd.role/batch: "true"'
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
 metadata:

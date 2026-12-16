@@ -14,7 +14,7 @@ Tham số khi trigger bằng tay (`airflow dags trigger scamradar_daily --conf '
   model  đường dẫn mô hình (mặc định s3a://models/domain_clf/v1); rỗng thì bỏ bước score
   steps  danh sách bước, ví dụ "silver,features" để chạy một phần
 Biến môi trường của pod Airflow: SPARK_IMAGE, SPARK_PULL_POLICY, SPARK_PROFILE (default|demo),
-MIN_AVAILABLE_MB (mặc định 8192).
+MIN_AVAILABLE_MB (mặc định 8192), SPARK_NODE_PIN (on|off, mặc định off).
 """
 
 import os
@@ -33,6 +33,9 @@ MIN_AVAILABLE_MB = int(os.environ.get("MIN_AVAILABLE_MB", "8192"))
 # SPARK_PROFILE=demo khớp PROFILE=demo của Makefile (P1): heap driver và executor 768m, overhead giữ
 # nguyên (overhead executor 512m từng bị OOMKilled nên không giảm; xem docs/benchmarks/batch.md).
 SPARK_PROFILE = os.environ.get("SPARK_PROFILE", "default")
+# SPARK_NODE_PIN=on: ghim driver và executor vào node có nhãn bigd.role/batch=true
+# (cùng ý với NODE_PIN=on của Makefile).
+NODE_PIN = os.environ.get("SPARK_NODE_PIN", "off") == "on"
 HEAP = {"default": "1g", "demo": "768m"}[SPARK_PROFILE]  # profile lạ: lỗi ngay khi nạp DAG
 TIMEOUT_S = 40 * 60
 
@@ -95,7 +98,7 @@ def spec(name: str, module: str, arguments: list[str], image: str, drv_oh: str, 
     env = [{"secretRef": {"name": "spark-s3"}}]
     if mongo:
         env.append({"secretRef": {"name": "mongodb-app-uri", "optional": True}})
-    return {
+    body = {
         "apiVersion": f"{GROUP}/{VERSION}",
         "kind": "SparkApplication",
         "metadata": {"name": name, "namespace": NAMESPACE},
@@ -119,6 +122,9 @@ def spec(name: str, module: str, arguments: list[str], image: str, drv_oh: str, 
             },
         },
     }  # fmt: skip
+    if NODE_PIN:
+        body["spec"]["nodeSelector"] = {"bigd.role/batch": "true"}
+    return body
 
 
 def params() -> dict:

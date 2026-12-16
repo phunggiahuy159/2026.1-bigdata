@@ -6,6 +6,8 @@
 # Đọc silver 7 ngày (6 ngày trước + ngày D) nên cần silver đã đủ các ngày đó; ngày thiếu thì
 # cert_cnt_7d và first_seen_date thấp hơn thực tế. Khối sparkConf sao nguyên từ deploy/spark/smoke-iceberg.yaml.
 # Nhiều node (k3s): thay image bằng ${REGISTRY}bigd/spark:... và @PULL_POLICY@ bằng IfNotPresent (xem docs/deploy/multinode.md).
+# Ghim vào node batch: thêm `$(PIN_BATCH)` của Makefile (NODE_PIN=on) hoặc sed tương đương
+#   -e '/^spec:$/a\  nodeSelector:\n    bigd.role/batch: "true"'
 apiVersion: sparkoperator.k8s.io/v1beta2
 kind: SparkApplication
 metadata:
