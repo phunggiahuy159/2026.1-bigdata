@@ -146,7 +146,7 @@ def test_demo_always_on_platform_plus_stream_detect_fits_8_gib():
 
 def test_demo_streaming_jobs_fit_budget_and_keep_known_floors():
     demo, default = _streaming_mib("demo"), _streaming_mib("default")
-    assert demo <= default  # stream-detect executor giữ 1g + 1g sau lần chạy thử thứ hai
+    assert demo <= default + 512  # executor stream-detect demo 1g + 1536m (2 core) so với 1g + 1g
     assert sum(_platform_mib("demo").values()) + demo <= WITH_BRONZE_BUDGET_MIB
     # stream-bronze: executor 1536m + 512m là mức sau OOMKilled, profile demo không giảm
     bronze = yaml.safe_load((ROOT / "jobs/stream_bronze/k8s/stream-bronze.yaml").read_text())
@@ -154,7 +154,7 @@ def test_demo_streaming_jobs_fit_budget_and_keep_known_floors():
     detect_executor = _render("deploy-stream-detect", "demo", "stream-detect")[0]["spec"][
         "executor"
     ]
-    assert detect_executor["memory"] == "1g" and detect_executor["memoryOverhead"] == "1g"
+    assert detect_executor["memory"] == "1g" and detect_executor["memoryOverhead"] == "1536m"
 
 
 def test_demo_sed_rewrites_batch_job_heap_but_not_overhead(tmp_path):
@@ -198,9 +198,10 @@ def test_demo_enables_prefilter_default_keeps_it_off():
     demo = _render("deploy-stream-detect", "demo", "stream-detect")[0]
     assert _env(default["spec"]["driver"])["PREFILTER"] == "0"
     assert _env(demo["spec"]["driver"])["PREFILTER"] == "1"
-    # ngoài PREFILTER, env của driver giống nhau
-    rest = {k: v for k, v in _env(demo["spec"]["driver"]).items() if k != "PREFILTER"}
-    assert rest == {k: v for k, v in _env(default["spec"]["driver"]).items() if k != "PREFILTER"}
+    # ngoài PREFILTER và TRIGGER_SECONDS, env của driver giống nhau
+    skip = ("PREFILTER", "TRIGGER_SECONDS")
+    rest = {k: v for k, v in _env(demo["spec"]["driver"]).items() if k not in skip}
+    assert rest == {k: v for k, v in _env(default["spec"]["driver"]).items() if k not in skip}
 
 
 def _airflow_env(profile: str, *extra: str) -> dict:
@@ -232,3 +233,17 @@ def test_airflow_demo_passes_spark_profile_and_min_available():
     assert {k: v for k, v in demo.items() if k not in ("SPARK_PROFILE", "MIN_AVAILABLE_MB")} == {
         k: v for k, v in default.items() if k not in ("SPARK_PROFILE", "MIN_AVAILABLE_MB")
     }
+
+
+def test_demo_detect_trigger_30s_and_two_core_executor():
+    default = _render("deploy-stream-detect", "default", "stream-detect")[0]["spec"]
+    demo = _render("deploy-stream-detect", "demo", "stream-detect")[0]["spec"]
+    assert _env(default["driver"])["TRIGGER_SECONDS"] == "10"
+    assert default["executor"]["cores"] == 1 and default["executor"]["coreLimit"] == "1"
+    assert _env(demo["driver"])["TRIGGER_SECONDS"] == "30"
+    assert demo["executor"]["cores"] == 2 and demo["executor"]["coreLimit"] == "2"
+    assert demo["executor"]["memory"] == "1g" and demo["executor"]["memoryOverhead"] == "1536m"
+    assert (
+        demo["driver"]["cores"] == 1
+        and demo["driver"]["coreLimit"] == default["driver"]["coreLimit"]
+    )
