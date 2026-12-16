@@ -111,3 +111,47 @@ only (Kafka, state and sinks not included), two runs each:
 About 5.2x on this sample. The gain depends on the share of names that pass (15.9% here); a sample with more
 brand-like names gains less. These are scoring-stage figures in local mode; we did not measure the end-to-end
 latency of the cluster job with the filter on.
+
+## Throughput of the whole job on one core (`SCORE_CACHE`, batch size; local, 1 core)
+
+Cluster run 2 on three nodes (`docs/deploy/multinode.md`): with `PREFILTER=1` each query handled 234-342 rows/s
+(10-30 before) on a 1-core executor, still below the live rate of about 320 certificates/s. All three queries
+(`alerts`, `counts`, `totals`) read `ct.raw` and repeat parse, dedupe, explode and score. Measured here with
+`jobs/stream_detect/bench/throughput.py`: `local[1]`, the first 40,000 certificates of the real sample, one file
+per micro-batch, `PREFILTER` on, the job's own transforms and state operator, sink replaced by a row count
+(**Kafka, MongoDB, Redis and the S3 checkpoint are not included**, so absolute numbers are higher than on the
+cluster). "Certificates/s" is certificates read by the job divided by wall time with all queries running at once.
+
+| Queries | Micro-batch | `SCORE_CACHE` off | `SCORE_CACHE` on | Time per micro-batch, per query (off -> on) |
+| --- | ---: | ---: | ---: | --- |
+| alerts only | 2,000 | 747 | not run | 2.3 s |
+| alerts + counts | 2,000 | 619 / 621 | 617 / 640 | 3.0 s -> 2.8-3.0 s |
+| alerts + counts + totals | 2,000 | 432 | 551 | 4.3 s -> 3.2 s |
+| alerts + counts | 10,000 | 1,098 | 1,639 | 7.6-7.8 s -> 4.6-4.7 s |
+| alerts + counts + totals | 10,000 | 803 | 1,354 | 10.6-11.1 s -> 5.4-5.6 s |
+
+What this shows:
+
+- A second and third query cost about as much as the first: 747 certificates/s for `alerts` alone falls to 432
+  with three queries. Only part of that is scoring; most is per-batch work that every query repeats.
+- A larger micro-batch helps most: at 2,000 certificates per batch, a batch takes 2.3 s even for one query, so a
+  fixed cost per batch dominates. With 10,000 per batch the same two queries go from 619 to 1,098 certificates/s,
+  and three queries from 432 to 803.
+- `SCORE_CACHE=1` (now the default; a per-worker cache of `fqdn` to score, 50,000 entries, `transform.py`) gives
+  nothing at 2,000 per batch with two queries (619 to 617-640, within run-to-run noise), but at 10,000 per batch it
+  lifts two queries to 1,639 (+49%) and three to 1,354 (+69%), because the second and third query find the names
+  already scored. Results are identical; only the work is shared.
+- Together (10,000 per batch, cache on) the three-query job runs at 1,354 against 432 certificates/s, 3.1x.
+
+Not done, and why: sharing the whole scored stage between queries needs either an intermediate Kafka topic (a
+new topic and one more hop of latency, so a deploy change that belongs to P1) or giving up Spark's update and
+complete modes for the counts, so we kept the three queries and the three output modes. A sparser trigger for
+`counts` and `totals` alone does not help, because they still read and score every row; a sparser trigger for
+the whole job does (bigger batches), at the price of latency: with `TRIGGER_SECONDS=30` and 320 certificates/s
+a batch holds about 9,600 certificates, so an alert appears roughly 30 s later than with 10 s.
+
+**Proposal for `PROFILE=demo`** (the manifest is P1's, not changed here): `TRIGGER_SECONDS=30` and, if the
+executor can have it, 2 cores. One core at about 1,350 certificates/s locally is 4x the live rate, but the
+cluster figure (234-342 rows/s per query) was well below the local one for the same code, which we did not explain (S3 checkpoint, Kafka,
+Mongo and Redis sinks are all absent here), so one core is not proven and two is the safer figure. Not run on
+the cluster.

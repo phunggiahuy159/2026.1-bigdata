@@ -58,3 +58,21 @@ def test_udf_matches_library(spark):
         expect.brand_id,
         list(expect.reasons),
     )
+
+
+def test_score_cache_returns_same_result_and_can_be_disabled(monkeypatch):
+    from scamradar_core.brands import default_brands_path
+
+    from jobs.stream_detect import transform
+
+    text = default_brands_path().read_text(encoding="utf-8")
+    monkeypatch.setenv("SCORE_CACHE", "1")
+    transform._SCORE_CACHE.clear()
+    first = transform._score_cached(text, "vietcombamk-login.top")
+    assert transform._SCORE_CACHE  # đã nhớ
+    assert transform._score_cached(text, "vietcombamk-login.top") == first
+    monkeypatch.setenv("SCORE_CACHE", "0")
+    transform._SCORE_CACHE.clear()
+    assert transform._score_cached(text, "vietcombamk-login.top") == first
+    assert not transform._SCORE_CACHE  # tắt thì không nhớ
+    assert first[1] >= 40
