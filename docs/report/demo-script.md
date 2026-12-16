@@ -1,5 +1,7 @@
 # Demo script (P5 part, about 5 minutes)
 
+Preparation on a clean cluster (laptop or multi-node): the batch score needs a model in `s3a://models/domain_clf/v1`. Copy it from the `bigd` cluster with `make -f jobs/batch_ml/Makefile model-export`, then `KUBECONFIG=<target> make -f jobs/batch_ml/Makefile model-import` (a 50 KiB file, kept outside the repo), then `demo-score DAY=<a day with features>`; or `demo-train` to train on the spot. Details: `docs/deploy/multinode.md`, section "Mô hình cho cụm sạch".
+
 Preparation (before the audience arrives): collection on (`make collect-on`), `stream-detect` running, `serving` pod ready, one `batch_ml score` run done so that `domains` has both `speed` and `batch`. Open the dashboard through `kubectl port-forward -n serving svc/serving 8501:8501`. Never open a domain shown on screen.
 
 | Min | Show | Say |
