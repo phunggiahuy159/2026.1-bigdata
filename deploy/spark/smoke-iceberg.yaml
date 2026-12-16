@@ -13,7 +13,7 @@ spec:
   type: Python
   mode: cluster
   image: "@SPARK_IMAGE@"
-  imagePullPolicy: Never # image nạp vào kind bằng `make load-spark`
+  imagePullPolicy: "@PULL_POLICY@" # kind: Never (make load-spark); nhiều node: IfNotPresent
   sparkVersion: "3.5.9"
   mainApplicationFile: local:///opt/app/smoke_iceberg.py
   sparkConf:

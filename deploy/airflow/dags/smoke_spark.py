@@ -4,6 +4,7 @@ Chỉ để kiểm quyền và đường chạy Airflow -> Spark Operator. DAG t
 (orchestration/), dùng cùng cách tạo SparkApplication.
 """
 
+import os
 import time
 from datetime import datetime
 
@@ -11,7 +12,8 @@ from airflow.sdk import dag, task
 
 NAMESPACE = "spark"
 NAME = "airflow-smoke-pi"
-IMAGE = "bigd/spark:3.5.9-2"
+IMAGE = os.environ.get("SPARK_IMAGE", "bigd/spark:3.5.9-2")
+PULL_POLICY = os.environ.get("SPARK_PULL_POLICY", "Never")
 GROUP, VERSION, PLURAL = "sparkoperator.k8s.io", "v1beta2", "sparkapplications"
 
 
@@ -25,7 +27,7 @@ def _spec():
             "type": "Python",
             "mode": "cluster",
             "image": IMAGE,
-            "imagePullPolicy": "Never",
+            "imagePullPolicy": PULL_POLICY,
             "sparkVersion": "3.5.9",
             "mainApplicationFile": "local:///opt/spark/examples/src/main/python/pi.py",
             "arguments": ["2"],
