@@ -180,8 +180,10 @@ def test_mn_targets_use_only_own_kubeconfig():
     assert "config-mn" in out and "bigd-mn" in out
     kubeconfig = str(Path.home() / "bigd/kube/config")
     assert kubeconfig + " " not in out and not out.rstrip().endswith(kubeconfig)
+    nested = False  # dòng trong make con kế thừa KUBECONFIG của dòng gọi (kiểm ở test riêng)
     for line in out.splitlines():
-        if line.lstrip().startswith(("kubectl", "helm")):
+        nested = (nested or "Entering directory" in line) and "Leaving directory" not in line
+        if not nested and line.lstrip().startswith(("kubectl", "helm")):
             raise AssertionError(f"lệnh thiếu KUBECONFIG riêng: {line}")
     assert "kind create cluster" in out and "--kubeconfig" in out
     assert "--cluster" not in out and "kind delete cluster --name bigd " not in out
@@ -195,3 +197,69 @@ def test_mn_targets_use_only_own_kubeconfig():
     ):
         assert variable in deploy
     assert "kind load docker-image" in _make_n("mn-load") and "--name bigd-mn" in _make_n("mn-load")
+
+
+def test_node_pin_passes_spark_node_pin_to_airflow():
+    def env(*variables):
+        out = _make_n("deploy-airflow", *variables)
+        line = next(x for x in out.splitlines() if x.startswith("sed ") and "airflow.yaml" in x)
+        res = subprocess.run(
+            ["bash", "-c", line.split(" | kubectl apply")[0]],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        deployment = next(
+            d for d in yaml.safe_load_all(res.stdout) if d and d["kind"] == "Deployment"
+        )
+        return {
+            e["name"]: e["value"]
+            for e in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
+
+    assert env()["SPARK_NODE_PIN"] == "off"
+    assert env("NODE_PIN=on")["SPARK_NODE_PIN"] == "on"
+    assert env("NODE_PIN=on", "PROFILE=demo")["SPARK_PROFILE"] == "demo"
+
+
+def test_mn_targets_load_and_deploy_serving_on_own_cluster():
+    load = _make_n("mn-load")
+    assert "-f serving/Makefile load-serving KIND_CLUSTER=bigd-mn" in load
+    assert "kind load docker-image bigd/serving:" in load and "--name bigd-mn" in load
+    deploy = _make_n("mn-deploy")
+    line = next(x for x in deploy.splitlines() if "serving/Makefile" in x)
+    for part in (
+        "KUBECONFIG=" + str(Path.home() / "bigd/kube/config-mn"),
+        "deploy-serving",
+        "NODE_PIN=on",
+        "PULL_POLICY=IfNotPresent",
+        "KIND_CLUSTER=bigd-mn",
+    ):
+        assert part in line, part
+    # nạp image sau khi nền tảng (và Secret mongodb-app) đã có
+    assert deploy.index("deploy-collector") < deploy.index("serving/Makefile")
+
+
+def test_serving_secret_script_with_fake_kubectl(tmp_path):
+    """serving-secret đọc mongodb-app, không để mật khẩu trong argv, dùng KUBECTL từ môi trường."""
+    log = tmp_path / "calls.log"
+    fake = tmp_path / "kubectl"
+    fake.write_text(
+        '#!/usr/bin/env bash\necho "$@" >> "$FAKE_LOG"\n'
+        'case "$*" in\n'
+        '  "get namespace serving") exit 0;;\n'
+        '  "get secret serving -n serving -o name --ignore-not-found") exit 0;;\n'
+        '  *USERDB_USER*) printf "%s" "dXNlcg==";;\n'
+        '  *USERDB_PASSWORD*) printf "%s" "c2VjcmV0cHc=";;\n'
+        '  "create secret generic serving"*) ;;\n'
+        "esac\n"
+    )
+    fake.chmod(0o755)
+    env = {"PATH": "/usr/bin:/bin", "KUBECTL": str(fake), "FAKE_LOG": str(log)}
+    subprocess.run(
+        ["bash", str(ROOT / "serving/scripts/serving-secret.sh")], check=True, env=env, cwd=tmp_path
+    )
+    calls = log.read_text()
+    assert "create secret generic serving -n serving --from-env-file=" in calls
+    assert "secretpw" not in calls and "c2VjcmV0cHc=" not in calls

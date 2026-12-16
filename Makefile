@@ -65,7 +65,8 @@ PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED) $(DEMO_PREFILTER_SED))
 # Airflow: DAG scamradar_daily (P4) đọc SPARK_PROFILE và MIN_AVAILABLE_MB; ngưỡng demo theo RAM của VM batch (VM3 khoảng 3 GiB)
 DEMO_MIN_AVAILABLE_MB ?= 2048
 DEMO_AIRFLOW_SED = -e 's/{name: SPARK_PROFILE$(COMMA) value: "default"}/{name: SPARK_PROFILE$(COMMA) value: "demo"}/' -e 's/{name: MIN_AVAILABLE_MB$(COMMA) value: "8192"}/{name: MIN_AVAILABLE_MB$(COMMA) value: "$(DEMO_MIN_AVAILABLE_MB)"}/'
-PROFILE_AIRFLOW = $(if $(DEMO),$(DEMO_AIRFLOW_SED))
+PIN_AIRFLOW_SED = -e 's/{name: SPARK_NODE_PIN$(COMMA) value: "off"}/{name: SPARK_NODE_PIN$(COMMA) value: "on"}/'
+PROFILE_AIRFLOW = $(if $(DEMO),$(DEMO_AIRFLOW_SED)) $(if $(PINNED),$(PIN_AIRFLOW_SED))
 
 # Cụm thử nhiều node bigd-mn. LUÔN dùng kubeconfig riêng, không bao giờ ~/bigd/kube/config (cụm bigd).
 MN_CLUSTER := bigd-mn
@@ -286,14 +287,17 @@ mn-up:
 mn-down:
 	kind delete cluster --name $(MN_CLUSTER) --kubeconfig $(MN_KUBECONFIG)
 
-# Nạp image vào cả 3 node (không cần registry); chạy build-spark build-collector trước
+# Nạp image vào cả 3 node (không cần registry); chạy build-spark build-collector build-serving trước
+# (make -f serving/Makefile build-serving). Tag serving do serving/Makefile quyết định.
 mn-load:
 	kind load docker-image $(SPARK_IMAGE) $(COLLECTOR_IMAGE_NAME) --name $(MN_CLUSTER)
+	$(MAKE) -f serving/Makefile load-serving KIND_CLUSTER=$(MN_CLUSTER)
 
 # Nền tảng + stream-detect + collector trên cụm thử (đúng quy trình trong docs/deploy/multinode.md)
 mn-deploy:
 	$(MN_MAKE) deploy-core deploy-spark-operator secrets-stream-detect deploy-stream-detect \
 		deploy-certstream-server deploy-collector
+	KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) -f serving/Makefile deploy-serving NODE_PIN=on PULL_POLICY=IfNotPresent REGISTRY= KIND_CLUSTER=$(MN_CLUSTER)
 
 mn-status:
 	KUBECONFIG=$(MN_KUBECONFIG) kubectl get pods -A -o wide

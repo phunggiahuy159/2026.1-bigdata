@@ -58,6 +58,8 @@ spec:
             - {name: SPARK_PULL_POLICY, value: "@PULL_POLICY@"}
             # PROFILE=demo: SPARK_PROFILE=demo và MIN_AVAILABLE_MB theo RAM của VM batch (Makefile)
             - {name: SPARK_PROFILE, value: "default"}
+            # NODE_PIN=on: DAG ghim driver và executor vào node bigd.role/batch
+            - {name: SPARK_NODE_PIN, value: "off"}
             - {name: MIN_AVAILABLE_MB, value: "8192"}
             - {name: AIRFLOW__CORE__EXECUTOR, value: LocalExecutor}
             - {name: AIRFLOW__CORE__PARALLELISM, value: "2"}
