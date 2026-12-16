@@ -1,0 +1,38 @@
+# STORAGE=local-path (k3s): PVC động theo StorageClass local-path, không có PV tĩnh. Dữ liệu nằm ở
+# /var/lib/rancher/k3s/storage trên node chạy pod; ghim pod vào node (NODE_PIN=on) để PVC không đổi chỗ.
+# MinIO và Kafka tự tạo PVC (chart, Strimzi) nên không có ở đây.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: catalog-postgres-data
+  namespace: iceberg
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-data
+  namespace: data
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: data
+spec:
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
