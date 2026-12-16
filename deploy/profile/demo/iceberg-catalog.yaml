@@ -1,0 +1,17 @@
+# PROFILE=demo: Lakekeeper và PostgreSQL catalog nhỏ lại (chưa đo); job migrate chạy một lần nên giữ nguyên
+catalog:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+postgresql:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

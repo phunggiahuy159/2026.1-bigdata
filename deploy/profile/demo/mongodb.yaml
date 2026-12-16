@@ -1,0 +1,13 @@
+# PROFILE=demo: WiredTiger cache 0.25 GB, pod 512Mi (chưa đo)
+customConfig: |
+  storage:
+    wiredTiger:
+      engineConfig:
+        cacheSizeGB: 0.25
+resources:
+  requests:
+    cpu: 250m
+    memory: 384Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi

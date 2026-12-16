@@ -1,0 +1,11 @@
+# PROFILE=demo: maxmemory 128mb, pod 192Mi (chưa đo); vẫn volatile-lru, mọi khoá phải có TTL
+redisConfig: |
+  maxmemory 128mb
+  maxmemory-policy volatile-lru
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 192Mi

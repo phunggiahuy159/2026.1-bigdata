@@ -1,0 +1,17 @@
+# PROFILE=demo: controller 512Mi. Chỉ nộp một job một lúc (2 job cùng lúc từng làm 512Mi bị OOMKilled, exit 137)
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+webhook:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
