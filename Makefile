@@ -83,7 +83,7 @@ MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NO
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
-	deploy-collect-schedule collect-on collect-off
+	deploy-collect-schedule collect-on collect-off detect-latency
 
 help:
 	@echo "render-core    helm template cho Kafka, MinIO, catalog (không đụng cụm)"
@@ -101,6 +101,7 @@ help:
 	@echo "deploy-collect-schedule  áp CronJob bật 01:00 và tắt 07:00 (giờ VN) cho certstream-server và collector (đụng cụm)"
 	@echo "collect-on     bật tay certstream-server và collector (đụng cụm)"
 	@echo "collect-off    tắt tay certstream-server và collector, về 0 replica (đụng cụm)"
+	@echo "detect-latency p50/p95/max độ trễ chứng chỉ -> alerts.v1, chỉ đọc; DETECT_MINUTES=15 DETECT_END=now|latest"
 	@echo "deploy-stream-bronze  áp SparkApplication stream_bronze (Kafka ct.raw -> bronze.ct_certs) (đụng cụm)"
 	@echo "deploy-bronze-maintenance  áp ScheduledSparkApplication dọn bronze hằng ngày (đụng cụm)"
 	@echo "bronze-size    in dung lượng bronze, checkpoint và Kafka trên đĩa (chỉ đọc, đụng cụm)"
@@ -257,6 +258,12 @@ collect-on:
 
 collect-off:
 	kubectl scale --replicas=0 -n ingestion deployment/collector deployment/certstream-server
+
+# Chỉ đọc alerts.v1 (kubectl exec vào broker); KUBECONFIG tuỳ chọn như mọi target. DETECT_END=latest cho dữ liệu cũ
+DETECT_MINUTES ?= 15
+DETECT_END ?= now
+detect-latency:
+	PYTHONPATH=.:libs python3 -m jobs.stream_detect.bench.detect_latency --minutes $(DETECT_MINUTES) --end $(DETECT_END)
 
 deploy-stream-bronze:
 	kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
