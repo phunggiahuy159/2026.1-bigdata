@@ -1,0 +1,9 @@
+# Chỉ cho cụm thử bigd-mn: kind đã có provisioner rancher.io/local-path (StorageClass `standard`);
+# thêm class tên local-path để STORAGE=local-path chạy giống k3s (k3s tự có class này).
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-path
+provisioner: rancher.io/local-path
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer

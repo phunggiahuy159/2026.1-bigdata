@@ -22,7 +22,7 @@ COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 # Nhiều node (k3s), mọi biến mặc định giữ kind như cũ. Xem docs/deploy/multinode.md.
 #   STORAGE=local-path   PVC động của k3s thay PV hostPath tĩnh (bigd-data)
 #   KAFKA_REPLICAS=3     3 broker, replication factor 3, min.insync.replicas 2
-#   NODE_PIN=on          nodeSelector theo nhãn role: storage, serving, streaming, batch
+#   NODE_PIN=on          nodeSelector theo nhãn bigd.role/<vai>=true (storage, serving, streaming, batch; một node mang được nhiều vai)
 STORAGE ?= bigd-data
 KAFKA_REPLICAS ?= 1
 NODE_PIN ?= off
@@ -33,7 +33,7 @@ HELM_CATALOG_EXTRA = $(call PROFILE_VALUES,iceberg-catalog) $(if $(PINNED),-f de
 HELM_MONGO_EXTRA = $(call PROFILE_VALUES,mongodb) $(if $(PINNED),-f deploy/pin/mongodb.yaml)
 HELM_REDIS_EXTRA = $(call PROFILE_VALUES,redis) $(if $(PINNED),-f deploy/pin/redis.yaml)
 # affinity ghi trên một dòng (flow YAML) để chèn bằng sed; PodTemplate của Strimzi không có nodeSelector
-AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: role, operator: In, values: [$(1)]}]}]}}}
+AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: bigd.role/$(1), operator: Exists}]}]}}}
 KAFKA_LOCAL_SED = -e 's/^    class: bigd-data$$/    class: local-path/' -e '/^    selector:$$/$(COMMA)/^      bigd.volume: kafka$$/d'
 SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LOCAL_PATH),$(KAFKA_LOCAL_SED)) \
 	$(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/' \
@@ -42,10 +42,10 @@ SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LOCAL_PATH),$(KAFKA
 	$(if $(PINNED),-e '/^  roles: /a\  template:\n    pod:\n      affinity: $(call AFFINITY,storage)' -e '/^  kafkaExporter:$$/a\    template:\n      pod:\n        affinity: $(call AFFINITY,storage)')
 SED_TOPICS = sed -e '' $(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/')
 # Ghim SparkApplication: spec.nodeSelector; job của P2-P5 gọi `$(SED_IMAGE) $(PIN_STREAMING)` hoặc `$(PIN_BATCH)`
-PIN_STREAMING = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    role: streaming')
-PIN_BATCH = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    role: batch')
-PIN_BATCH_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        role: batch')
-PIN_SERVING_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        role: serving')
+PIN_STREAMING = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    bigd.role/streaming: "true"')
+PIN_BATCH = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    bigd.role/batch: "true"')
+PIN_BATCH_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/batch: "true"')
+PIN_SERVING_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/serving: "true"')
 
 # PROFILE=demo: cấu hình cho máy ít RAM (tổng khoảng 8 GiB cho phần luôn chạy). Mặc định `default` giữ như cũ.
 # Giá trị chưa đo trên cụm; số đo thật làm ở bước chạy thử trên kind nhiều node. Xem docs/deploy/multinode.md.
@@ -61,10 +61,16 @@ DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memoryOverhead: 1g\b/memoryOverh
 PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED))
 PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED))
 
+# Cụm thử nhiều node bigd-mn. LUÔN dùng kubeconfig riêng, không bao giờ ~/bigd/kube/config (cụm bigd).
+MN_CLUSTER := bigd-mn
+MN_KUBECONFIG := $(HOME)/bigd/kube/config-mn
+MN_MIN_AVAILABLE_KB := 14000000
+MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NODE_PIN=on PULL_POLICY=IfNotPresent KIND_CLUSTER=$(MN_CLUSTER)
+
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	report push-images build-spark load-spark deploy-spark-operator smoke-spark \
+	mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -256,3 +262,30 @@ bronze-size:
 	@echo "$$(date -u +%FT%TZ) warehouse_kb=$$(kubectl exec -n minio deploy/minio -- du -sk /export/warehouse | cut -f1)" \
 		"checkpoints_kb=$$(kubectl exec -n minio deploy/minio -- du -sk /export/checkpoints | cut -f1)" \
 		"kafka_kb=$$(kubectl exec -n kafka bigd-kafka-broker-0 -- du -sk /var/lib/kafka/data | cut -f1)"
+
+# --- Cụm thử nhiều node (kind, 1 control-plane + 2 worker) ---
+mn-up:
+	@avail=$$(awk '/^MemAvailable:/ {print $$2}' /proc/meminfo); \
+	if [ "$$avail" -lt $(MN_MIN_AVAILABLE_KB) ]; then \
+		echo "MemAvailable $$avail kB < $(MN_MIN_AVAILABLE_KB) kB: không tạo cụm $(MN_CLUSTER)"; exit 1; fi
+	@if kind get clusters 2>/dev/null | grep -qx $(MN_CLUSTER); then echo "cụm $(MN_CLUSTER) đã có"; exit 1; fi
+	mkdir -p $(dir $(MN_KUBECONFIG))
+	kind create cluster --name $(MN_CLUSTER) --config deploy/kind/bigd-mn.yaml --kubeconfig $(MN_KUBECONFIG) --wait 5m
+	KUBECONFIG=$(MN_KUBECONFIG) kubectl taint nodes --all node-role.kubernetes.io/control-plane- || true
+	KUBECONFIG=$(MN_KUBECONFIG) kubectl apply -f deploy/kind/local-path-storageclass.yaml
+	KUBECONFIG=$(MN_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch
+
+mn-down:
+	kind delete cluster --name $(MN_CLUSTER) --kubeconfig $(MN_KUBECONFIG)
+
+# Nạp image vào cả 3 node (không cần registry); chạy build-spark build-collector trước
+mn-load:
+	kind load docker-image $(SPARK_IMAGE) $(COLLECTOR_IMAGE_NAME) --name $(MN_CLUSTER)
+
+# Nền tảng + stream-detect + collector trên cụm thử (đúng quy trình trong docs/deploy/multinode.md)
+mn-deploy:
+	$(MN_MAKE) deploy-core deploy-spark-operator secrets-stream-detect deploy-stream-detect \
+		deploy-certstream-server deploy-collector
+
+mn-status:
+	KUBECONFIG=$(MN_KUBECONFIG) kubectl get pods -A -o wide

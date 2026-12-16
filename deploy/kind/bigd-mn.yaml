@@ -1,0 +1,28 @@
+# Cụm thử nhiều node tên bigd-mn (make mn-up): 1 control-plane và 2 worker, nhãn theo phương án 3 VM
+# trong docs/deploy/multinode.md. Không mount thư mục dữ liệu của máy chủ; PVC dùng StorageClass local-path
+# (deploy/kind/local-path-storageclass.yaml), dữ liệu nằm trong container node và mất khi mn-down.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane # VM1: k3s server và storage; bỏ taint để chạy pod
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          taints: []
+          kubeletExtraArgs:
+            node-labels: "bigd.role/storage=true"
+  - role: worker # VM2: streaming và serving
+    kubeadmConfigPatches:
+      - |
+        kind: JoinConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "bigd.role/streaming=true,bigd.role/serving=true"
+  - role: worker # VM3: batch
+    kubeadmConfigPatches:
+      - |
+        kind: JoinConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "bigd.role/batch=true"

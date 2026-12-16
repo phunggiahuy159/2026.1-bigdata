@@ -23,7 +23,7 @@ Yêu cầu của thầy: demo trên ít nhất 2 máy vật lý với nhiều VM
    `curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --node-ip <ip-ts> --advertise-address <ip-ts> --flannel-iface tailscale0" sh -`
 3. Lấy token ở `/var/lib/rancher/k3s/server/node-token`.
 4. VM2–VM4: `INSTALL_K3S_EXEC="agent --node-ip <ip-ts> --flannel-iface tailscale0" K3S_URL=https://<ip-server-ts>:6443 K3S_TOKEN=<token> sh -`.
-5. Gắn nhãn để ghim pod: `kubectl label node <vm2> role=streaming`, tương tự `storage`, `serving`, `batch`.
+5. Gắn nhãn để ghim pod, mỗi vai một khoá nên một node mang được nhiều vai: `kubectl label node <vm2> bigd.role/streaming=true bigd.role/serving=true`, tương tự `bigd.role/storage=true`, `bigd.role/batch=true`.
 
 ## Image và registry
 
@@ -64,31 +64,32 @@ make deploy-core STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on
 | --- | --- | --- | --- |
 | `STORAGE` | `bigd-data` | `local-path` | `deploy-storage` áp `deploy/storage/local-path.yaml` (3 PVC động: catalog-postgres 5Gi, mongodb 20Gi, redis 2Gi) thay PV hostPath. MinIO thêm `--set persistence.storageClass=local-path --set persistence.volumeName=null`. Kafka đổi `class: local-path` và bỏ `selector` của PV tĩnh |
 | `KAFKA_REPLICAS` | `1` | `3` | 3 broker; `default.replication.factor`, `offsets.topic.replication.factor`, `transaction.state.log.replication.factor` = 3; `min.insync.replicas` và `transaction.state.log.min.isr` = 2; KafkaTopic `replicas` = 3 |
-| `NODE_PIN` | `off` | `on` | nodeSelector theo nhãn `role` (bảng dưới) |
+| `NODE_PIN` | `off` | `on` | nodeSelector theo nhãn `bigd.role/<vai>=true` (bảng dưới) |
 
 Kafka và topic được sửa bằng `sed` lúc apply (`SED_KAFKA`, `SED_TOPICS` trong Makefile), nên file nguồn không đổi
 và `ingestion/kafka/topics.yaml` của P2 vẫn nguyên. Với `local-path`, PVC gắn vào node đầu tiên chạy pod, nên bật `NODE_PIN=on`
 để pod không rời node chứa dữ liệu. Không dùng 3 broker khi VM1 chỉ có 5 GB: mỗi broker request 3 GiB, cần thêm VM hoặc
 giảm request.
 
-Nhãn node và pod được ghim (`kubectl label node <vm> role=<giá trị>`):
+Nhãn node và pod được ghim. Mỗi vai một khoá `bigd.role/<vai>` với giá trị `true` (`kubectl label node <vm> bigd.role/<vai>=true`),
+nên node có thể mang nhiều vai (VM2 vừa `streaming` vừa `serving`). Kafka dùng affinity `Exists` trên khoá đó, các pod khác dùng nodeSelector:
 
-| `role` | Pod | Cách ghim |
+| Nhãn | Pod | Cách ghim |
 | --- | --- | --- |
-| `storage` | Kafka (broker, kafkaExporter), MinIO, Lakekeeper, PostgreSQL catalog | `affinity` trong KafkaNodePool/kafkaExporter (Strimzi không có nodeSelector); `deploy/pin/minio.yaml`, `deploy/pin/iceberg-catalog.yaml` |
-| `serving` | MongoDB, Redis, collector, Streamlit | `deploy/pin/mongodb.yaml`, `redis.yaml`; collector qua `PIN_SERVING_POD` |
-| `streaming` | SparkApplication stream (`stream-detect`, `stream-bronze`) | `spec.nodeSelector` qua `PIN_STREAMING` |
-| `batch` | SparkApplication batch/ML, smoke, Airflow | `spec.nodeSelector` qua `PIN_BATCH`; Airflow qua `PIN_BATCH_POD` |
+| `bigd.role/storage` | Kafka (broker, kafkaExporter), MinIO, Lakekeeper, PostgreSQL catalog | `affinity` trong KafkaNodePool/kafkaExporter (Strimzi không có nodeSelector); `deploy/pin/minio.yaml`, `deploy/pin/iceberg-catalog.yaml` |
+| `bigd.role/serving` | MongoDB, Redis, collector, Streamlit | `deploy/pin/mongodb.yaml`, `redis.yaml`; collector qua `PIN_SERVING_POD` |
+| `bigd.role/streaming` | SparkApplication stream (`stream-detect`, `stream-bronze`) | `spec.nodeSelector` qua `PIN_STREAMING` |
+| `bigd.role/batch` | SparkApplication batch/ML, smoke, Airflow | `spec.nodeSelector` qua `PIN_BATCH`; Airflow qua `PIN_BATCH_POD` |
 
 Kiểm đã làm (không đụng cụm): `make -n` với mặc định ra lệnh như cũ, trừ các `sed -e ''` không đổi nội dung;
-`helm template` MinIO, Lakekeeper (Deployment, PostgreSQL, Job), MongoDB, Redis đều có `nodeSelector` đúng role khi dùng `deploy/pin/*.yaml`;
+`helm template` MinIO, Lakekeeper (Deployment, PostgreSQL, Job), MongoDB, Redis đều có `nodeSelector` đúng nhãn khi dùng `deploy/pin/*.yaml`;
 test trong `tests/deploy/test_multinode.py` chạy phần `sed` của từng target và đọc lại YAML.
 
 **Việc tiếp theo cho chủ từng thư mục** (chưa làm, ngoài phạm vi P1):
 
 - P2: `deploy-stream-bronze`, `deploy-bronze-maintenance` thêm `$(PIN_STREAMING)` (bronze-maintenance dùng `$(PIN_BATCH)`) cạnh `$(SED_IMAGE)`; collector đã ghim bằng Makefile.
 - P3, P4, P5: các target `deploy-*` của job gọi `$(SED_IMAGE) $(PIN_STREAMING)` hoặc `$(PIN_BATCH)` (job batch, ML, graph).
-- P5: Deployment Streamlit thêm `nodeSelector: {role: serving}` (hoặc `sed $(PIN_SERVING_POD)` ở target deploy).
+- P5: Deployment Streamlit thêm `nodeSelector: {bigd.role/serving: "true"}` (hoặc `sed $(PIN_SERVING_POD)` ở target deploy).
 - Trong `SparkApplication`, `spec.nodeSelector` áp cho driver và executor; chưa kiểm trên cụm thật.
 
 ## Máy ít RAM: PROFILE=demo
@@ -136,15 +137,49 @@ nên chưa làm mặc định.
 
 | VM | Vai | Chạy (giới hạn) | Tổng |
 | --- | --- | --- | --- |
-| VM1 | k3s server và storage (`role=storage`) | Strimzi 384, Kafka 1024, kafka-exporter 128, topic operator 256, MinIO 512, Lakekeeper 256, PostgreSQL 256, Spark Operator 512 + 256 | khoảng 3,5 GiB |
-| VM2 | streaming và serving (`role=streaming`, `role=serving`) | MongoDB 512, Redis 192, `stream-detect` 2688; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,3 GiB, 6,3 GiB khi bật `stream-bronze` (3072) |
-| VM3 | batch (`role=batch`) | một job batch (driver 768m + 384m, executor 768m + 1g) 2,9 GiB | 2,9 GiB khi chạy |
+| VM1 | k3s server và storage (`bigd.role/storage`) | Strimzi 384, Kafka 1024, kafka-exporter 128, topic operator 256, MinIO 512, Lakekeeper 256, PostgreSQL 256, Spark Operator 512 + 256 | khoảng 3,5 GiB |
+| VM2 | streaming và serving (`bigd.role/streaming`, `bigd.role/serving`) | MongoDB 512, Redis 192, `stream-detect` 2688; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 3,3 GiB, 6,3 GiB khi bật `stream-bronze` (3072) |
+| VM3 | batch (`bigd.role/batch`) | một job batch (driver 768m + 384m, executor 768m + 1g) 2,9 GiB | 2,9 GiB khi chạy |
 
 Cộng giới hạn của VM1 và VM2 là 6,8 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
 nếu các VM còn rất ít dư; cần đo thật. Kubelet và k3s mỗi VM cũng tốn RAM, chưa đo.
 
 Chỉ bật khi trình diễn: `stream-bronze` (+3,0 GiB; thiếu nó thì `ct.raw` không được ghi vào Iceberg bronze), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
 (`make deploy-monitoring`, 0,9 GiB tổng limit), thu thập CT (`make collect-on`).
+
+## Chạy thử nhiều node trên kind (cụm bigd-mn)
+
+Cụm thử `bigd-mn` gồm 1 control-plane và 2 worker, nhãn giống phương án 3 VM (`deploy/kind/bigd-mn.yaml`):
+control-plane bỏ taint và mang `bigd.role/storage`; worker 1 mang `streaming` và `serving`; worker 2 mang `batch`.
+StorageClass `local-path` (`deploy/kind/local-path-storageclass.yaml`, provisioner `rancher.io/local-path` có sẵn trong kind)
+chỉ có ở cụm thử, để `STORAGE=local-path` chạy như trên k3s.
+
+**An toàn:** mọi target `mn-*` dùng kubeconfig riêng `~/bigd/kube/config-mn` (`kind --kubeconfig`, `KUBECONFIG=` cho kubectl và helm).
+Không đụng cụm `bigd` và `~/bigd/kube/config`. Khi gõ tay lệnh kubectl, luôn đặt `KUBECONFIG=~/bigd/kube/config-mn` ngay trước lệnh
+(không `export` cho cả phiên) để lỡ quên thì lệnh không rơi sang cụm khác.
+
+| Target | Việc |
+| --- | --- |
+| `make mn-up` | kiểm `MemAvailable` ≥ 14 GB (nhỏ hơn thì không tạo), tạo cụm, bỏ taint, thêm StorageClass `local-path` |
+| `make build-spark build-collector mn-load` | nạp image vào cả 3 node bằng `kind load` (không cần registry) |
+| `make mn-deploy` | `deploy-core deploy-spark-operator secrets-stream-detect deploy-stream-detect deploy-certstream-server deploy-collector` với `PROFILE=demo STORAGE=local-path NODE_PIN=on PULL_POLICY=IfNotPresent` |
+| `make mn-status` | `kubectl get pods -A -o wide` trên cụm thử |
+| `make mn-down` | xoá cụm `bigd-mn` |
+
+Quy trình thử (làm khi monitor cho phép; mọi bước dưới chưa chạy):
+
+1. `make mn-up`, rồi `make build-spark build-collector mn-load`.
+2. `make mn-deploy` (tương đương `deploy-core` với `PROFILE=demo STORAGE=local-path NODE_PIN=on`, thêm Spark Operator, `stream-detect`, certstream-server và collector). Cần `.env` cho `make secrets`.
+3. Bật thu thập: `KUBECONFIG=~/bigd/kube/config-mn make collect-on`, để chạy khoảng 10 phút.
+4. Đo RAM từng node: `docker stats --no-stream bigd-mn-control-plane bigd-mn-worker bigd-mn-worker2`; so với bảng 3 VM (VM1 khoảng 3,5 GiB, VM2 khoảng 3,3 GiB, theo giới hạn) và `docker stats` toàn máy.
+5. Kiểm pod nằm đúng node: `make mn-status` (cột NODE): Kafka, MinIO, Lakekeeper, PostgreSQL ở `bigd-mn-control-plane`; MongoDB, Redis, collector, driver và executor `stream-detect` ở `bigd-mn-worker`.
+6. Kiểm có cảnh báo vào MongoDB (chạy trong pod, mật khẩu không in ra):
+   `KUBECONFIG=~/bigd/kube/config-mn kubectl exec -n data statefulset/mongodb -- sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"scamradar\").domains.countDocuments()"'`
+   (tên database `scamradar` theo `deploy/mongodb/values.yaml`; số lớn hơn 0 là có dữ liệu, lấy mẫu chỉ in domain dạng vô hiệu hoá khi ghi vào báo cáo).
+7. `make mn-down`.
+
+Ghi vào `docs/benchmarks/scaling.md` số `docker stats` theo node, pod nào bị OOMKilled hoặc Pending, và thời gian từ `mn-up` đến khi `stream-detect` chạy.
+Hạn chế của cách thử này: các node là container trên cùng một máy nên không đo được độ trễ mạng giữa máy; `stream-bronze`, Airflow và Grafana không bật (chỉ khi trình diễn).
 
 ## Việc còn lại
 

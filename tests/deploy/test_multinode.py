@@ -93,21 +93,19 @@ def test_node_pin_adds_role_selectors():
         term = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"][
             "nodeSelectorTerms"
         ][0]
-        assert term["matchExpressions"] == [
-            {"key": "role", "operator": "In", "values": ["storage"]}
-        ]
+        assert term["matchExpressions"] == [{"key": "bigd.role/storage", "operator": "Exists"}]
     smoke = _rendered("smoke-spark", "NODE_PIN=on")[0]
-    assert smoke["spec"]["nodeSelector"] == {"role": "batch"}
+    assert smoke["spec"]["nodeSelector"] == {"bigd.role/batch": "true"}
     detect = _rendered("deploy-stream-detect", "NODE_PIN=on")[0]
-    assert detect["spec"]["nodeSelector"] == {"role": "streaming"}
+    assert detect["spec"]["nodeSelector"] == {"bigd.role/streaming": "true"}
     collector = [
         d for d in _rendered("deploy-collector", "NODE_PIN=on") if d["kind"] == "Deployment"
     ][0]
-    assert collector["spec"]["template"]["spec"]["nodeSelector"] == {"role": "serving"}
+    assert collector["spec"]["template"]["spec"]["nodeSelector"] == {"bigd.role/serving": "true"}
     airflow = [d for d in _rendered("deploy-airflow", "NODE_PIN=on") if d["kind"] == "Deployment"][
         0
     ]
-    assert airflow["spec"]["template"]["spec"]["nodeSelector"] == {"role": "batch"}
+    assert airflow["spec"]["template"]["spec"]["nodeSelector"] == {"bigd.role/batch": "true"}
 
 
 @pytest.mark.parametrize(
@@ -122,7 +120,7 @@ def test_node_pin_adds_role_selectors():
 def test_pin_values_files_use_role_labels(name, role):
     values = yaml.safe_load((ROOT / f"deploy/pin/{name}.yaml").read_text())
     selectors = [v for p, v in _find(values) if p[-1] == "nodeSelector"]
-    assert selectors and all(s == {"role": role} for s in selectors)
+    assert selectors and all(s == {f"bigd.role/{role}": "true"} for s in selectors)
     assert f"-f deploy/pin/{name}.yaml" in _make_n(
         {
             "minio": "deploy-minio",
@@ -153,4 +151,47 @@ def test_helm_template_with_multinode_values():
         pytest.skip("chưa có repo chart minio")
     assert result.returncode == 0, result.stderr
     assert 'storageClassName: "local-path"' in result.stdout and "volumeName" not in result.stdout
-    assert "role: storage" in result.stdout
+    assert 'bigd.role/storage: "true"' in result.stdout
+
+
+def test_kind_multinode_config_labels_and_storageclass():
+    config = yaml.safe_load((ROOT / "deploy/kind/bigd-mn.yaml").read_text())
+    roles = [n["role"] for n in config["nodes"]]
+    assert roles == ["control-plane", "worker", "worker"]
+    labels = []
+    for node in config["nodes"]:
+        patch = yaml.safe_load(node["kubeadmConfigPatches"][0])
+        labels.append(set(patch["nodeRegistration"]["kubeletExtraArgs"]["node-labels"].split(",")))
+    assert labels == [
+        {"bigd.role/storage=true"},
+        {"bigd.role/streaming=true", "bigd.role/serving=true"},
+        {"bigd.role/batch=true"},
+    ]
+    assert (
+        yaml.safe_load(config["nodes"][0]["kubeadmConfigPatches"][0])["nodeRegistration"]["taints"]
+        == []
+    )
+    sc = yaml.safe_load((ROOT / "deploy/kind/local-path-storageclass.yaml").read_text())
+    assert sc["metadata"]["name"] == "local-path" and sc["provisioner"] == "rancher.io/local-path"
+
+
+def test_mn_targets_use_only_own_kubeconfig():
+    out = _make_n("mn-up") + _make_n("mn-down") + _make_n("mn-deploy") + _make_n("mn-status")
+    assert "config-mn" in out and "bigd-mn" in out
+    kubeconfig = str(Path.home() / "bigd/kube/config")
+    assert kubeconfig + " " not in out and not out.rstrip().endswith(kubeconfig)
+    for line in out.splitlines():
+        if line.lstrip().startswith(("kubectl", "helm")):
+            raise AssertionError(f"lệnh thiếu KUBECONFIG riêng: {line}")
+    assert "kind create cluster" in out and "--kubeconfig" in out
+    assert "--cluster" not in out and "kind delete cluster --name bigd " not in out
+    assert "MemAvailable" in _make_n("mn-up") and "14000000" in _make_n("mn-up")
+    deploy = _make_n("mn-deploy")
+    for variable in (
+        "PROFILE=demo",
+        "STORAGE=local-path",
+        "NODE_PIN=on",
+        "PULL_POLICY=IfNotPresent",
+    ):
+        assert variable in deploy
+    assert "kind load docker-image" in _make_n("mn-load") and "--name bigd-mn" in _make_n("mn-load")
