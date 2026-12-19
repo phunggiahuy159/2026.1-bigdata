@@ -6,7 +6,21 @@ ScamRadar VN is organised as a Lambda architecture. Public Certificate Transpare
 
 We did not choose a pure Kappa design (one streaming job and replay from Kafka) for three reasons that come from the measurements in this project. Kafka keeps \texttt{ct.raw} for at most 48 hours and at most 768~MiB per partition (\path{ingestion/kafka/topics.yaml}, lines 18--20), so the log cannot serve as the system of record; the immutable record is the Iceberg table \path{bronze.ct_certs}. The campaign graph (GraphFrames connected components) and the supervised model need all domains of a day or more at once, which is a batch computation (\path{docs/benchmarks/batch.md}, section A). And one streaming core sustains only about 10--30 certificates per second while the live feed carries about 320 per second (\path{docs/benchmarks/streaming.md}; \path{docs/benchmarks/ingestion.md}, collector table), so the real-time path is deliberately a lighter approximation that batch later corrects.
 
-Table~\ref{tab:layers} maps the layers to the components that implement them. The whole system runs on one single-node Kubernetes cluster (kind, cluster name \texttt{bigd}) on a shared server with 12 threads and 30~GB of RAM; Section~\ref{sec:env} describes the environment and Section~\ref{sec:deploy} how it is deployed and monitored.
+Table~\ref{tab:layers} maps the layers to the components that implement them. The system was developed on a single-node Kubernetes cluster (kind, cluster name \texttt{bigd}) on a shared server with 12 threads and 30~GB of RAM; the demonstration runs on a three-VM k3s cluster whose node roles are fixed by labels (Table~\ref{tab:vmroles}). Section~\ref{sec:env} describes both environments and Section~\ref{sec:deploy} how they are deployed and monitored.
+
+\begin{table}[H]
+\centering\small
+\caption{Node roles of the three-VM demonstration cluster (label \texttt{bigd.role/*}; \texttt{docs/deploy/multinode.md}).}\label{tab:vmroles}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Node} & \textbf{Labels} & \textbf{What runs there}\\
+\midrule
+Storage VM & storage, kafka & MinIO, Lakekeeper and PostgreSQL, \texttt{certstream-server}, the operators, one Kafka broker\\
+Batch VM & batch, streaming, stream-exec, kafka & Spark executors of the streaming jobs, the batch jobs, one Kafka broker\\
+Serving VM & streaming, serving, kafka & MongoDB, Redis, Streamlit, the collector, the \path{stream_detect} driver, one Kafka broker\\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \begin{table}[H]
 \centering\small
