@@ -1,6 +1,10 @@
 """Điểm vào: spark-submit jobs/stream_detect/job.py (cấu hình qua biến môi trường).
 
-Các truy vấn streaming từ cùng ct.raw, mỗi truy vấn một checkpoint riêng dưới CHECKPOINT_BASE
+Chấm điểm MỘT lần: truy vấn `score` đọc ct.raw (parse, dedupe, tách tên, prefilter, chấm điểm, lọc
+MIN_SCORE) rồi ghi Kafka SCORED_TOPIC (mặc định ct.scored); alerts, counts, totals đọc ct.scored.
+Kafka sink là at-least-once: dòng có thể trùng sau khi khôi phục; alerts khử trùng nhờ state theo
+domain, counts khử trùng (sha256, brand_id) trong watermark nên chỉ đếm trùng khi bản trùng đến
+sau khi state đã bị dọn. Các truy vấn mỗi truy vấn một checkpoint riêng dưới CHECKPOINT_BASE
 (đổi output mode thì phải dùng checkpoint mới). Ba output mode, mỗi mode một việc:
   alerts  (APPEND, applyInPandasWithState): mỗi dòng là một cảnh báo đã chốt, không bao giờ bị sửa,
           nên append; chỉ domain mới hoặc điểm tăng -> Kafka alerts.v1 + MongoDB + Redis top.
@@ -12,6 +16,7 @@ Các truy vấn streaming từ cùng ct.raw, mỗi truy vấn một checkpoint r
 Biến môi trường:
   KAFKA_BOOTSTRAP     mặc định bigd-kafka-kafka-bootstrap.kafka.svc:9092
   KAFKA_TOPIC         mặc định ct.raw;  ALERTS_TOPIC mặc định alerts.v1
+  SCORED_TOPIC        mặc định ct.scored (topic trung gian, do P1 tạo)
   MONGODB_URI         bắt buộc (Secret);  MONGODB_DB mặc định scamradar
   REDIS_URL           bắt buộc (Secret);  REDIS_DB tuỳ chọn thay số db cuối URL (chỉ khi đo)
   MONGO_COLL_PREFIX   tiền tố tên collection (chỉ khi đo, để không ghi vào alerts/domains thật)
@@ -33,7 +38,14 @@ from pyspark.sql import functions as F
 
 from jobs.stream_detect import sink
 from jobs.stream_detect.state import track_domains
-from jobs.stream_detect.transform import dedupe_certs, explode_names, parse_ct_raw, score_names
+from jobs.stream_detect.transform import (
+    dedupe_certs,
+    explode_names,
+    parse_ct_raw,
+    parse_scored,
+    score_names,
+    to_scored_records,
+)
 
 JOB_NAME = "stream_detect"
 
@@ -60,8 +72,14 @@ def scored_stream(
     min_score,
     prefilter_regex=None,
 ):
+    """ct.raw -> dòng đã chấm điểm (dùng cho truy vấn score)."""
     certs = dedupe_certs(parse_ct_raw(read_kafka(spark, bootstrap, topic)), watermark)
     return score_names(explode_names(certs), brands_bc, min_score, prefilter_regex)
+
+
+def read_scored(spark: SparkSession, bootstrap: str, topic: str, watermark):
+    """ct.scored -> dòng đã chấm điểm, có watermark (alerts, counts, totals)."""
+    return parse_scored(read_kafka(spark, bootstrap, topic), watermark)
 
 
 def counts_stream(scored):
@@ -130,7 +148,19 @@ def main() -> None:
         pre = build_prefilter_regex(brands_bc.value)  # mặc định tắt: giữ hành vi cũ
     rule_version = f"core-{scamradar_core.__version__}"
 
-    scored = scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score, pre)
+    scored_topic = os.environ.get("SCORED_TOPIC", "ct.scored")
+    score_q = (
+        to_scored_records(
+            scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score, pre)
+        )
+        .writeStream.format("kafka")
+        .option("kafka.bootstrap.servers", bootstrap)
+        .option("topic", scored_topic)
+        .option("checkpointLocation", f"{base}/score")
+        .trigger(processingTime=trigger)
+        .start()
+    )
+    scored = read_scored(spark, bootstrap, scored_topic, watermark)
     alerts = (
         track_domains(scored, rule_version, ttl_ms)
         .writeStream.outputMode("append")
@@ -144,7 +174,7 @@ def main() -> None:
         .start()
     )
     counts = (
-        counts_stream(scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score, pre))
+        counts_stream(read_scored(spark, bootstrap, scored_topic, watermark))
         .writeStream.outputMode("update")
         .foreachBatch(
             lambda df, i: print(
@@ -155,12 +185,10 @@ def main() -> None:
         .trigger(processingTime=trigger)
         .start()
     )
-    queries = [alerts, counts]
+    queries = [score_q, alerts, counts]
     if os.environ.get("ENABLE_TOTALS") == "1":
         queries.append(
-            totals_stream(
-                scored_stream(spark, bootstrap, topic, brands_bc, watermark, min_score, pre)
-            )
+            totals_stream(read_scored(spark, bootstrap, scored_topic, watermark))
             .writeStream.outputMode("complete")
             .foreachBatch(print_totals)
             .option("checkpointLocation", f"{base}/totals")
