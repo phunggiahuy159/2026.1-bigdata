@@ -7,7 +7,7 @@
 \label{sec:env}
 \begingroup\emergencystretch=3em
 
-\paragraph{Host and cluster.} Everything runs on one shared server (12 threads, 30~GB of RAM, Linux kernel 7.0, Docker 29.9) inside a single-node kind cluster named \texttt{bigd} (Kubernetes v1.37.0, node \texttt{bigd-control-plane}). The server also hosts an unrelated project, so the team reserves 4~GiB for the operating system and kind and plans the remaining 26~GiB (Table~\ref{tab:budget}). The directory \path{~/bigd/data} is mounted into the kind node as \path{/bigd-data}; all persistent volumes live there so that data survive deleting a pod or the cluster definition. The host kernel matters: MongoDB 8.3.13 refuses to start on kernels 6.19 and newer (MongoDB ticket SERVER-121912), so the cluster runs 8.3.18 (\path{deploy/mongodb/values.yaml}).
+\paragraph{Host and cluster (development).} Development and the measurements of 11--13 December ran on one shared server (12 threads, 30~GB of RAM, Linux kernel 7.0, Docker 29.9) inside a single-node kind cluster named \texttt{bigd} (Kubernetes v1.37.0, node \texttt{bigd-control-plane}). The server also hosts an unrelated project, so the team reserves 4~GiB for the operating system and kind and plans the remaining 26~GiB (Table~\ref{tab:budget}); the demonstration cluster is described below. The directory \path{~/bigd/data} is mounted into the kind node as \path{/bigd-data}; all persistent volumes live there so that data survive deleting a pod or the cluster definition. The host kernel matters: MongoDB 8.3.13 refuses to start on kernels 6.19 and newer (MongoDB ticket SERVER-121912), so the cluster runs 8.3.18 (\path{deploy/mongodb/values.yaml}).
 
 \paragraph{Namespaces and storage.} Services are separated by namespace (Table~\ref{tab:namespaces}). Storage uses a StorageClass \texttt{bigd-data} without a provisioner and with reclaim policy \texttt{Retain}, and statically declared hostPath volumes (\path{deploy/storage/bigd-data.yaml}). The default \texttt{standard} class of kind writes into the node's own filesystem and is not used. The nominal sizes in Table~\ref{tab:namespaces} are upper bounds, not reservations: the disk had 65~GB free (86\% used) when this report was written, so retention is set from measurements. \path{ct.raw} is capped at 768~MiB per partition plus one 128~MiB segment, i.e.\ 5.25~GiB for six partitions, because at about 287~bytes per certificate after zstd and 320 certificates per second a 48-hour retention would need about 15~GB (\path{ingestion/kafka/topics.yaml}, lines 2--5; \path{docs/benchmarks/ingestion.md}, collector table). Bronze data grow by about 126~bytes per row, about 3.5~GB per day, and a daily maintenance job drops partitions older than three days.
 
@@ -102,6 +102,43 @@ Collector, \texttt{certstream-server} & small & about 37 MiB and 25--38 MiB\\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\paragraph{Demonstration cluster: three VMs.} The demonstration runs on a k3s cluster (v1.37.4+k3s1) of three VirtualBox virtual machines on two Windows laptops. Each VM has 4~vCPU, about 4.9~GB of RAM and Ubuntu Server. The nodes are joined through Tailscale: the node IP is the Tailscale address and flannel carries pod traffic over \texttt{tailscale0}, so the VMs need no shared subnet. Roles are set by labels (Table~\ref{tab:vmroles}). Kafka runs as three Strimzi brokers with rack awareness (one per VM), replication factor 3 and \texttt{min.insync.replicas} 2, so one VM can stop without stopping the topic. The profile \texttt{PROFILE=lite} lowers every request so that one VM fits in about 4.9~GB (Table~\ref{tab:vmbudget}); the figures are requests computed from the manifests and checked by \path{tests/deploy/test_lite.py}. There is no image registry: \texttt{make vm-load} runs \texttt{docker save | gzip | ssh | k3s ctr import} for each image, sends only the layers that changed, and limits the transfer rate.
+
+\begin{table}[H]
+\centering\small
+\caption{Requests per VM with \texttt{PROFILE=lite} (\protect\path{docs/deploy/multinode.md}; computed from manifests, not measured).}\label{tab:vmbudget}
+\begin{tabularx}{\textwidth}{@{}lrrX@{}}
+\toprule
+\textbf{Node} & \textbf{CPU (m)} & \textbf{RAM (MiB)} & \textbf{Main pods}\\
+\midrule
+Storage VM & 900 & 2\,752 & broker, MinIO, Lakekeeper, PostgreSQL, operators, \texttt{certstream-server}\\
+Batch VM & 1\,200 & 4\,864 & broker, two \path{stream_detect} executors (2\,048 MiB each)\\
+Serving VM & 1\,250 & 4\,480 & broker, MongoDB, Redis, collector, Streamlit, \path{stream_detect} driver, one executor\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Measurements on the three VMs (19 December 2026).} With the three VMs on one LAN, a 12-minute run gave the figures in Table~\ref{tab:vmrun}. Throughput into \path{ct.raw} rose from about 320 to 602.7 records per second. Alert latency, from \texttt{alert\_ts} to the record in \path{alerts.v1} (n = 378), had p50 567~s, p95 785~s and maximum 835~s. The cause is that one executor with two cores ran two queries that both read \path{ct.raw} and scored it again. Two changes address this: scoring once into a topic \path{ct.scored} (pull request \#84) and several executors (\#85). \textbf{The figures after these changes have not been measured yet; they are being measured and will be added later.}
+
+\begin{table}[H]
+\centering\small
+\caption{Three-VM run on one LAN, 19 December 2026, 12 minutes (single run).}\label{tab:vmrun}
+\begin{tabularx}{\textwidth}{@{}Xr@{}}
+\toprule
+\textbf{Quantity} & \textbf{Value}\\
+\midrule
+\path{ct.raw} rate & 602.7 records/s (before: about 320)\\
+\path{alerts.v1} rate; DLQ & 0.26 records/s; 0\\
+RAM used, storage / batch / serving VM (of 4.9 GB; no swap) & 3.0 / 3.3 / 2.3 GB\\
+CPU, batch / storage / serving VM & 2.5 / 1.8 / 0.3 cores\\
+\path{stream_detect} executor & 1996m CPU, 1\,887 MiB\\
+Alert latency p50 / p95 / max (n = 378) & 567 s / 785 s / 835 s\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Failover test.} We deleted the broker pod on serving VM. The collector did not restart and \path{ct.raw} kept growing (24\,773 records in 76~s), \path{stream_detect} stayed \texttt{RUNNING}, and the in-sync replicas were complete again after 137~s.
 
 \paragraph{Test and CI environment.} Unit tests run Spark locally and need Java~17. The GitHub runner's default JDK later changed to a newer release, after which every Spark test failed with \texttt{UnsupportedOperationException: getSubject is not supported}; the CI workflow now installs Temurin 17 with \texttt{actions/setup-java} pinned by commit SHA (\path{.github/workflows/ci.yml}).
 \endgroup

@@ -24,6 +24,9 @@
 \textbf{Approach 5: root cause analysis by comparing the running object with its specification.} In each incident we asked first what the cluster was actually running (image of the pod, environment, mounted volumes, termination reason) and only then looked at the application log.\\
 \emph{Trade-offs:} slower than guessing the first time, but it found causes that the error text hid, as Table~\ref{tab:rca} shows.
 
+\textbf{Approach 6: debugging the three-VM cluster with the same routine.} When the demonstration moved to k3s on three VMs joined by Tailscale, the same comparison of the running object with its specification was used for every failure in Table~\ref{tab:vmrca}, and each fix was added to the \texttt{make} targets or to \path{docs/deploy/multinode.md} so that it is not repeated by hand.\\
+\emph{Trade-offs:} the routine found configuration causes quickly, but two causes (the VM stalls and the slow link between sites) lay below Kubernetes and were found only by reading kernel and hypervisor logs and by measuring the link.
+
 \lessonpart{Final Solution}
 \textbf{Solution.} A lean metrics stack (Prometheus, Grafana, Kafka exporter) for the two questions that matter, ``is data flowing?'' and ``does each job keep up?'', plus a fixed debugging routine for everything metrics cannot show.
 
@@ -63,10 +66,31 @@ Kafka exporter & 29 MiB & 128 MiB\\
 \end{tabularx}
 \end{table}
 
+\begin{table}[H]
+\centering\small
+\caption{Incidents when building the three-VM cluster (December 2026).}\label{tab:vmrca}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Symptom} & \textbf{Root cause and fix}\\
+\midrule
+Kafka pod stuck in init & The Strimzi rack-awareness init container needs the operator image on every node; the images are now imported on all nodes\\
+Pod stays \texttt{Pulling} although the image exists & The kubelet was stuck; restarting \texttt{k3s-agent} cleared it\\
+Webhook rejects a Spark job & Spark Operator 2.5.2 refuses a node selector at both \texttt{spec} and driver/executor; the selector is set only on driver and executor (\#81)\\
+MongoDB \texttt{OOMKilled} at 512~Mi & Each probe starts a \texttt{mongosh}; the limit is 768~Mi (\#82)\\
+A VM freezes for about 58~s every 3--4 minutes (\texttt{soft lockup}) & VirtualBox ran on Hyper-V (NEM mode). Fewer vCPUs reduced it but did not remove it; with Hyper-V off there were 0 events in 20 minutes\\
+Orphan executors after the driver's node restarted & The executor's owner is the \texttt{SparkApplication}, so it is not garbage-collected; \texttt{make vm-stream-clean} deletes executors of an old application id (\#86)\\
+A VM drops off Wi-Fi during image transfer & Sending images at full speed saturated the bridged Wi-Fi; a rate limit was added\\
+Strimzi entity operator on the batch node & It used part of that node's RAM budget; moved to the storage node\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} A metric is only available if the producer provides what it needs: Spark does not commit Kafka offsets, so lag per consumer group cannot be shown and a rate comparison replaces it. Memory counted by the cgroup includes page cache, so a limit is judged by anonymous memory and by \texttt{oom\_kill} events, not by the raw number. A ConfigMap volume is a tree of symlinks, which breaks tools that follow symbolic links (Airflow's DAG folder), and a Kubernetes-mounted configuration directory hides files baked into an image.
 
 \textbf{Best practices.} Compare the running object with its specification before reading application logs. Read the verb in \texttt{kubectl apply} output and pass the namespace explicitly. Put a retention limit on every piece of state a long-running driver keeps. Pin the JVM in CI together with the image. Verify each dashboard panel against a source that is actually producing data before relying on it.
 
 \textbf{Recommendations.} Add Alertmanager rules for the three conditions that matter (collector silent, streaming job not progressing, pod restarting) and send them somewhere the team looks; keep Prometheus data on a volume if history across restarts matters; add a log store if the team grows or executor logs must outlive the pod; and measure the recovery time of a killed Kafka, Spark or MongoDB pod, which has not been done.
+\textbf{Lessons from the three-VM cluster.} A container image present on a node is not enough: every component that starts an init container needs its image on every node, and a stuck kubelet looks like a registry problem. Read the hypervisor log before tuning Kubernetes: the repeated stalls were caused by the virtualisation layer and went away only when Hyper-V was turned off. Controllers that own pods through a custom resource do not clean up after a node restart, so a clean-up command belongs in the deploy routine.
+
 \endgroup
