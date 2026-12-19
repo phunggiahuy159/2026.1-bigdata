@@ -163,9 +163,9 @@ def test_kind_multinode_config_labels_and_storageclass():
         patch = yaml.safe_load(node["kubeadmConfigPatches"][0])
         labels.append(set(patch["nodeRegistration"]["kubeletExtraArgs"]["node-labels"].split(",")))
     assert labels == [
-        {"bigd.role/storage=true"},
-        {"bigd.role/streaming=true", "bigd.role/serving=true"},
-        {"bigd.role/batch=true"},
+        {"bigd.role/storage=true", "bigd.role/kafka=true"},
+        {"bigd.role/streaming=true", "bigd.role/serving=true", "bigd.role/kafka=true"},
+        {"bigd.role/batch=true", "bigd.role/kafka=true"},
     ]
     assert (
         yaml.safe_load(config["nodes"][0]["kubeadmConfigPatches"][0])["nodeRegistration"]["taints"]
@@ -263,3 +263,67 @@ def test_serving_secret_script_with_fake_kubectl(tmp_path):
     calls = log.read_text()
     assert "create secret generic serving -n serving --from-env-file=" in calls
     assert "secretpw" not in calls and "c2VjcmV0cHc=" not in calls
+
+
+def _terms(pod: dict) -> list:
+    required = pod["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+    return required["nodeSelectorTerms"][0]["matchExpressions"]
+
+
+def test_kafka_three_brokers_pinned_get_own_label_anti_affinity_and_rack():
+    pool, kafka = _kafka("KAFKA_REPLICAS=3", "NODE_PIN=on")
+    pod = pool["spec"]["template"]["pod"]
+    assert pool["spec"]["replicas"] == 3
+    assert _terms(pod) == [{"key": "bigd.role/kafka", "operator": "Exists"}]
+    anti = pod["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+    assert len(anti) == 1 and anti[0]["topologyKey"] == "kubernetes.io/hostname"
+    selector = anti[0]["labelSelector"]["matchLabels"]
+    assert selector == {"strimzi.io/cluster": "bigd-kafka", "strimzi.io/pool-name": "broker"}
+    assert pool["metadata"]["name"] == selector["strimzi.io/pool-name"]
+    assert pool["metadata"]["labels"]["strimzi.io/cluster"] == selector["strimzi.io/cluster"]
+    exporter = kafka["spec"]["kafkaExporter"]["template"]["pod"]
+    assert _terms(exporter) == [{"key": "bigd.role/storage", "operator": "Exists"}]
+    assert "podAntiAffinity" not in exporter["affinity"]
+    assert kafka["spec"]["kafka"]["rack"] == {"topologyKey": "kubernetes.io/hostname"}
+    config = kafka["spec"]["kafka"]["config"]
+    assert config["default.replication.factor"] == 3 and config["min.insync.replicas"] == 2
+    assert pool["spec"]["roles"] == ["controller", "broker"]
+
+
+def test_kafka_three_brokers_without_pin_has_rack_but_no_affinity():
+    pool, kafka = _kafka("KAFKA_REPLICAS=3")
+    assert kafka["spec"]["kafka"]["rack"] == {"topologyKey": "kubernetes.io/hostname"}
+    assert "template" not in pool["spec"]
+
+
+def test_kafka_single_broker_keeps_storage_label_and_no_rack():
+    pool, kafka = _kafka("NODE_PIN=on")
+    assert _terms(pool["spec"]["template"]["pod"]) == [
+        {"key": "bigd.role/storage", "operator": "Exists"}
+    ]
+    assert "podAntiAffinity" not in pool["spec"]["template"]["pod"]["affinity"]
+    assert "rack" not in kafka["spec"]["kafka"]
+    default_pool, default_kafka = _kafka()
+    assert "template" not in default_pool["spec"] and "rack" not in default_kafka["spec"]["kafka"]
+
+
+def test_mn_deploy_kafka_replicas_is_opt_in():
+    assert "KAFKA_REPLICAS=" not in _make_n("mn-deploy")
+    assert "KAFKA_REPLICAS=3" in _make_n("mn-deploy", "MN_KAFKA_REPLICAS=3")
+
+
+@pytest.mark.skipif(shutil.which("helm") is None, reason="cần helm và repo chart strimzi")
+def test_strimzi_chart_grants_broker_clusterrole_for_rack_init():
+    cmd = [
+        "helm", "template", "strimzi", "strimzi/strimzi-kafka-operator", "--version", "1.3.0",
+        "-n", "kafka", "-f", "deploy/kafka/strimzi-operator-values.yaml",
+    ]  # fmt: skip
+    result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        pytest.skip("chưa có repo chart strimzi")
+    docs = [d for d in yaml.safe_load_all(result.stdout) if d]
+    roles = {d["metadata"]["name"]: d for d in docs if d["kind"] == "ClusterRole"}
+    broker = roles["strimzi-kafka-broker"]
+    assert any("nodes" in r["resources"] and "get" in r["verbs"] for r in broker["rules"])
+    global_role = roles["strimzi-cluster-operator-global"]
+    assert any("clusterrolebindings" in r.get("resources", []) for r in global_role["rules"])

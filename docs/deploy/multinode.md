@@ -68,15 +68,16 @@ make deploy-core STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on
 
 Kafka và topic được sửa bằng `sed` lúc apply (`SED_KAFKA`, `SED_TOPICS` trong Makefile), nên file nguồn không đổi
 và `ingestion/kafka/topics.yaml` của P2 vẫn nguyên. Với `local-path`, PVC gắn vào node đầu tiên chạy pod, nên bật `NODE_PIN=on`
-để pod không rời node chứa dữ liệu. Không dùng 3 broker khi VM1 chỉ có 5 GB: mỗi broker request 3 GiB, cần thêm VM hoặc
-giảm request.
+để pod không rời node chứa dữ liệu. Ở `PROFILE=default` mỗi broker request 3 GiB nên không đủ RAM cho 3 broker trên 3 VM nhỏ;
+dùng `PROFILE=demo` (broker 1 GiB, xem mục Kafka phân tán dưới đây).
 
 Nhãn node và pod được ghim. Mỗi vai một khoá `bigd.role/<vai>` với giá trị `true` (`kubectl label node <vm> bigd.role/<vai>=true`),
 nên node có thể mang nhiều vai (VM2 vừa `streaming` vừa `serving`). Kafka dùng affinity `Exists` trên khoá đó, các pod khác dùng nodeSelector:
 
 | Nhãn | Pod | Cách ghim |
 | --- | --- | --- |
-| `bigd.role/storage` | Kafka (broker, kafkaExporter), MinIO, Lakekeeper, PostgreSQL catalog | `affinity` trong KafkaNodePool/kafkaExporter (Strimzi không có nodeSelector); `deploy/pin/minio.yaml`, `deploy/pin/iceberg-catalog.yaml` |
+| `bigd.role/storage` | Kafka (1 broker, kafkaExporter), MinIO, Lakekeeper, PostgreSQL catalog | `affinity` trong KafkaNodePool/kafkaExporter (Strimzi không có nodeSelector); `deploy/pin/minio.yaml`, `deploy/pin/iceberg-catalog.yaml` |
+| `bigd.role/kafka` | Kafka broker khi `KAFKA_REPLICAS>1` và `NODE_PIN=on` (gắn cho cả 3 VM; thay `storage` cho broker, kafkaExporter vẫn ở `storage`) | `affinity` trong KafkaNodePool: `nodeAffinity` theo nhãn và `podAntiAffinity` bắt buộc theo `kubernetes.io/hostname` |
 | `bigd.role/serving` | MongoDB, Redis, collector, Streamlit | `deploy/pin/mongodb.yaml`, `redis.yaml`; collector qua `PIN_SERVING_POD` |
 | `bigd.role/streaming` | SparkApplication stream (`stream-detect`, `stream-bronze`) | `spec.nodeSelector` qua `PIN_STREAMING` |
 | `bigd.role/batch` | SparkApplication batch/ML, smoke, Airflow | `spec.nodeSelector` qua `PIN_BATCH`; Airflow qua `PIN_BATCH_POD` |
@@ -155,6 +156,43 @@ nếu các VM còn rất ít dư; cần đo thật. Kubelet và k3s mỗi VM cũ
 
 Chỉ bật khi trình diễn: `stream-bronze` (+3,0 GiB; thiếu nó thì `ct.raw` không được ghi vào Iceberg bronze), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
 (`make deploy-monitoring`, 0,9 GiB tổng limit), thu thập CT (`make collect-on`).
+
+### Kafka phân tán (3 broker trên 3 VM)
+
+Khi `KAFKA_REPLICAS>1` (và `PROFILE=demo` để mỗi broker 1 GiB), `SED_KAFKA` chỉnh CR Kafka như sau; với `KAFKA_REPLICAS=1` (kind mặc định) lệnh `make -n` ra y như cũ.
+
+- KRaft 3 node vừa controller vừa broker (`roles: [controller, broker]`), replication factor 3, `min.insync.replicas` 2, KafkaTopic `replicas` 3.
+- **Rack awareness:** `spec.kafka.rack.topologyKey: kubernetes.io/hostname`; Strimzi đặt `broker.rack` theo tên node nên 3 bản sao của mỗi partition nằm ở 3 node.
+  Init container của broker cần đọc nhãn node: chart Strimzi 1.3.0 đã có ClusterRole `strimzi-kafka-broker` (verb `get` trên `nodes`) và operator được tạo ClusterRoleBinding
+  (`clusterrolebindings` trong `strimzi-cluster-operator-global`); `values.yaml` của ta không tắt `createGlobalResources`, nên không cần thêm RBAC. Test kiểm hai quyền này qua `helm template`.
+- **Ghim (`NODE_PIN=on`):** broker dùng nhãn `bigd.role/kafka` (gắn cho cả 3 VM: `kubectl label node <vm> bigd.role/kafka=true`) thay cho `storage`, kèm `podAntiAffinity` bắt buộc theo `kubernetes.io/hostname`
+  nên mỗi node đúng một broker; nếu chỉ có hai node mang nhãn, broker thứ ba ở trạng thái Pending (đúng ý). kafkaExporter vẫn ghim `storage`.
+- Với `STORAGE=local-path` mỗi broker có PVC riêng trên node của nó (60 Gi theo CR; giảm `size` nếu đĩa VM nhỏ).
+- Cụm kind `bigd-mn`: cả 3 node có nhãn `bigd.role/kafka`; `make mn-deploy MN_KAFKA_REPLICAS=3` bật 3 broker (mặc định 1 để tiết kiệm RAM; thêm khoảng 2 GiB).
+
+Bảng RAM 3 VM khi 3 broker (`PROFILE=demo`, giới hạn; mỗi VM thêm một broker 1 GiB, VM1 vốn đã có một):
+
+| VM | Một broker | Ba broker |
+| --- | --- | --- |
+| VM1 (k3s server, storage) | khoảng 3,5 GiB | khoảng 3,5 GiB (broker đã tính) |
+| VM2 (streaming, serving) | khoảng 4,3 GiB (7,3 khi bật `stream-bronze`) | khoảng 5,3 GiB (8,3 khi bật `stream-bronze`) |
+| VM3 (batch) | khoảng 2,9 GiB khi chạy batch | khoảng 3,9 GiB (broker 1 + batch 2,9) |
+| Nền tảng + `stream-detect` | 7,8 GiB | 9,8 GiB, vượt ngân sách 8 GiB đã đặt cho profile demo |
+
+Nghĩa là 3 broker chỉ vừa khi mỗi VM còn khoảng 1 GiB dư; chưa đo trên VM thật.
+
+**Kịch bản demo chịu lỗi: tắt VM3.** Chuẩn bị: 3 VM chạy, `collect-on`, `stream-detect` chạy. Các lệnh dưới đây chạy trên cụm k3s thật (kubeconfig mặc định của VM1); chưa thử trên máy nào.
+
+1. Trạng thái ban đầu: `kubectl exec -n kafka bigd-kafka-broker-0 -- bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic ct.raw`
+   cho mỗi partition `Replicas` gồm 3 broker và `Isr` đủ 3. Xác nhận 3 pod ở 3 node: `kubectl get pods -n kafka -o wide -l strimzi.io/pool-name=broker`.
+2. Tắt VM3 (tắt máy ảo). Sau khoảng 30 giây (`replica.lag.time.max.ms` mặc định 30 s) chạy lại lệnh `--describe`: `Isr` của `ct.raw` còn 2 broker trên mỗi partition;
+   dùng `--under-replicated-partitions` để liệt kê. Partition có leader ở VM3 được bầu lại sang broker khác.
+3. Collector vẫn ghi: offset của `ct.raw` tăng (`kubectl exec -n kafka bigd-kafka-broker-0 -- bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic ct.raw` hai lần cách nhau 30 giây), `min.insync.replicas=2` vẫn thoả với 2 broker.
+4. `stream-detect` vẫn chạy: `kubectl get sparkapplication stream-detect -n spark` ở `RUNNING`, MongoDB `scamradar.alerts` vẫn tăng. Batch (VM3) tạm ngừng; không ảnh hưởng speed layer.
+5. Bật lại VM3: node `Ready`, pod broker thứ ba chạy lại, và sau khi bắt kịp, `Isr` về 3 broker (`--under-replicated-partitions` trống).
+
+**Giới hạn:** chịu được mất 1 trong 3 VM. Nếu tắt cả laptop chạy VM1 và VM3 thì mất 2/3 broker: quorum KRaft (cần 2 trong 3) và `min.insync.replicas=2` đều không còn, nên `ct.raw` ngừng nhận ghi
+và `stream-detect` đứng cho đến khi bật lại. Lúc đó VM1 còn MinIO, Lakekeeper (dữ liệu bronze) nhưng không có Kafka. Ngoài ra MinIO, MongoDB, Redis vẫn là một bản duy nhất (VM1 hoặc VM2): chỉ Kafka được nhân bản.
 
 ## Chạy thử nhiều node trên kind (cụm bigd-mn)
 
