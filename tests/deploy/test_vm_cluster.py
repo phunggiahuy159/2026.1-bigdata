@@ -224,3 +224,97 @@ def test_vm_deploy_variables_and_steps():
     assert "serving/Makefile deploy-serving" in out and "jobs/batch_ml/Makefile model-import" in out
     missing = _make_n("vm-deploy", *VARS, "MODEL_TAR=/nonexistent/model.tar")
     assert "model-export" in missing.stdout  # kiểm file mô hình trước khi chạy
+
+
+def _services() -> dict:
+    import yaml
+
+    return yaml.safe_load((ROOT / "deploy/services.yaml").read_text())
+
+
+def test_kafka_exporter_uses_broker_image_listed_in_services():
+    import yaml
+
+    docs = list(yaml.safe_load_all((ROOT / "deploy/kafka/kafka-cluster.yaml").read_text()))
+    kafka = next(d for d in docs if d["kind"] == "Kafka")
+    exporter_image = kafka["spec"]["kafkaExporter"]["image"]
+    kafka_images = next(s for s in _services()["services"] if s["name"] == "kafka")["images"]
+    assert exporter_image in kafka_images
+    assert "image" not in kafka["spec"]["kafka"]  # broker dùng image mặc định của Strimzi
+
+
+def test_system_images_roles_come_from_services_yaml():
+    script = K3S / "system-images.py"
+    out = subprocess.run(
+        ["python3", str(script)], check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    pairs = [line.split(" ", 1) for line in out]
+    roles = {}
+    for role, image in pairs:
+        roles.setdefault(image, set()).add(role)
+    assert roles["quay.io/strimzi/operator:1.3.0"] == {"all"}  # cả 3 VM (rack awareness)
+    assert roles["quay.io/strimzi/kafka:1.3.0-kafka-4.2.2"] == {"kafka"}
+    assert roles["docker.io/mongo:8.3.18"] == roles["docker.io/redis:8.10.2"] == {"serving"}
+    storage = {i for i, r in roles.items() if r == {"storage"}}
+    for needle in (
+        "pgsty/minio",
+        "pgsty/mc",
+        "postgres",
+        "lakekeeper",
+        "spark-operator",
+        "certstream",
+        "kubectl",
+    ):
+        assert any(needle in i for i in storage), needle
+    assert not any("airflow" in i or "prometheus" in i or "trino" in i for i in roles)
+    # mọi image đều có trong services.yaml (không viết cứng chỗ khác)
+    data = _services()
+    known = {i for s in data["services"] for i in s["images"]} | {
+        e["image"] for e in data["extra_images"]
+    }
+    assert set(roles) <= known
+    # certstream trong manifest khớp danh sách
+    certstream = (ROOT / "ingestion/k8s/certstream-server.yaml").read_text()
+    assert next(i for i in roles if "certstream" in i) in certstream
+
+
+def test_vm_load_system_option():
+    off = _out("vm-load", *VARS)
+    assert "vm-load-system" not in off
+    on = _out("vm-load", *VARS, "VM_LOAD_SYSTEM=on")
+    assert "vm-load-system" in on
+    system = _out("vm-load-system", *VARS)
+    assert "system-images.py" in system and "import-system-image.sh" in system
+    assert "u1@h1 u2@h2 u3@h3" in system  # image all và kafka vào cả 3 VM
+
+
+def test_import_system_image_script_with_fakes(tmp_path):
+    log = tmp_path / "calls.log"
+    for name, body in (
+        ("docker", 'echo "docker $*" >> "$FAKE_LOG"; [ "$1" = save ] && printf bytes; exit 0'),
+        ("ssh", 'echo "ssh $*" >> "$FAKE_LOG"; cat > /dev/null 2>&1 || true; exit 0'),
+    ):
+        f = tmp_path / name
+        f.write_text(f"#!/usr/bin/env bash\n{body}\n")
+        f.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE_LOG": str(log)}
+    ref = "docker.io/pgsty/mc:T1@sha256:abc"
+    res = subprocess.run(
+        [str(K3S / "import-system-image.sh"), "u1@h1", ref], env=env, capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr
+    calls = log.read_text()
+    assert f"docker pull --platform linux/amd64 {ref}" in calls
+    assert (
+        "docker save docker.io/pgsty/mc:T1" in calls
+        and "--platform" not in calls.split("docker save")[1]
+    )
+    assert "images tag 'docker.io/pgsty/mc:T1' 'docker.io/pgsty/mc@sha256:abc'" in calls
+
+
+def test_vm_deploy_exposes_serving_nodeport_only_on_vm_cluster():
+    out = _out("vm-deploy", *VARS, f"MODEL_TAR={ROOT / 'Makefile'}")
+    assert '"type":"NodePort"' in out and '"nodePort":30851' in out
+    custom = _out("vm-deploy", *VARS, f"MODEL_TAR={ROOT / 'Makefile'}", "SERVING_NODEPORT=31000")
+    assert '"nodePort":31000' in custom
+    assert "type: ClusterIP" in (ROOT / "serving/k8s/serving.yaml").read_text()  # kind giữ nguyên

@@ -9,6 +9,12 @@ machine:
   # phần cho OS, kind và đệm trước khi chia cho dịch vụ
   reserved_mib: 4096
 
+# Image hệ thống nằm ngoài các chart/manifest ở dưới (certstream-server, kubectl của CronJob thu thập);
+# `roles` cho `make vm-load VM_LOAD_SYSTEM=on` (deploy/k3s/system-images.py): storage, serving, kafka, all.
+extra_images:
+  - {image: "ghcr.io/reloading01/certstream-server-rust@sha256:9bb0166189f57ad04305b95060ef925644a1bb9f3e4c7e207dd5fa104abf147f", roles: [storage]}
+  - {image: "registry.k8s.io/kubectl:v1.36.0@sha256:63e5e76b746bb8b891a94968d380736c035e768dab0d56ddad1f50c750a4be39", roles: [storage]}
+
 services:
   - name: strimzi-operator
     week: 1

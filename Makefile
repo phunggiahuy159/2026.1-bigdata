@@ -149,7 +149,7 @@ MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NO
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	vm-kubeconfig vm-label vm-load vm-deploy vm-status vm-stream-pause vm-stream-resume mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
+	vm-kubeconfig vm-label vm-load vm-load-system vm-deploy vm-status vm-stream-pause vm-stream-resume mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -409,6 +409,16 @@ vm-load:
 	deploy/k3s/import-image.sh $(VM3_SSH) $(SPARK_IMAGE) $(VM_LOAD_FORCE)
 	deploy/k3s/import-image.sh $(VM2_SSH) $(COLLECTOR_IMAGE_NAME) $(VM_LOAD_FORCE)
 	deploy/k3s/import-image.sh $(VM2_SSH) $(SERVING_IMAGE_NAME) $(VM_LOAD_FORCE)
+	$(if $(filter on,$(VM_LOAD_SYSTEM)),$(MAKE) vm-load-system)
+
+# VM_LOAD_SYSTEM=on: đẩy luôn image hệ thống (VM kéo qua Wi-Fi rất chậm). Danh sách từ deploy/services.yaml qua system-images.py:
+# operator Strimzi vào cả 3 VM, image kafka vào mọi node Kafka (cả 3), storage -> VM1, serving -> VM2.
+vm-load-system:
+	$(call need,VM1_SSH)$(call need,VM2_SSH)$(call need,VM3_SSH)
+	uv run --no-project --with pyyaml python deploy/k3s/system-images.py | while read -r role image; do \
+		case "$$role" in all|kafka) targets="$(VM1_SSH) $(VM2_SSH) $(VM3_SSH)";; storage) targets="$(VM1_SSH)";; serving) targets="$(VM2_SSH)";; esac; \
+		for t in $$targets; do deploy/k3s/import-system-image.sh "$$t" "$$image" || exit 1; done; \
+	done
 
 # Nền tảng, stream-detect, collector, serving và mô hình (cần .env cho secrets và file tar mô hình)
 vm-deploy:
@@ -416,6 +426,7 @@ vm-deploy:
 	$(VM_MAKE) deploy-core deploy-spark-operator secrets-stream-detect deploy-stream-detect \
 		deploy-certstream-server deploy-collector
 	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f serving/Makefile deploy-serving NODE_PIN=on PULL_POLICY=IfNotPresent REGISTRY= SERVING_TAG=$(SERVING_TAG)
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl patch svc serving -n serving -p '{"spec":{"type":"NodePort","ports":[{"name":"http","port":8501,"nodePort":$(or $(SERVING_NODEPORT),30851)}]}}'
 	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f jobs/batch_ml/Makefile model-import MODEL_TAR=$(MODEL_TAR)
 
 vm-status:
