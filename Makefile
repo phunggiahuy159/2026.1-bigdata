@@ -43,7 +43,10 @@ KAFKA_ANTI = podAntiAffinity: {requiredDuringSchedulingIgnoredDuringExecution: [
 KAFKA_ANTI_PART = $(if $(KAFKA_MULTI),$(COMMA) $(KAFKA_ANTI))
 KAFKA_BROKER_AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: bigd.role/$(KAFKA_BROKER_ROLE)$(COMMA) operator: Exists}]}]}}$(KAFKA_ANTI_PART)}
 KAFKA_RACK_SED = -e '/^    version: 4.2.2$$/a\    rack:\n      topologyKey: kubernetes.io/hostname'
-SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LOCAL_PATH),$(KAFKA_LOCAL_SED)) \
+# lite (chạy sau KAFKA_DEMO_SED): broker heap 256m, memory request = limit 768Mi, cpu request 200m (limit 1), topic operator cpu request 50m
+KAFKA_LITE_SED = -e 's/^    -Xms: 512m$$/    -Xms: 256m/' -e 's/^    -Xmx: 512m$$/    -Xmx: 256m/' -e 's/^\(      memory:\) 1Gi$$/\1 768Mi/' \
+	-e 's/^\(      cpu:\) "1"$$/\1 200m/' -e 's/^\(      cpu:\) "2"$$/\1 "1"/' -e 's/^\(          cpu:\) 100m$$/\1 50m/'
+SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LITE),$(KAFKA_LITE_SED)) $(if $(LOCAL_PATH),$(KAFKA_LOCAL_SED)) \
 	$(if $(KAFKA_MULTI),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/' \
 	-e 's/\(offsets.topic.replication.factor\|transaction.state.log.replication.factor\|default.replication.factor\): 1$$/\1: 3/' \
 	-e 's/\(transaction.state.log.min.isr\|min.insync.replicas\): 1$$/\1: 2/' $(KAFKA_RACK_SED)) \
@@ -61,15 +64,24 @@ PIN_SERVING_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n      
 # Giá trị chưa đo trên cụm; số đo thật làm ở bước chạy thử trên kind nhiều node. Xem docs/deploy/multinode.md.
 COMMA := ,
 PROFILE ?= default
-DEMO := $(filter demo,$(PROFILE))
-PROFILE_VALUES = $(if $(DEMO),-f deploy/profile/demo/$(1).yaml)
+# PROFILE=lite: demo cộng thêm cấu hình rút gọn cho VM 4 GB RAM (docs/deploy/multinode.md, mục "Bản rút gọn"); mọi chỗ của demo vẫn áp.
+DEMO := $(filter demo lite,$(PROFILE))
+LITE := $(filter lite,$(PROFILE))
+PROFILE_VALUES = $(if $(DEMO),-f deploy/profile/demo/$(1).yaml $(if $(LITE),-f deploy/profile/lite/$(1).yaml))
 KAFKA_DEMO_SED = -e 's/^    -Xms: 1536m$$/    -Xms: 512m/' -e 's/^    -Xmx: 1536m$$/    -Xmx: 512m/' -e 's/^\(      memory:\) 3Gi$$/\1 1Gi/'
 # SparkApplication: heap 1g thành 768m cho driver và executor; riêng executor stream-detect 2 core, heap 1g, overhead 1536m
 # (768m+768m, 1g+768m rồi 1g+1g với 2 core đều bị OOMKilled exit 137 khi chạy thử trên bigd-mn).
 # Không đụng stream-bronze (executor 1536m+512m là mức đã sửa sau OOMKilled) và overhead job batch (512m từng bị OOMKilled).
 DEMO_SPARK_SED = -e '/^ *driver:/$(COMMA)/^ *executor:/s/memory: 1g\b/memory: 768m/' -e '/^ *executor:/$(COMMA)$$s/memory: 1g\b/memory: 768m/'
 DEMO_DETECT_SED = -e '/^ *executor:/$(COMMA)$$s/memory: 768m/memory: 1g/' -e '/^ *executor:/$(COMMA)$$s/memoryOverhead: 1g\b/memoryOverhead: 1536m/'
-PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED))
+# lite: driver heap 768m thành 512m (overhead giữ nguyên) và coreRequest nhỏ (driver 250m, executor 500m; coreLimit giữ nguyên) để tổng
+# request CPU vừa VM 2 CPU. coreRequest chèn trước dòng `cores:` để các sed sau (đổi cores, coreLimit) vẫn khớp.
+LITE_SPARK_SED = -e '/^ *driver:/$(COMMA)/^ *executor:/s/memory: 768m/memory: 512m/' \
+	-e '/^ *driver:/$(COMMA)/^ *executor:/s/^\( *\)cores: \(.*\)$$/\1coreRequest: "250m"\n&/' \
+	-e '/^ *executor:/$(COMMA)$$s/^\( *\)cores: \(.*\)$$/\1coreRequest: "500m"\n&/'
+PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED)) $(if $(LITE),$(LITE_SPARK_SED))
+# lite, NODE_PIN=on: executor stream-detect chỉ lên node mang nhãn bigd.role/stream-exec (cụm lite: VM batch); driver đã ghim theo serving
+PIN_STREAM_EXEC = $(if $(and $(LITE),$(PINNED)),-e '/^  executor:$$/a\    nodeSelector:\n      bigd.role/stream-exec: "true"')
 DEMO_PREFILTER_SED = -e 's/{name: PREFILTER$(COMMA) value: "0"}/{name: PREFILTER$(COMMA) value: "1"}/'
 # Đề xuất của P3 (docs/benchmarks/streaming.md): trigger 30 giây (batch lớn hơn) và executor 2 core
 DEMO_TRIGGER_SED = -e 's/{name: TRIGGER_SECONDS$(COMMA) value: "10"}/{name: TRIGGER_SECONDS$(COMMA) value: "30"}/' -e '/^ *executor:/$(COMMA)$$s/cores: 1$$/cores: 2/' -e '/^ *executor:/$(COMMA)$$s/coreLimit: "1"/coreLimit: "2"/'
@@ -98,20 +110,27 @@ EXEC_AFFINITY = affinity: {podAntiAffinity: {preferredDuringSchedulingIgnoredDur
 EXEC_INSTANCES_SED = -e '/^ *executor:$$/$(COMMA)$$s|^\( *\)instances: 1$$|\1instances: $(EXEC_N)\n\1$(EXEC_AFFINITY)|'
 EXEC_HEAP_SED = -e '/^ *executor:$$/$(COMMA)$$s/^\( *memory:\) 768m$$/\1 512m/'
 AIRFLOW_EXEC_SED = $(if $(EXEC_MULTI),-e 's/{name: SPARK_EXECUTORS$(COMMA) value: "1"}/{name: SPARK_EXECUTORS$(COMMA) value: "$(EXEC_N)"}/')
-SPARK_EXECUTORS_SED = $(if $(EXEC_MULTI),$(EXEC_INSTANCES_SED)) $(if $(and $(DEMO),$(filter-out 1,$(EXEC_HEAP_N))),$(EXEC_HEAP_SED))
+# lite: heap executor batch 512m cả khi một executor (EXEC_BATCH_LITE rỗng cho stream-detect, giữ 1g + 1536m)
+EXEC_BATCH_LITE = $(LITE)
+SPARK_EXECUTORS_SED = $(if $(EXEC_MULTI),$(EXEC_INSTANCES_SED)) $(if $(and $(DEMO),$(or $(filter-out 1,$(EXEC_HEAP_N)),$(EXEC_BATCH_LITE))),$(EXEC_HEAP_SED))
 deploy-stream-detect deploy-stream-bronze: EXEC_N = $(STREAM_EXECUTORS)
 deploy-stream-detect deploy-stream-bronze: EXEC_HEAP_N = 1
+deploy-stream-detect deploy-stream-bronze: EXEC_BATCH_LITE =
 
 # Cụm thật 3 VM (k3s qua Tailscale). Mọi biến truyền từ dòng lệnh, không ghi IP hay host vào repo:
 #   VM1_SSH VM2_SSH VM3_SSH   đích ssh (user@host hoặc alias trong ~/.ssh/config)
 #   VM1_IP                    IP Tailscale của VM1 (API server k3s)
 # MỌI target vm-* dùng kubeconfig riêng bên dưới, không bao giờ ~/bigd/kube/config (cụm bigd).
 VM_KUBECONFIG := $(HOME)/bigd/kube/config-vm
-VM_MAKE = KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=2 STREAM_EXECUTORS=2
+# VM_PROFILE=lite: bản rút gọn cho VM 4 GB (PROFILE=lite, một executor mỗi loại, không Airflow và Grafana); mặc định giữ bản đầy đủ
+VM_PROFILE ?= full
+VM_LITE := $(filter lite,$(VM_PROFILE))
+VM_MAKE = KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) PROFILE=$(if $(VM_LITE),lite,demo) STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=$(if $(VM_LITE),1,2) STREAM_EXECUTORS=$(if $(VM_LITE),1,2)
 # Bố cục nhãn: VM1 storage+kafka; VM2 streaming+serving+batch+kafka; VM3 batch+streaming+kafka
+# lite: VM2 streaming+serving+kafka (2 CPU, không batch); VM3 batch+streaming+stream-exec+kafka (executor stream-detect và batch)
 VM_ROLES_1 := storage kafka
-VM_ROLES_2 := streaming serving batch kafka
-VM_ROLES_3 := batch streaming kafka
+VM_ROLES_2 = $(if $(VM_LITE),streaming serving kafka,streaming serving batch kafka)
+VM_ROLES_3 = $(if $(VM_LITE),batch streaming stream-exec kafka,batch streaming kafka)
 vm_labels = $(addprefix bigd.role/,$(addsuffix =true,$(1)))
 need = $(if $($(1)),,$(error thiếu biến $(1): truyền từ dòng lệnh, ví dụ $(1)=user@host))
 SERVING_TAG ?= $(shell git rev-parse --short HEAD)
@@ -129,7 +148,7 @@ MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NO
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	vm-kubeconfig vm-label vm-load vm-deploy vm-status mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
+	vm-kubeconfig vm-label vm-load vm-deploy vm-status vm-stream-pause vm-stream-resume mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -194,7 +213,7 @@ deploy-storage: storage-dirs
 
 deploy-kafka:
 	helm upgrade --install strimzi strimzi/strimzi-kafka-operator --version $(STRIMZI_VERSION) \
-		-n kafka -f deploy/kafka/strimzi-operator-values.yaml --wait --timeout 5m
+		-n kafka -f deploy/kafka/strimzi-operator-values.yaml $(if $(LITE),-f deploy/profile/lite/strimzi-operator.yaml) --wait --timeout 5m
 	$(SED_KAFKA) deploy/kafka/kafka-cluster.yaml | kubectl apply -n kafka -f -
 	kubectl wait kafka/bigd-kafka -n kafka --for=condition=Ready --timeout=10m
 
@@ -247,7 +266,7 @@ secrets-stream-detect:
 
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
-	$(SED_IMAGE) $(PIN_STREAMING) $(PIN_STREAM_DRIVER) $(PROFILE_DETECT) deploy/spark/stream-detect.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_STREAMING) $(PIN_STREAM_DRIVER) $(PIN_STREAM_EXEC) $(PROFILE_DETECT) deploy/spark/stream-detect.yaml | kubectl apply -f -
 
 # Prometheus + Grafana (namespace monitoring); dashboard từ deploy/monitoring/dashboards/*.json
 deploy-monitoring:
@@ -296,8 +315,10 @@ deploy-collector:
 	sed $(PIN_SERVING_POD) -e 's|bigd/collector:dev|$(REGISTRY)$(COLLECTOR_IMAGE_NAME)|$(if $(REGISTRY),; s|imagePullPolicy: IfNotPresent|imagePullPolicy: $(PULL_POLICY)|)' ingestion/k8s/collector.yaml | kubectl apply -f -
 	kubectl rollout status deployment/collector -n ingestion --timeout=3m
 
+# lite: certstream-server (không ghim sẵn) lên VM lưu trữ cho VM streaming + serving 2 CPU đỡ tải
+CERTSTREAM_LITE_SED = -e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/storage: "true"'
 deploy-certstream-server:
-	kubectl apply -f ingestion/k8s/certstream-server.yaml
+	$(if $(and $(LITE),$(PINNED)),sed $(CERTSTREAM_LITE_SED) ingestion/k8s/certstream-server.yaml | kubectl apply -f -,kubectl apply -f ingestion/k8s/certstream-server.yaml)
 	kubectl rollout status deployment/certstream-server -n ingestion --timeout=5m
 
 deploy-collect-schedule:
@@ -374,9 +395,9 @@ vm-kubeconfig:
 vm-label:
 	$(call need,VM1_SSH)$(call need,VM2_SSH)$(call need,VM3_SSH)
 	n1=$$(ssh $(VM1_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n1" --overwrite $(call vm_labels,$(VM_ROLES_1))
-	n2=$$(ssh $(VM2_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n2" --overwrite $(call vm_labels,$(VM_ROLES_2))
+	n2=$$(ssh $(VM2_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n2" --overwrite $(call vm_labels,$(VM_ROLES_2))$(if $(VM_LITE), bigd.role/batch-)
 	n3=$$(ssh $(VM3_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n3" --overwrite $(call vm_labels,$(VM_ROLES_3))
-	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka$(if $(VM_LITE),$(COMMA)bigd.role/stream-exec)
 
 # Image Spark chỉ cần ở VM2 và VM3 (chạy driver và executor), collector và serving ở VM2 (nhãn serving).
 # Đẩy trực tiếp từ máy này, nén gzip, bỏ qua nếu VM đã có (VM_LOAD_FORCE=--force để ghi đè). Chạy build-spark,
@@ -397,5 +418,12 @@ vm-deploy:
 	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f jobs/batch_ml/Makefile model-import MODEL_TAR=$(MODEL_TAR)
 
 vm-status:
-	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka$(if $(VM_LITE),$(COMMA)bigd.role/stream-exec)
 	KUBECONFIG=$(VM_KUBECONFIG) kubectl get pods -A -o wide
+
+# Bản rút gọn: batch cần RAM của VM batch nên tạm dừng stream-detect rồi bật lại (checkpoint trên MinIO, đọc tiếp từ offset đã commit)
+vm-stream-pause:
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
+
+vm-stream-resume:
+	$(VM_MAKE) deploy-stream-detect

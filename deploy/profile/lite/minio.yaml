@@ -1,0 +1,4 @@
+# PROFILE=lite (chồng lên demo): chỉ hạ CPU request; memory giữ như demo (chưa đo)
+resources:
+  requests:
+    cpu: 100m

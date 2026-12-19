@@ -1,0 +1,13 @@
+# PROFILE=lite (chồng lên demo): operator lên VM lưu trữ (4 CPU) cho VM streaming + serving 2 CPU đỡ tải; hạ CPU request
+controller:
+  nodeSelector:
+    bigd.role/storage: "true"
+  resources:
+    requests:
+      cpu: 50m
+webhook:
+  nodeSelector:
+    bigd.role/storage: "true"
+  resources:
+    requests:
+      cpu: 50m
