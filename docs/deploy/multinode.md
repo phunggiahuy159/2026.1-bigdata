@@ -18,6 +18,8 @@ Yêu cầu của thầy: demo trên ít nhất 2 máy vật lý với nhiều VM
 
 ## Dựng cụm và join node
 
+Bản gõ tay dưới đây là nền; quy trình đầy đủ cho cụm demo 3 VM (script, `make vm-*`) ở mục "Cụm thật 3 VM" bên dưới.
+
 1. Mỗi VM: cài Tailscale, `tailscale up`, kiểm `ping` giữa các IP `100.x`.
 2. VM1: cài k3s server, ép dùng IP Tailscale:
    `curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --node-ip <ip-ts> --advertise-address <ip-ts> --flannel-iface tailscale0" sh -`
@@ -282,7 +284,7 @@ Không đụng cụm `bigd` và `~/bigd/kube/config`. Khi gõ tay lệnh kubectl
 | `make mn-status` | `kubectl get pods -A -o wide` trên cụm thử |
 | `make mn-down` | xoá cụm `bigd-mn` |
 
-Quy trình thử (làm khi monitor cho phép; mọi bước dưới chưa chạy):
+Quy trình thử (làm khi người vận hành cho phép; mọi bước dưới chưa chạy):
 
 1. `make mn-up`, rồi `make build-spark build-collector`, `make -f serving/Makefile build-serving` và `make mn-load`.
 2. `make mn-deploy` (tương đương `deploy-core` với `PROFILE=demo STORAGE=local-path NODE_PIN=on`, thêm Spark Operator, `stream-detect`, certstream-server và collector). Cần `.env` cho `make secrets`.
@@ -392,7 +394,7 @@ Trước khi có batch (18:11): 1,78 / 3,27 / 3,49 GiB. Working set lớn nhất
 
 ## Danh sách kiểm tra cho lần chạy thử cuối
 
-Theo `docs/report/demo-script.md` (P5). Chạy khi monitor cho phép; mọi lệnh có `KUBECONFIG=~/bigd/kube/config-mn` ngay trước, không đụng cụm `bigd`.
+Theo `docs/report/demo-script.md` (P5). Chạy khi người vận hành cho phép; mọi lệnh có `KUBECONFIG=~/bigd/kube/config-mn` ngay trước, không đụng cụm `bigd`.
 
 1. [ ] `make mn-up`, build 3 image (`build-spark`, `build-collector`, `make -f serving/Makefile build-serving`), `make mn-load`, `make mn-deploy`; `serving` rollout xong, Secret `serving` có (`kubectl get secret serving -n serving`, không in giá trị).
 2. [ ] `make mn-status`: pod đúng node (Kafka, MinIO, Lakekeeper, PostgreSQL ở `storage`; MongoDB, Redis, collector, `stream-detect`, `serving` ở `streaming/serving`; job batch và driver DAG ở `batch`).
@@ -407,7 +409,7 @@ Theo `docs/report/demo-script.md` (P5). Chạy khi monitor cho phép; mọi lệ
 
 Chạy `bigd-mn` ngày 16/12/2026 (18:45 đến 19:15 UTC, khoảng 30 phút) trên nhánh `p1/mn-final`: `PROFILE=demo` nay có `TRIGGER_SECONDS=30` và executor `stream-detect` 2 core (đề xuất của P3).
 Thu thập từ 18:57 đến 19:13, `MemAvailable` thấp nhất 10,7 GiB (10996 MiB), không chạm 8 GB. Đã `mn-down` lúc 19:15:36.
-Máy chủ chỉ còn 8 đến 9 GB trống theo monitor lúc cuối, nên tôi không bật thêm gì và dừng sớm.
+Máy chủ chỉ còn 8 đến 9 GB trống theo đo lúc cuối, nên tôi không bật thêm gì và dừng sớm.
 
 **Pod đúng node:** ghim đúng nhãn cho cả serving, stream-bronze và DAG.
 
@@ -461,6 +463,66 @@ make -f jobs/batch_ml/Makefile demo-score DAY=2026-12-16 NODE_PIN=on   # cần n
 **(b) Dự phòng: train ngay trên cụm.** `make -f jobs/batch_ml/Makefile demo-train DAY=<ngày> NODE_PIN=on [REGISTRY=... PULL_POLICY=IfNotPresent]` chạy lần lượt `label` và `train` (SparkApplication `batch-ml-label`, `batch-ml-train`) với `DAY` đã có trong `silver.domain_features` (mặc định hôm qua UTC), đợi từng bước COMPLETED hoặc FAILED (`STEP_TIMEOUT`, mặc định 1500 giây). Giữ driver và executor 1g như `batch-ml.yaml`, **không** hạ xuống 768m của `PROFILE=demo`, vì bước train từng bị `OOMKilled` khi giảm heap. Với một ngày đặc trưng thì chia train/test theo băm domain, và nhãn là nhãn luật; chỉ số không so được với cụm `bigd` (xem `docs/benchmarks/ml.md`). Chưa chạy trên cụm nhiều node.
 
 Kiểm đã làm: `make -n` cho `demo-train` với mặc định và với `NODE_PIN=on REGISTRY=reg.local:5000/ PULL_POLICY=IfNotPresent` (test trong `tests/batch_ml/test_model_transfer.py`); `model-export` chạy thật trên `bigd` (chỉ đọc). `model-import` mới được test với S3 giả, chưa chạy trên cụm đích.
+
+## Cụm thật 3 VM (k3s qua Tailscale)
+
+Bố cục demo (khác bảng 4 VM ở đầu file, là bản được dùng): 3 VM Ubuntu 24.04 trên 2 laptop, k3s nhiều node nối qua Tailscale, máy điều khiển (máy chạy `make`, ssh tới các VM) chạy mọi lệnh.
+
+| VM | Nhãn `bigd.role/*` | Chạy |
+| --- | --- | --- |
+| VM1 | `storage`, `kafka` | k3s server, MinIO, Lakekeeper, PostgreSQL catalog, kafkaExporter, 1 broker Kafka |
+| VM2 | `streaming`, `serving`, `batch`, `kafka` | MongoDB, Redis, collector, Streamlit, driver và executor Spark, 1 broker Kafka |
+| VM3 | `batch`, `streaming`, `kafka` | executor Spark (stream-detect, batch), 1 broker Kafka |
+
+VM2 và VM3 cùng mang `streaming` và `batch`, nên executor (`SPARK_EXECUTORS=2`, `STREAM_EXECUTORS=2`, anti-affinity preferred) rải trên hai VM. Mọi lệnh `vm-*` dùng kubeconfig riêng `~/bigd/kube/config-vm`, không bao giờ `~/bigd/kube/config`;
+không IP hay host nào nằm trong repo, mọi giá trị truyền từ dòng lệnh: `VM1_SSH`, `VM2_SSH`, `VM3_SSH` (đích ssh, ví dụ alias trong `~/.ssh/config`) và `VM1_IP` (IP Tailscale của VM1).
+
+**Ai làm gì**
+
+| Ai | Việc |
+| --- | --- |
+| Người chuẩn bị VM (trên laptop) | Tạo 3 VM Ubuntu 24.04 (VirtualBox hoặc Hyper-V, mạng bridged hoặc NAT đều được vì đi qua Tailscale); trong mỗi VM cài Tailscale và `sudo tailscale up`; **share** từng VM cho tài khoản Tailscale của máy điều khiển (Tailscale: Machines, Share); thêm public key ssh của máy điều khiển vào `~/.ssh/authorized_keys` của user trên mỗi VM; cho user đó `sudo` không hỏi mật khẩu (`/etc/sudoers.d`, vì lệnh ssh không có tty); báo lại tên máy Tailscale và IP `100.x` của từng VM |
+| Máy điều khiển | Mọi bước còn lại: cài k3s, kubeconfig, nhãn, đẩy image, deploy, kiểm tra |
+
+**Từ VM trống đến dashboard** (trên máy điều khiển, trong clone của repo; phiên bản k3s ghim bằng `K3S_VERSION`, cùng giá trị cho server và agent):
+
+1. **Kiểm đường đi:** `ssh $VM1_SSH hostname` (và VM2, VM3), `ssh $VM1_SSH 'ip -4 addr show tailscale0'` có IP `100.x`; `ssh $VM1_SSH sudo -n true` không hỏi mật khẩu.
+2. **k3s server trên VM1:** chép script rồi chạy
+   `scp deploy/k3s/*.sh $VM1_SSH:/tmp/ && ssh $VM1_SSH "/tmp/install-server.sh --node-ip $VM1_IP --version $K3S_VERSION"`.
+   Script dùng IP và `tailscale0` cho node, API và flannel, tắt `traefik` và `servicelb` cho đỡ RAM, giữ `local-storage` (StorageClass `local-path`). `--dry-run` chỉ in lệnh.
+3. **Token và join VM2, VM3:** lấy token một lần rồi đẩy qua ssh vào file tạm 0600 trên mỗi agent (không để token trong tham số lệnh):
+   `ssh $VM1_SSH 'sudo cat /var/lib/rancher/k3s/server/node-token' | ssh $VM2_SSH 'umask 077; cat > /tmp/k3s-token'` (tương tự VM3), sau đó trên mỗi agent
+   `/tmp/install-agent.sh --url https://$VM1_IP:6443 --node-ip <ip-tailscale-của-vm> --version $K3S_VERSION --token-file /tmp/k3s-token`, rồi xoá `/tmp/k3s-token`.
+4. **Kubeconfig:** `make vm-kubeconfig VM1_SSH=... VM1_IP=...` ghi `~/bigd/kube/config-vm` (quyền 600) với địa chỉ API là IP Tailscale của VM1; in danh sách node, cả 3 phải `Ready`.
+5. **Nhãn:** `make vm-label VM1_SSH=... VM2_SSH=... VM3_SSH=...` (tên node là hostname của VM); in bảng nhãn theo bố cục trên.
+6. **Image:** trên máy điều khiển `make build-spark build-collector` và `make -f serving/Makefile build-serving`, rồi `make vm-load VM2_SSH=... VM3_SSH=...`.
+7. **Mô hình:** cần file tar (không commit): `make -f jobs/batch_ml/Makefile model-export` (trên cụm `bigd` còn chạy, chỉ đọc) hoặc chép sẵn tới `~/bigd/data/models/domain_clf-v1.tar`. `vm-deploy` kiểm file này trước khi chạy.
+8. **Deploy:** `make vm-deploy` (cần `.env` cho `make secrets`): `deploy-core`, Spark Operator, `stream-detect`, certstream-server, collector, serving (Secret `serving` đọc từ `mongodb-app`) và `model-import`, với
+   `PROFILE=demo STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=2 STREAM_EXECUTORS=2`. `make vm-status` xem node và pod (cột NODE).
+9. **Dashboard:** `KUBECONFIG=~/bigd/kube/config-vm kubectl port-forward -n serving svc/serving 8501:8501`, mở `http://localhost:8501` (chỉ xem trang của ta; không mở domain nào hiện trên màn hình).
+10. **Thu thập:** `KUBECONFIG=~/bigd/kube/config-vm make collect-on`; tắt bằng `collect-off`. Gỡ cụm: `/usr/local/bin/k3s-agent-uninstall.sh` trên VM2, VM3 rồi `/usr/local/bin/k3s-uninstall.sh` trên VM1.
+
+**Vì sao đẩy image trực tiếp, không registry hay Spegel.** `vm-load` chạy `docker save | gzip | ssh <vm> 'gunzip | sudo k3s ctr -n k8s.io images import -'` (script `deploy/k3s/import-image.sh`, bỏ qua nếu VM đã có image).
+Cách này không cần dựng gì thêm: không registry trong cụm, không cấu hình `registries.yaml` hay mirror nhúng (Spegel) của k3s, và `PULL_POLICY=IfNotPresent` tìm thấy image trong containerd như ở kind. Image Spark (khoảng 3 GB) chỉ cần ở VM2 và VM3
+(chỉ hai nơi chạy driver và executor; VM1 không chạy job), collector và serving chỉ ở VM2 (nhãn `serving`), nên đẩy hai lần chứ không ba. Đổi lại, ảnh đi qua Internet từ máy điều khiển tới từng laptop: nén gzip và bỏ qua khi đã có giảm bớt, nhưng lần đầu vẫn lâu.
+Phương án chép một lần vào VM1 rồi để các node lấy của nhau (Spegel) bớt một lần truyền nhưng thêm cấu hình mirror và phụ thuộc vào cách k3s phân phối image; chưa chọn vì mong cách đơn giản và chắc hơn. Chưa thử trên VM thật.
+
+**RAM** (giới hạn khai trong manifest, ước lượng chưa đo): `vm-deploy` dựng 3 broker (3 GiB), Spark Operator (0,75 GiB), `stream-detect` với driver 1,1 GiB và 2 executor 2,5 GiB (mỗi executor 1g + 1536m), MongoDB, Redis, MinIO, Lakekeeper, PostgreSQL: khoảng **12,3 GiB** cho nền tảng và `stream-detect`,
+chưa gồm collector, certstream-server, serving, Airflow, batch, hệ điều hành và k3s. Ước lượng theo VM: VM1 khoảng 2,7 GiB; VM2 khoảng 5,5 GiB (broker, MongoDB, Redis, driver, một executor); VM3 khoảng 3,5 GiB khi chỉ có broker và một executor, thêm 3 đến 4 GiB khi chạy job batch.
+Vì vậy nên cấp VM2 và VM3 mỗi VM từ 8 GB, VM1 từ 4 GB; với laptop ít RAM hơn, giảm `STREAM_EXECUTORS` hoặc `KAFKA_REPLICAS`.
+
+**Checklist ngày demo**
+
+1. [ ] Cả 3 VM bật, Tailscale lên, `make vm-status`: 3 node `Ready`, pod broker Kafka ở 3 node khác nhau, `bigd-kafka-broker-*` đủ 3.
+2. [ ] `stream-detect` `RUNNING`, hai executor ở hai VM khác nhau (`kubectl get pods -n spark -o wide`), `collect-on` đã chạy, MongoDB `scamradar.alerts` tăng.
+3. [ ] ISR của `ct.raw` đủ 3 (lệnh ở mục Kafka phân tán); `serving` sẵn sàng, port-forward `8501` trả HTTP 200.
+4. [ ] Trang **Feed cảnh báo** có cảnh báo mới; **Gộp điểm speed và batch** có cột batch (nhờ `model-import` và một lần `batch_ml score`, xem mục mô hình cho cụm sạch).
+5. [ ] Chuẩn bị trước: image đã `vm-load` (không đẩy image giữa buổi demo), `docs/report/demo-script.md` mở sẵn, biết ai tắt VM3.
+6. [ ] Sau demo: `collect-off`, kiểm không còn Pending, ghi lại RAM mỗi VM (`free -m`) nếu cần cho báo cáo.
+
+**Kịch bản tắt VM3 trên cụm này.** Làm theo mục "Kịch bản demo chịu lỗi" ở phần Kafka phân tán (ISR của `ct.raw` từ 3 xuống 2, collector vẫn ghi, bật lại thì về 3). Riêng ở bố cục này, VM3 còn một executor `stream-detect`: Spark xin executor thay thế và nó lên VM2 khi còn RAM (affinity chỉ là ưu tiên),
+nên job chậm đi chứ không dừng. Driver ghim theo `streaming` nên có thể nằm ở VM3; nếu vậy ứng dụng thất bại rồi chạy lại trên VM2 sau khoảng 30 giây (`onFailureRetryInterval`) và có một đoạn gián đoạn ngắn. Chưa thử trên VM thật.
+Mất cả laptop chứa VM1 và VM3 vẫn mất 2/3 broker như đã ghi ở phần giới hạn.
 
 ## Việc còn lại
 
