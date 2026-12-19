@@ -166,12 +166,61 @@ def test_stream_driver_pinned_to_serving_node_only_when_node_pin_on():
         assert "nodeSelector" not in off["driver"], target
         assert "nodeSelector" not in off["executor"], target
         on = _spec(_apply(_sed_script(target, "NODE_PIN=on", "STREAM_EXECUTORS=2"), path))
-        assert on["driver"]["nodeSelector"] == {"bigd.role/serving": "true"}, target
-        assert on["nodeSelector"] == {"bigd.role/streaming": "true"}, target  # nhãn chung vẫn áp
-        assert "nodeSelector" not in on["executor"], target
+        assert on["driver"]["nodeSelector"] == {
+            "bigd.role/streaming": "true",
+            "bigd.role/serving": "true",
+        }, target
+        assert "nodeSelector" not in on, target  # không trộn spec.nodeSelector với driver/executor
+        assert on["executor"]["nodeSelector"] == {"bigd.role/streaming": "true"}, target
     # job batch không bị ghim driver theo serving
     batch = ROOT / "jobs/batch_silver/k8s/batch-silver.yaml"
     assert (
         "nodeSelector"
         not in _spec(_apply(_sed_script("smoke-spark", "NODE_PIN=on"), batch))["driver"]
     )
+
+
+def _all_deploy_renders():
+    """Mọi (target, biến, manifest) có sed ghim, chạy sed trên manifest thật."""
+    combos = [
+        ("smoke-spark", "deploy/spark/smoke-iceberg.yaml"),
+        ("deploy-stream-detect", "deploy/spark/stream-detect.yaml"),
+        ("deploy-stream-bronze", "jobs/stream_bronze/k8s/stream-bronze.yaml"),
+        ("deploy-bronze-maintenance", "jobs/stream_bronze/k8s/bronze-maintenance.yaml"),
+    ]
+    variable_sets = [
+        [],
+        ["NODE_PIN=on"],
+        ["NODE_PIN=on", "PROFILE=demo"],
+        ["NODE_PIN=on", "PROFILE=lite"],
+        ["NODE_PIN=on", "PROFILE=lite", "SPARK_EXECUTORS=2", "STREAM_EXECUTORS=2"],
+    ]
+    for target, file in combos:
+        for variables in variable_sets:
+            out = _make_n(target, *variables)
+            line = next(x for x in out.splitlines() if x.startswith("sed ") and file in x)
+            script = line.split(" | kubectl apply")[0]
+            script = script.rsplit(" ", 1)[0] + " " + " ".join(PLACEHOLDERS) + " " + file
+            res = subprocess.run(
+                ["bash", "-c", script], cwd=ROOT, check=True, capture_output=True, text=True
+            )
+            yield target, variables, [d for d in yaml.safe_load_all(res.stdout) if d]
+
+
+def test_no_manifest_mixes_spec_and_driver_executor_node_selector():
+    """Webhook Spark Operator 2.5.2 từ chối nodeSelector ở cả spec lẫn driver/executor."""
+    seen = 0
+    for target, variables, docs in _all_deploy_renders():
+        for doc in docs:
+            spec = _spec(doc)
+            if "nodeSelector" in spec:
+                pods = [k for k in ("driver", "executor") if "nodeSelector" in spec[k]]
+                assert not pods, (target, variables, pods)
+            seen += 1
+    assert seen >= 20
+
+
+def test_dag_does_not_mix_node_selectors():
+    text = (ROOT / "orchestration/dags/scamradar_daily.py").read_text()
+    assert text.count('["nodeSelector"]') == 1 and '["spec"]["nodeSelector"]' in text
+    assert '["driver"]["nodeSelector"]' not in text and '["executor"]["nodeSelector"]' not in text

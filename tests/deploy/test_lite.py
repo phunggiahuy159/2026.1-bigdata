@@ -178,14 +178,14 @@ def test_lite_stream_detect_driver_executor_and_pins():
     spec = _render("deploy-stream-detect", *LITE, file="stream-detect.yaml")[0]["spec"]
     d, e = spec["driver"], spec["executor"]
     assert d["memory"] == "512m" and d["coreRequest"] == "250m" and d["cores"] == 1
-    assert d["nodeSelector"] == {"bigd.role/serving": "true"}
-    assert spec["nodeSelector"] == {"bigd.role/streaming": "true"}
+    assert d["nodeSelector"] == {"bigd.role/streaming": "true", "bigd.role/serving": "true"}
+    assert "nodeSelector" not in spec
     # executor: giữ 2 core, 1g + 1536m như demo (từng OOMKilled), node stream-exec, một executor
     assert (e["cores"], e["coreLimit"], e["memory"], e["memoryOverhead"], e["instances"]) == (
         2, "2", "1g", "1536m", 1,
     )  # fmt: skip
     assert e["coreRequest"] == "500m"
-    assert e["nodeSelector"] == {"bigd.role/stream-exec": "true"}
+    assert e["nodeSelector"] == {"bigd.role/streaming": "true", "bigd.role/stream-exec": "true"}
     assert "affinity" not in e
 
 
@@ -195,7 +195,7 @@ def test_stream_exec_pin_only_for_lite_with_node_pin():
     demo = _render(
         "deploy-stream-detect", "PROFILE=demo", "NODE_PIN=on", file="stream-detect.yaml"
     )[0]["spec"]
-    assert "nodeSelector" not in demo["executor"]
+    assert demo["executor"]["nodeSelector"] == {"bigd.role/streaming": "true"}  # không stream-exec
     assert demo["driver"]["memory"] == "768m" and demo["executor"]["memory"] == "1g"
 
 
