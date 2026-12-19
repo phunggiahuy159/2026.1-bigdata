@@ -103,3 +103,55 @@ def test_node_pin_on_selects_batch_node(monkeypatch):
     monkeypatch.setenv("SPARK_NODE_PIN", "on")
     body = load().spec("x", "batch_graph", [], "img", "384m", False)["spec"]
     assert body["nodeSelector"] == {"bigd.role/batch": "true"}
+
+
+def _executor(monkeypatch, n, profile="default"):
+    monkeypatch.setenv("SPARK_EXECUTORS", n)
+    monkeypatch.setenv("SPARK_PROFILE", profile)
+    return load().spec("x", "batch_graph", [], "img", "768m", False)["spec"]["executor"]
+
+
+def test_one_executor_changes_nothing(monkeypatch):
+    for profile, heap in (("default", "1g"), ("demo", "768m")):
+        exe = _executor(monkeypatch, "1", profile)
+        assert exe["instances"] == 1 and exe["memory"] == heap and "affinity" not in exe
+
+
+def test_two_executors_spread_with_preferred_anti_affinity(monkeypatch):
+    exe = _executor(monkeypatch, "2")
+    assert exe["instances"] == 2 and exe["memory"] == "1g"
+    term = exe["affinity"]["podAntiAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
+    assert len(term) == 1 and term[0]["weight"] == 100
+    pod_term = term[0]["podAffinityTerm"]
+    assert pod_term["topologyKey"] == "kubernetes.io/hostname"
+    assert pod_term["labelSelector"] == {"matchLabels": {"spark-role": "executor"}}
+    assert (
+        "requiredDuringSchedulingIgnoredDuringExecution" not in exe["affinity"]["podAntiAffinity"]
+    )
+
+
+def test_demo_two_executors_total_ram_within_4_5_gib(monkeypatch):
+    monkeypatch.setenv("SPARK_EXECUTORS", "2")
+    monkeypatch.setenv("SPARK_PROFILE", "demo")
+    m = load()
+
+    def mib(text):
+        return int(text[:-1]) * (1024 if text.endswith("g") else 1)
+
+    worst = 0
+    for _, _, _, drv_oh, _ in [(s[0], s[1], s[2], s[4], s[5]) for s in m.STEPS]:
+        body = m.spec("x", "m", [], "img", drv_oh, False)["spec"]
+        drv, exe = body["driver"], body["executor"]
+        total = mib(drv["memory"]) + mib(drv["memoryOverhead"])
+        total += exe["instances"] * (mib(exe["memory"]) + mib(exe["memoryOverhead"]))
+        worst = max(worst, total)
+        assert mib(exe["memoryOverhead"]) >= 1024  # 512m từng bị OOMKilled
+    assert worst <= 4.5 * 1024
+
+
+def test_executors_must_be_positive(monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("SPARK_EXECUTORS", "0")
+    with pytest.raises(ValueError):
+        load()

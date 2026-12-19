@@ -14,7 +14,8 @@ Tham số khi trigger bằng tay (`airflow dags trigger scamradar_daily --conf '
   model  đường dẫn mô hình (mặc định s3a://models/domain_clf/v1); rỗng thì bỏ bước score
   steps  danh sách bước, ví dụ "silver,features" để chạy một phần
 Biến môi trường của pod Airflow: SPARK_IMAGE, SPARK_PULL_POLICY, SPARK_PROFILE (default|demo),
-MIN_AVAILABLE_MB (mặc định 8192), SPARK_NODE_PIN (on|off, mặc định off).
+MIN_AVAILABLE_MB (mặc định 8192), SPARK_NODE_PIN (on|off, mặc định off),
+SPARK_EXECUTORS (số executor mỗi job, mặc định 1).
 """
 
 import os
@@ -37,6 +38,29 @@ SPARK_PROFILE = os.environ.get("SPARK_PROFILE", "default")
 # (cùng ý với NODE_PIN=on của Makefile).
 NODE_PIN = os.environ.get("SPARK_NODE_PIN", "off") == "on"
 HEAP = {"default": "1g", "demo": "768m"}[SPARK_PROFILE]  # profile lạ: lỗi ngay khi nạp DAG
+# SPARK_EXECUTORS=N (mặc định 1 = như cũ). N>1: executor.instances = N và podAntiAffinity "ưu tiên"
+# rải executor lên các node khác nhau (preferred, không ép nên vẫn chạy được khi thiếu node).
+EXECUTORS = int(os.environ.get("SPARK_EXECUTORS", "1"))
+if EXECUTORS < 1:
+    raise ValueError("SPARK_EXECUTORS phải >= 1")
+# Demo với nhiều executor: heap mỗi executor 512m (overhead giữ 1g, vì 512m từng bị OOMKilled)
+# để một job gồm driver 768m + overhead 768m (bước ML, tệ nhất) và 2 executor 512m + 1g có tổng
+# 4608 MiB (4,5 GiB).
+# Chưa thử dưới tải. Spark yêu cầu heap tối thiểu khoảng 450 MiB nên 512m là mức nhỏ nhất dùng được.
+EXECUTOR_HEAP = "512m" if SPARK_PROFILE == "demo" and EXECUTORS > 1 else HEAP
+EXECUTOR_AFFINITY = {
+    "podAntiAffinity": {
+        "preferredDuringSchedulingIgnoredDuringExecution": [
+            {
+                "weight": 100,
+                "podAffinityTerm": {
+                    "topologyKey": "kubernetes.io/hostname",
+                    "labelSelector": {"matchLabels": {"spark-role": "executor"}},
+                },
+            }
+        ]
+    }
+}
 TIMEOUT_S = 40 * 60
 
 # Khối sparkConf giống deploy/spark/smoke-iceberg.yaml và manifest trong jobs/*/k8s/.
@@ -117,11 +141,13 @@ def spec(name: str, module: str, arguments: list[str], image: str, drv_oh: str, 
                 "serviceAccount": "spark-operator-spark", "envFrom": env,
             },
             "executor": {
-                "instances": 1, "cores": 1, "coreLimit": "1", "memory": HEAP,
+                "instances": EXECUTORS, "cores": 1, "coreLimit": "1", "memory": EXECUTOR_HEAP,
                 "memoryOverhead": "1g", "envFrom": env,
             },
         },
     }  # fmt: skip
+    if EXECUTORS > 1:
+        body["spec"]["executor"]["affinity"] = EXECUTOR_AFFINITY
     if NODE_PIN:
         body["spec"]["nodeSelector"] = {"bigd.role/batch": "true"}
     return body
