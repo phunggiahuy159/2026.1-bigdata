@@ -112,7 +112,7 @@ làm ở bước chạy thử trên kind nhiều node. Các mức nhỏ hơn ch�
 | --- | --- | --- | --- |
 | Kafka broker (heap) | 3 GiB (heap 1536m) | 1 GiB (heap 512m) | `sed` KafkaNodePool (`KAFKA_DEMO_SED`) |
 | MinIO | 2 GiB | 512 MiB | `deploy/profile/demo/minio.yaml` |
-| MongoDB (WiredTiger cache) | 1.5 GiB (0.5 GB) | 512 MiB (0.25 GB) | `mongodb.yaml` |
+| MongoDB (WiredTiger cache) | 1.5 GiB (0.5 GB) | 768 MiB (0.25 GB); đo: mongod khoảng 264 MiB, mỗi probe sinh thêm một mongosh khoảng 150 MB (512 MiB từng bị OOMKilled khi probe dồn lại) | `mongodb.yaml` |
 | Redis (`maxmemory`) | 512 MiB (320mb) | 192 MiB (128mb) | `redis.yaml` |
 | Lakekeeper | 512 MiB | 256 MiB | `iceberg-catalog.yaml` |
 | PostgreSQL catalog | 512 MiB | 256 MiB | `iceberg-catalog.yaml` |
@@ -123,9 +123,9 @@ làm ở bước chạy thử trên kind nhiều node. Các mức nhỏ hơn ch�
 | Job batch | heap 1g | heap 768m, overhead giữ nguyên | `PROFILE_SPARK` trong `$(SED_IMAGE)` |
 
 Tổng giới hạn tính bằng `tests/deploy/test_profile_demo.py` từ chính các file trên: nền tảng
-**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **7,8 GiB**; thêm cả `stream-bronze` là **10,8 GiB**.
-Vì vậy phần luôn chạy là nền tảng cộng `stream-detect` (dưới 8 GiB), còn `stream-bronze`, batch, Grafana và Airflow chỉ bật khi trình diễn
-(bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8 GiB, có thêm `stream-bronze` ≤ 11 GiB, và `default` không đổi.
+**10,5 GiB (default) so với 4,2 GiB (demo)**; thêm `stream-detect` (speed layer) thì demo là **8,1 GiB**; thêm cả `stream-bronze` là **11,1 GiB** (đã gồm MongoDB 768Mi, nâng từ 512Mi sau khi bị OOMKilled; số cũ 7,8 và 10,8 GiB).
+Vì vậy phần luôn chạy là nền tảng cộng `stream-detect` (khoảng 8 GiB), còn `stream-bronze`, batch, Grafana và Airflow chỉ bật khi trình diễn
+(bảng dưới). Test kiểm: nền tảng ≤ 5 GiB, nền tảng cộng `stream-detect` ≤ 8,25 GiB, có thêm `stream-bronze` ≤ 11,25 GiB, và `default` không đổi.
 
 DAG `scamradar_daily` (P4) đọc `SPARK_PROFILE` (`default` hoặc `demo`; `demo` đặt heap driver và executor 768m, overhead giữ nguyên) và `MIN_AVAILABLE_MB` (mặc định 8192) từ env.
 Khi `PROFILE=demo`, `make deploy-airflow` đặt `SPARK_PROFILE=demo` và `MIN_AVAILABLE_MB=$(DEMO_MIN_AVAILABLE_MB)` (mặc định 2048, hợp với VM batch khoảng 3 GiB; đổi bằng `DEMO_MIN_AVAILABLE_MB=3000`);
@@ -219,10 +219,10 @@ nên chưa làm mặc định.
 | VM | Vai | Chạy (giới hạn) | Tổng |
 | --- | --- | --- | --- |
 | VM1 | k3s server và storage (`bigd.role/storage`) | Strimzi 384, Kafka 1024, kafka-exporter 128, topic operator 256, MinIO 512, Lakekeeper 256, PostgreSQL 256, Spark Operator 512 + 256 | khoảng 3,5 GiB |
-| VM2 | streaming và serving (`bigd.role/streaming`, `bigd.role/serving`) | MongoDB 512, Redis 192, `stream-detect` 3712; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 4,3 GiB, 7,3 GiB khi bật `stream-bronze` (3072) |
+| VM2 | streaming và serving (`bigd.role/streaming`, `bigd.role/serving`) | MongoDB 768, Redis 192, `stream-detect` 3712; Streamlit và collector (chưa tính, P2 và P5 đặt limit) | khoảng 4,6 GiB, 7,6 GiB khi bật `stream-bronze` (3072) |
 | VM3 | batch (`bigd.role/batch`) | một job batch (driver 768m + 384m, executor 768m + 1g) 2,9 GiB | 2,9 GiB khi chạy |
 
-Cộng giới hạn của VM1 và VM2 là 7,8 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
+Cộng giới hạn của VM1 và VM2 là 8,1 GiB (chưa gồm hệ điều hành, k3s, Streamlit, collector), nên "8 GB tổng" chỉ đúng
 nếu các VM còn rất ít dư; cần đo thật. Kubelet và k3s mỗi VM cũng tốn RAM, chưa đo.
 
 Chỉ bật khi trình diễn: `stream-bronze` (+3,0 GiB; thiếu nó thì `ct.raw` không được ghi vào Iceberg bronze), job batch và ML trên VM3, Airflow (1,5 GiB, `make airflow-up`), Prometheus và Grafana
@@ -558,7 +558,7 @@ Thay đổi so với `demo`, mỗi thay đổi nằm ở một chỗ trong `Make
 | VM | CPU request | CPU limit | RAM request | RAM limit | Pod |
 | --- | --- | --- | --- | --- | --- |
 | VM1 (4 CPU, 5 GB) | 900 | 8200 | 2752 | 4352 | broker 200/768, exporter 50/64, topic operator 50/256, Strimzi 50/384, MinIO 100/384, Lakekeeper 50/128, PostgreSQL 50/128, Spark Operator 50/256 + 50/128, certstream-server 250/256 |
-| VM2 (2 CPU, 4 GB) | 750 | 5000 | 2432 | 3008 | broker 200/768, MongoDB 100/384, Redis 50/128, collector 100/128, serving 50/128, driver `stream-detect` 250/896 |
+| VM2 (2 CPU, 4 GB) | 750 | 5000 | 2432 | 3264 | broker 200/768, MongoDB 100/384 (limit 768), Redis 50/128, collector 100/128, serving 50/128, driver `stream-detect` 250/896 |
 | VM3 (4 CPU, 5 GB) | 700 | 3000 | 3328 | 3328 | broker 200/768, executor `stream-detect` 500/2560 |
 
 Request CPU ở VM2 là 750m trên 2000m, còn chỗ cho k3s agent và cao điểm; limit CPU cao hơn nhiều chỉ là trần cho phép bùng nổ, không đặt trước. Kubernetes xếp pod theo request, nên cả ba VM đều xếp được (RAM allocatable khoảng RAM VM trừ 0,3 GiB).

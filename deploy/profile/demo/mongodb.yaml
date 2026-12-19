@@ -1,4 +1,5 @@
-# PROFILE=demo: WiredTiger cache 0.25 GB, pod 512Mi (chưa đo)
+# PROFILE=demo: WiredTiger cache 0.25 GB, limit 768Mi. Đo trên cụm 3 VM: mongod khoảng 264Mi, nhưng mỗi lần readiness/liveness
+# probe sinh một mongosh (Node, khoảng 150 MB); khi node khựng các probe dồn lại và vượt limit 512Mi cũ (OOMKilled), nên nâng lên 768Mi.
 customConfig: |
   storage:
     wiredTiger:
@@ -10,4 +11,4 @@ resources:
     memory: 384Mi
   limits:
     cpu: "1"
-    memory: 512Mi
+    memory: 768Mi

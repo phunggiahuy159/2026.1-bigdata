@@ -10,10 +10,10 @@ ROOT = Path(__file__).resolve().parents[2]
 DEMO = ROOT / "deploy/profile/demo"
 # Ngân sách theo giới hạn (MiB): nền tảng luôn chạy, và thêm hai job streaming (cả overhead).
 PLATFORM_BUDGET_MIB = 5 * 1024
-ALWAYS_ON_BUDGET_MIB = (
-    8 * 1024
-)  # nền tảng + stream-detect (speed layer); bronze chỉ bật khi trình diễn
-WITH_BRONZE_BUDGET_MIB = 11 * 1024
+# Nền tảng + stream-detect (speed layer); bronze chỉ bật khi trình diễn. Mỗi trần nới thêm 256 MiB
+# vì limit MongoDB 512 -> 768Mi (probe mongosh làm 512Mi bị OOMKilled trên cụm 3 VM).
+ALWAYS_ON_BUDGET_MIB = 8 * 1024 + 256
+WITH_BRONZE_BUDGET_MIB = 11 * 1024 + 256
 
 
 def _mib(text) -> float:
@@ -127,7 +127,7 @@ def test_demo_platform_memory_under_budget_and_smaller_than_default():
     assert sum(demo.values()) < sum(default.values())
     for name in ("kafka", "minio", "mongodb", "spark-controller"):
         assert demo[name] < default[name], name
-    assert demo["kafka"] == 1024 and demo["minio"] == 512 and demo["mongodb"] == 512
+    assert demo["kafka"] == 1024 and demo["minio"] == 512 and demo["mongodb"] == 768
     assert demo["spark-controller"] == 512
 
 
