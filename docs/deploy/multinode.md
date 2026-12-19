@@ -146,7 +146,30 @@ DAG `scamradar_daily` (P4) ghim driver và executor vào node `bigd.role/batch` 
 
 Với 2 executor ở `demo`, heap mỗi executor giảm từ 768m xuống 512m để tổng một job (bước ML, tệ nhất) không quá 4,5 GiB. Overhead executor giữ 1 GiB vì 512m từng bị
 `OOMKilled` (`docs/benchmarks/batch.md`). Heap 512m chưa được thử dưới tải; mức OOMKilled đã ghi là heap 1g với overhead 512m, nên đây là mức thử, không phải mức đã chứng minh.
-P1 cần truyền `SPARK_EXECUTORS` vào `deploy/airflow/airflow.yaml` (file của P1) khi muốn chạy nhiều executor.
+
+**Biến Makefile `SPARK_EXECUTORS` và `STREAM_EXECUTORS`** (cùng mặc định 1, lệnh `make -n` y như cũ). Khi N lớn hơn 1, `sed` lúc apply đặt `executor.instances = N` và thêm `executor.affinity`
+đúng quy ước của DAG (`podAntiAffinity` `preferredDuringSchedulingIgnoredDuringExecution`, weight 100, `topologyKey: kubernetes.io/hostname`, `matchLabels: {spark-role: executor}`).
+`sed` chỉ sửa trong khối `executor:` ở mọi mức thụt lề (kể cả `ScheduledSparkApplication` `bronze-maintenance`, nơi khối này nằm trong `spec.template`); driver và phần khác không đổi.
+
+| Biến | Áp cho | Cách nối vào target |
+| --- | --- | --- |
+| `SPARK_EXECUTORS` | job batch và ML (mọi target dùng `$(SED_IMAGE)`: `smoke-spark`, manifest `jobs/batch_*`, `batch_ml`) | nằm sẵn trong `$(SED_IMAGE)`, nên target của P3–P5 không phải sửa |
+| `STREAM_EXECUTORS` | `deploy-stream-detect`, `deploy-stream-bronze` | biến theo target (`deploy-stream-detect deploy-stream-bronze: EXEC_N = $(STREAM_EXECUTORS)`); hai target này bỏ qua `SPARK_EXECUTORS` |
+| `SPARK_EXECUTORS` | `deploy-airflow` | truyền vào env `SPARK_EXECUTORS` của pod Airflow để DAG làm tương tự cho job nó tạo |
+
+Với `PROFILE=demo` và `SPARK_EXECUTORS>1`, heap executor batch xuống 512m (như DAG), overhead giữ nguyên; `STREAM_EXECUTORS>1` không đổi heap executor `stream-detect`.
+Ví dụ: `make deploy-airflow PROFILE=demo SPARK_EXECUTORS=2`, `make deploy-stream-detect PROFILE=demo STREAM_EXECUTORS=2`.
+Test (`tests/deploy/test_executors.py`) chạy `sed` trên mọi manifest `jobs/*/k8s`, `smoke-iceberg` và `stream-detect`, kiểm mặc định không đổi và N=2 chỉ đổi `instances` và `affinity`.
+
+Mỗi executor thêm vào cộng thêm giới hạn RAM (tính từ manifest, chưa đo dưới tải); số core và RAM mỗi executor `stream-detect` khi `STREAM_EXECUTORS=2` để P3 quyết:
+
+| Job | Mỗi executor, `default` | Mỗi executor, `demo` | Ghi chú |
+| --- | --- | --- | --- |
+| batch, ML (`SPARK_EXECUTORS`) | 1g + 1g = 2 GiB | 512m + 1g = 1,5 GiB (khi N>1; 768m + 1g khi N=1) | driver không đổi |
+| `stream-detect` (`STREAM_EXECUTORS`) | 1g + 1g = 2 GiB, 1 core | 1g + 1536m = 2,5 GiB, 2 core | thêm một executor: +2,5 GiB, nền tảng + `stream-detect` thành 10,3 GiB, vượt ngân sách 8 GiB |
+| `stream-bronze` (`STREAM_EXECUTORS`) | 1536m + 512m = 2 GiB | như `default` | thêm một executor: +2 GiB |
+
+Affinity chỉ là ưu tiên (`preferred`), nên khi thiếu node hoặc thiếu RAM executor vẫn lên cùng node; ghim vai (`NODE_PIN=on`) vẫn do `nodeSelector` quyết định, nên các executor của job `stream-*` chỉ trải trên những node mang nhãn `bigd.role/streaming`.
 
 Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
 overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng

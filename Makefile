@@ -15,7 +15,7 @@ PULL_POLICY ?= Never
 SPARK_IMAGE_FULL := $(REGISTRY)$(SPARK_IMAGE)
 COLLECTOR_IMAGE_NAME = bigd/collector:$(COLLECTOR_TAG)
 # Dùng chung khi apply manifest có @SPARK_IMAGE@ và @PULL_POLICY@ (job của P2-P5 gọi như các target dưới đây)
-SED_IMAGE = sed -e 's\#@SPARK_IMAGE@\#$(SPARK_IMAGE_FULL)\#' -e 's\#@PULL_POLICY@\#$(PULL_POLICY)\#' $(PROFILE_SPARK)
+SED_IMAGE = sed -e 's\#@SPARK_IMAGE@\#$(SPARK_IMAGE_FULL)\#' -e 's\#@PULL_POLICY@\#$(PULL_POLICY)\#' $(PROFILE_SPARK) $(SPARK_EXECUTORS_SED)
 KIND_CLUSTER ?= bigd
 COLLECTOR_TAG ?= $(shell git rev-parse --short HEAD)
 
@@ -77,6 +77,25 @@ DEMO_MIN_AVAILABLE_MB ?= 2048
 DEMO_AIRFLOW_SED = -e 's/{name: SPARK_PROFILE$(COMMA) value: "default"}/{name: SPARK_PROFILE$(COMMA) value: "demo"}/' -e 's/{name: MIN_AVAILABLE_MB$(COMMA) value: "8192"}/{name: MIN_AVAILABLE_MB$(COMMA) value: "$(DEMO_MIN_AVAILABLE_MB)"}/'
 PIN_AIRFLOW_SED = -e 's/{name: SPARK_NODE_PIN$(COMMA) value: "off"}/{name: SPARK_NODE_PIN$(COMMA) value: "on"}/'
 PROFILE_AIRFLOW = $(if $(DEMO),$(DEMO_AIRFLOW_SED)) $(if $(PINNED),$(PIN_AIRFLOW_SED))
+
+# Nhiều executor (mặc định 1 = lệnh y như cũ). SPARK_EXECUTORS cho job batch và ML (nằm trong $(SED_IMAGE) nên các
+# target deploy-* của P3-P5 không phải sửa); STREAM_EXECUTORS cho stream-detect và stream-bronze (target-specific bên dưới).
+# N>1: executor.instances = N và executor.affinity = podAntiAffinity preferred (weight 100, topologyKey hostname,
+# spark-role: executor), cùng quy ước với DAG scamradar_daily. sed chỉ đổi trong khối `executor:` (mọi mức thụt lề).
+# PROFILE=demo và SPARK_EXECUTORS>1: heap executor batch 512m như DAG, overhead giữ nguyên.
+SPARK_EXECUTORS ?= 1
+STREAM_EXECUTORS ?= 1
+EXEC_N = $(SPARK_EXECUTORS)
+EXEC_HEAP_N = $(SPARK_EXECUTORS)
+EXEC_MULTI = $(filter-out 1,$(EXEC_N))
+EXEC_AFFINITY = affinity: {podAntiAffinity: {preferredDuringSchedulingIgnoredDuringExecution: [{weight: 100$(COMMA) podAffinityTerm: {topologyKey: kubernetes.io/hostname$(COMMA) labelSelector: {matchLabels: {spark-role: executor}}}}]}}
+# affinity chèn ngay sau dòng instances (cùng mức thụt lề, trong khối executor) để không tạo pattern space nhiều dòng ở dòng `executor:`
+EXEC_INSTANCES_SED = -e '/^ *executor:$$/$(COMMA)$$s|^\( *\)instances: 1$$|\1instances: $(EXEC_N)\n\1$(EXEC_AFFINITY)|'
+EXEC_HEAP_SED = -e '/^ *executor:$$/$(COMMA)$$s/^\( *memory:\) 768m$$/\1 512m/'
+AIRFLOW_EXEC_SED = $(if $(EXEC_MULTI),-e 's/{name: SPARK_EXECUTORS$(COMMA) value: "1"}/{name: SPARK_EXECUTORS$(COMMA) value: "$(EXEC_N)"}/')
+SPARK_EXECUTORS_SED = $(if $(EXEC_MULTI),$(EXEC_INSTANCES_SED)) $(if $(and $(DEMO),$(filter-out 1,$(EXEC_HEAP_N))),$(EXEC_HEAP_SED))
+deploy-stream-detect deploy-stream-bronze: EXEC_N = $(STREAM_EXECUTORS)
+deploy-stream-detect deploy-stream-bronze: EXEC_HEAP_N = 1
 
 # Cụm thử nhiều node bigd-mn. LUÔN dùng kubeconfig riêng, không bao giờ ~/bigd/kube/config (cụm bigd).
 MN_CLUSTER := bigd-mn
@@ -226,7 +245,7 @@ deploy-airflow:
 	kubectl apply -f deploy/namespaces.yaml
 	kubectl create configmap airflow-dags -n orchestration --from-file=deploy/airflow/dags --from-file=orchestration/dags \
 		--dry-run=client -o yaml | kubectl apply -f -
-	$(SED_IMAGE) $(PIN_BATCH_POD) $(PROFILE_AIRFLOW) deploy/airflow/airflow.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_BATCH_POD) $(PROFILE_AIRFLOW) $(AIRFLOW_EXEC_SED) deploy/airflow/airflow.yaml | kubectl apply -f -
 
 airflow-up: deploy-airflow
 	kubectl scale deployment/airflow -n orchestration --replicas=1

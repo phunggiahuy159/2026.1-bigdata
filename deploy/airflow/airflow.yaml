@@ -60,6 +60,8 @@ spec:
             - {name: SPARK_PROFILE, value: "default"}
             # NODE_PIN=on: DAG ghim driver và executor vào node bigd.role/batch
             - {name: SPARK_NODE_PIN, value: "off"}
+            # Makefile: SPARK_EXECUTORS=N (N>1) đổi giá trị này; DAG rải executor theo node
+            - {name: SPARK_EXECUTORS, value: "1"}
             - {name: MIN_AVAILABLE_MB, value: "8192"}
             - {name: AIRFLOW__CORE__EXECUTOR, value: LocalExecutor}
             - {name: AIRFLOW__CORE__PARALLELISM, value: "2"}
