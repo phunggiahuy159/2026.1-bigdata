@@ -507,8 +507,8 @@ Cách này không cần dựng gì thêm: không registry trong cụm, không c�
 (chỉ hai nơi chạy driver và executor; VM1 không chạy job), collector và serving chỉ ở VM2 (nhãn `serving`), nên đẩy hai lần chứ không ba. Đổi lại, ảnh đi qua Internet từ máy điều khiển tới từng laptop: nén gzip và bỏ qua khi đã có giảm bớt, nhưng lần đầu vẫn lâu.
 Phương án chép một lần vào VM1 rồi để các node lấy của nhau (Spegel) bớt một lần truyền nhưng thêm cấu hình mirror và phụ thuộc vào cách k3s phân phối image; chưa chọn vì mong cách đơn giản và chắc hơn. Chưa thử trên VM thật.
 
-**RAM** (giới hạn khai trong manifest, ước lượng chưa đo): `vm-deploy` dựng 3 broker (3 GiB), Spark Operator (0,75 GiB), `stream-detect` với driver 1,1 GiB và 2 executor 2,5 GiB (mỗi executor 1g + 1536m), MongoDB, Redis, MinIO, Lakekeeper, PostgreSQL: khoảng **12,3 GiB** cho nền tảng và `stream-detect`,
-chưa gồm collector, certstream-server, serving, Airflow, batch, hệ điều hành và k3s. Ước lượng theo VM: VM1 khoảng 2,7 GiB; VM2 khoảng 5,5 GiB (broker, MongoDB, Redis, driver, một executor); VM3 khoảng 3,5 GiB khi chỉ có broker và một executor, thêm 3 đến 4 GiB khi chạy job batch.
+**RAM** (giới hạn khai trong manifest, ước lượng chưa đo): `vm-deploy` dựng 3 broker (3 GiB), Spark Operator (0,75 GiB), `stream-detect` 5760 MiB (5,6 GiB: driver 1152 MiB và 2 executor, mỗi executor 1 core, 1g + 1280m = 2304 MiB, cấu hình của `STREAM_EXECUTORS>1`), MongoDB, Redis, MinIO, Lakekeeper, PostgreSQL: khoảng **11,8 GiB** cho nền tảng và `stream-detect`,
+chưa gồm collector, certstream-server, serving, Airflow, batch, hệ điều hành và k3s. Ước lượng theo VM: VM1 khoảng 2,7 GiB; VM2 khoảng 5,3 GiB (broker, MongoDB, Redis, driver, một executor); VM3 khoảng 3,3 GiB khi chỉ có broker và một executor, thêm 3 đến 4 GiB khi chạy job batch.
 Vì vậy nên cấp VM2 và VM3 mỗi VM từ 8 GB, VM1 từ 4 GB; với laptop ít RAM hơn, giảm `STREAM_EXECUTORS` hoặc `KAFKA_REPLICAS`.
 
 **Checklist ngày demo**
@@ -520,8 +520,9 @@ Vì vậy nên cấp VM2 và VM3 mỗi VM từ 8 GB, VM1 từ 4 GB; với laptop
 5. [ ] Chuẩn bị trước: image đã `vm-load` (không đẩy image giữa buổi demo), `docs/report/demo-script.md` mở sẵn, biết ai tắt VM3.
 6. [ ] Sau demo: `collect-off`, kiểm không còn Pending, ghi lại RAM mỗi VM (`free -m`) nếu cần cho báo cáo.
 
-**Kịch bản tắt VM3 trên cụm này.** Làm theo mục "Kịch bản demo chịu lỗi" ở phần Kafka phân tán (ISR của `ct.raw` từ 3 xuống 2, collector vẫn ghi, bật lại thì về 3). Riêng ở bố cục này, VM3 còn một executor `stream-detect`: Spark xin executor thay thế và nó lên VM2 khi còn RAM (affinity chỉ là ưu tiên),
-nên job chậm đi chứ không dừng. Driver ghim theo `streaming` nên có thể nằm ở VM3; nếu vậy ứng dụng thất bại rồi chạy lại trên VM2 sau khoảng 30 giây (`onFailureRetryInterval`) và có một đoạn gián đoạn ngắn. Chưa thử trên VM thật.
+**Kịch bản tắt VM3 trên cụm này.** Làm theo mục "Kịch bản demo chịu lỗi" ở phần Kafka phân tán (ISR của `ct.raw` từ 3 xuống 2, collector vẫn ghi, bật lại thì về 3). Riêng ở bố cục này, VM3 còn một executor `stream-detect`: Spark xin executor thay thế và nó lên VM2 khi còn RAM (affinity chỉ là ưu tiên), nên job chậm đi chứ không dừng.
+Với `NODE_PIN=on`, driver của `stream-detect` và `stream-bronze` được ghim thêm bằng `driver.nodeSelector` `bigd.role/serving: "true"` (`PIN_STREAM_DRIVER` trong `Makefile`); chỉ VM2 mang nhãn này và nó cũng mang `streaming` (nhãn chung vẫn áp), nên driver luôn ở VM2 và tắt VM3 không làm đứt ứng dụng. Executor giữ như cũ.
+Hệ quả: tắt VM2 thì driver không có chỗ chạy (Pending) cho tới khi VM2 về, nên kịch bản tắt máy chỉ dùng cho VM3. Chưa thử trên VM thật.
 Mất cả laptop chứa VM1 và VM3 vẫn mất 2/3 broker như đã ghi ở phần giới hạn.
 
 ## Việc còn lại

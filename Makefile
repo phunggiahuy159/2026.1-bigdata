@@ -51,6 +51,8 @@ SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LOCAL_PATH),$(KAFKA
 SED_TOPICS = sed -e '' $(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/')
 # Ghim SparkApplication: spec.nodeSelector; job của P2-P5 gọi `$(SED_IMAGE) $(PIN_STREAMING)` hoặc `$(PIN_BATCH)`
 PIN_STREAMING = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    bigd.role/streaming: "true"')
+# Driver stream-detect/stream-bronze chỉ lên node có vai serving (cụm 3 VM: chỉ VM2), để tắt VM còn lại không đứt job; executor giữ nguyên
+PIN_STREAM_DRIVER = $(if $(PINNED),-e '/^  driver:$$/a\    nodeSelector:\n      bigd.role/serving: "true"')
 PIN_BATCH = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    bigd.role/batch: "true"')
 PIN_BATCH_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/batch: "true"')
 PIN_SERVING_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/serving: "true"')
@@ -245,7 +247,7 @@ secrets-stream-detect:
 
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
-	$(SED_IMAGE) $(PIN_STREAMING) $(PROFILE_DETECT) deploy/spark/stream-detect.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_STREAMING) $(PIN_STREAM_DRIVER) $(PROFILE_DETECT) deploy/spark/stream-detect.yaml | kubectl apply -f -
 
 # Prometheus + Grafana (namespace monitoring); dashboard từ deploy/monitoring/dashboards/*.json
 deploy-monitoring:
@@ -315,7 +317,7 @@ detect-latency:
 
 deploy-stream-bronze:
 	kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
-	$(SED_IMAGE) $(PIN_STREAMING) jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_STREAMING) $(PIN_STREAM_DRIVER) jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
 
 # ScheduledSparkApplication: nodeSelector nằm trong spec.template (PIN_BATCH sẽ thêm sai chỗ ở spec).
 PIN_BATCH_TEMPLATE = $(if $(PINNED),-e '/^  template:$$/a\    nodeSelector:\n      bigd.role/batch: "true"')

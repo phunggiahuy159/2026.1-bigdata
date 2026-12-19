@@ -156,3 +156,22 @@ def test_detect_demo_one_executor_unchanged_two_executors_one_core_each():
 def test_detect_default_profile_ignores_multi_executor_memory_rules():
     two = _detect_executor("STREAM_EXECUTORS=2")
     assert (two["cores"], two["memory"], two["memoryOverhead"]) == (1, "1g", "1g")
+
+
+def test_stream_driver_pinned_to_serving_node_only_when_node_pin_on():
+    detect = ROOT / "deploy/spark/stream-detect.yaml"
+    bronze = ROOT / "jobs/stream_bronze/k8s/stream-bronze.yaml"
+    for target, path in (("deploy-stream-detect", detect), ("deploy-stream-bronze", bronze)):
+        off = _spec(_apply(_sed_script(target), path))
+        assert "nodeSelector" not in off["driver"], target
+        assert "nodeSelector" not in off["executor"], target
+        on = _spec(_apply(_sed_script(target, "NODE_PIN=on", "STREAM_EXECUTORS=2"), path))
+        assert on["driver"]["nodeSelector"] == {"bigd.role/serving": "true"}, target
+        assert on["nodeSelector"] == {"bigd.role/streaming": "true"}, target  # nhãn chung vẫn áp
+        assert "nodeSelector" not in on["executor"], target
+    # job batch không bị ghim driver theo serving
+    batch = ROOT / "jobs/batch_silver/k8s/batch-silver.yaml"
+    assert (
+        "nodeSelector"
+        not in _spec(_apply(_sed_script("smoke-spark", "NODE_PIN=on"), batch))["driver"]
+    )
