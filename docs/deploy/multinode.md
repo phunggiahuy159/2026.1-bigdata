@@ -133,6 +133,20 @@ Số đo của PREFILTER là local mode, chưa chạy trên cụm; lần chạy 
 
 DAG `scamradar_daily` (P4) ghim driver và executor vào node `bigd.role/batch` khi có env `SPARK_NODE_PIN=on` (mặc định `off`). Khi `NODE_PIN=on`, `make deploy-airflow` đặt `SPARK_NODE_PIN=on` trong `deploy/airflow/airflow.yaml`; mặc định giữ `off`.
 
+**Nhiều executor cho job batch (DAG `scamradar_daily`).** Env `SPARK_EXECUTORS=N` (mặc định 1, như cũ). Khi N lớn hơn 1, DAG đặt `executor.instances = N` và
+`executor.affinity` kiểu `podAntiAffinity` `preferredDuringSchedulingIgnoredDuringExecution` (weight 100, `topologyKey: kubernetes.io/hostname`,
+`matchLabels: {spark-role: executor}`), nên executor được rải lên các node khác nhau nhưng vẫn chạy khi thiếu node. Giới hạn (limits) khai trong spec, chưa đo dưới tải:
+
+| Cấu hình | Driver (heap + overhead) | Mỗi executor (heap + overhead) | Tổng một job |
+| --- | --- | --- | --- |
+| `default`, 1 executor | 1 GiB + 384m (ML: 1 GiB + 768m) | 1 GiB + 1 GiB | 3,4 GiB (ML: 3,8 GiB) |
+| `demo`, 1 executor | 768m + 384m (ML: 768m + 768m) | 768m + 1 GiB | 2,9 GiB (ML: 3,3 GiB) |
+| `demo`, 2 executor | 768m + 384m (ML: 768m + 768m) | 512m + 1 GiB | 4,1 GiB (ML: 4,5 GiB) |
+
+Với 2 executor ở `demo`, heap mỗi executor giảm từ 768m xuống 512m để tổng một job (bước ML, tệ nhất) không quá 4,5 GiB. Overhead executor giữ 1 GiB vì 512m từng bị
+`OOMKilled` (`docs/benchmarks/batch.md`). Heap 512m chưa được thử dưới tải; mức OOMKilled đã ghi là heap 1g với overhead 512m, nên đây là mức thử, không phải mức đã chứng minh.
+P1 cần truyền `SPARK_EXECUTORS` vào `deploy/airflow/airflow.yaml` (file của P1) khi muốn chạy nhiều executor.
+
 Giữ nguyên có lý do: executor `stream-bronze` 1536m + 512m là mức đã sửa sau khi bị OOMKilled ở 1g (`docs/benchmarks/ingestion.md`);
 overhead executor batch 1g vì 512m đã bị OOMKilled (`docs/benchmarks/batch.md`). Controller Spark Operator 512Mi từng
 bị OOMKilled khi hai job nộp cùng lúc, nên ở demo nộp từng job một.
