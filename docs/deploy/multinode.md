@@ -593,6 +593,24 @@ make vm-stream-resume VM_PROFILE=lite     # nộp lại stream-detect; đọc ti
 6. Kafka 3 broker trên 3 VM vẫn cần cả 3 VM để giữ `min.insync.replicas` 2; mất một VM thì còn ISR 2 như ở bản đầy đủ, mất hai VM thì ngừng ghi.
 7. Nhãn `stream-exec` là nhãn mới: sau `vm-label VM_PROFILE=lite` phải thấy cột `bigd.role/stream-exec` chỉ ở VM3 (`make vm-status VM_PROFILE=lite`), nếu không executor Pending.
 
+## Sự cố khi dựng thật
+
+Gặp khi dựng cụm 3 VM bằng k3s (`VM_PROFILE=lite`); mô tả chung, không gắn với máy hay người cụ thể.
+
+| Triệu chứng | Nguyên nhân | Cách xử lý |
+| --- | --- | --- |
+| Kafka kẹt `NotReady`, VM kéo image rất chậm (khoảng 0,3 MB/s qua Wi-Fi) | Image hệ thống (Strimzi, Kafka, MinIO, PostgreSQL, Lakekeeper, Spark Operator, MongoDB, Redis...) không nằm trong `vm-load`; Strimzi 1.3.0 còn chạy kafka-exporter bằng image `kafka-4.3.1` khác broker `4.2.2` | `make vm-load VM_LOAD_SYSTEM=on ...`: máy điều khiển `docker pull --platform linux/amd64`, rồi `docker save \| gzip \| ssh ... k3s ctr images import`, đúng VM theo vai; danh sách lấy từ `deploy/services.yaml` (`deploy/k3s/system-images.py`), bỏ qua image đã có. `spec.kafkaExporter.image` nay đặt bằng image broker nên bớt một image |
+| Broker `Init:...` ở node không có image operator | Init container rack awareness của Strimzi dùng image operator trên **mọi** node Kafka | Image operator được đẩy vào cả 3 VM (`VM_LOAD_SYSTEM=on`); entity operator dùng cùng image operator |
+| Kubelet kẹt `Pulling` dù image đã import | Kubelet giữ trạng thái kéo cũ | `sudo systemctl restart k3s-agent` trên VM đó (`k3s` trên server) |
+| IP LAN của VM đổi sau DHCP | Không ảnh hưởng: `--node-ip` và flannel dùng IP Tailscale | Không cần làm gì; chỉ dùng IP Tailscale trong lệnh |
+| VM khựng khoảng 60 giây mỗi 3 đến 4 phút, `dmesg` có `soft lockup` | VirtualBox chạy trên Hyper-V (`VBox.log` có `NEM ... Snail execution mode`) | Giảm số vCPU chỉ bớt, chưa hết; đang thử tiếp (tắt Hyper-V trên máy chủ hoặc dùng trình ảo hoá khác). Chưa có kết luận |
+| Sau khi node khởi động lại, `stream-detect` chạy lại nhưng executor mới `Pending` | Executor cũ (owner là SparkApplication nên không bị GC) vẫn chiếm node `stream-exec` duy nhất | Xoá tay pod executor cũ: `kubectl delete pod -n spark -l spark-role=executor`; hoặc `make vm-stream-pause` rồi `vm-stream-resume` |
+| Webhook Spark Operator từ chối `stream-detect`: "node selector cannot be defined at both SparkApplication and Driver/Executor" | Vừa đặt `spec.nodeSelector` vừa `driver`/`executor.nodeSelector` | Đã sửa ở #81: stream ghim hết xuống driver và executor |
+| MongoDB `OOMKilled` ở limit 512Mi dù mongod chỉ khoảng 264Mi | Mỗi readiness/liveness probe sinh một `mongosh` (Node, khoảng 150 MB); node khựng thì probe dồn lại | Đã sửa ở #82: limit 768Mi |
+
+Dashboard: `vm-deploy` đổi Service `serving` thành NodePort `30851` (biến `SERVING_NODEPORT`, mặc định của kind vẫn ClusterIP), mở được bằng IP Tailscale của VM2 với cổng đó.
+`vm-load-system` cần `VM1_SSH`, `VM2_SSH`, `VM3_SSH`. Image `kubectl` trong danh sách là của CronJob thu thập (`collect-schedule`), không có image curl riêng.
+
 ## Việc còn lại
 
 - Dựng thật k3s trên VM, kiểm `STORAGE=local-path`, `KAFKA_REPLICAS=3` và registry (chưa chạy trên cụm nào).

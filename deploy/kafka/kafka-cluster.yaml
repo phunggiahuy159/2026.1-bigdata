@@ -53,6 +53,8 @@ spec:
   # Số đo theo topic/partition (offset mới nhất, số message) cho Prometheus ở cổng 9404. Spark không commit
   # offset vào consumer group nên không có "lag" theo nhóm; tốc độ ghi ct.raw so với inputRate của job.
   kafkaExporter:
+    # Strimzi 1.3.0 mặc định chạy exporter bằng image kafka-4.3.1 (khác broker 4.2.2, không nằm trong services.yaml); dùng chung image broker
+    image: quay.io/strimzi/kafka:1.3.0-kafka-4.2.2
     topicRegex: "ct\\..*|alerts\\..*"
     groupRegex: ".*"
     resources:
