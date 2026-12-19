@@ -1,0 +1,4 @@
+# PROFILE=lite (chồng lên demo): chỉ hạ CPU request
+resources:
+  requests:
+    cpu: 50m

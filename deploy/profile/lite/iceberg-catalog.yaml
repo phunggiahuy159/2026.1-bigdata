@@ -1,0 +1,9 @@
+# PROFILE=lite (chồng lên demo): chỉ hạ CPU request của Lakekeeper và PostgreSQL catalog
+catalog:
+  resources:
+    requests:
+      cpu: 50m
+postgresql:
+  resources:
+    requests:
+      cpu: 50m

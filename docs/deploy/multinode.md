@@ -525,6 +525,74 @@ Với `NODE_PIN=on`, driver của `stream-detect` và `stream-bronze` được g
 Hệ quả: tắt VM2 thì driver không có chỗ chạy (Pending) cho tới khi VM2 về, nên kịch bản tắt máy chỉ dùng cho VM3. Chưa thử trên VM thật.
 Mất cả laptop chứa VM1 và VM3 vẫn mất 2/3 broker như đã ghi ở phần giới hạn.
 
+## Bản rút gọn (`PROFILE=lite`, `VM_PROFILE=lite`) cho VM 4 và 5 GB
+
+Cụm thật có VM lưu trữ 5 GB và 4 CPU, VM batch 5 GB và 4 CPU, VM streaming + serving **4 GB và 2 CPU** (chỗ chật nhất); mỗi VM có swap 4 GB. Sau hệ điều hành và k3s, một VM 4 GB còn khoảng 2,8 GB cho pod.
+`PROFILE=lite` chồng lên `demo` (mọi chỗ của demo vẫn áp, thêm cấu hình bên dưới); `default` và `demo` ra lệnh y như cũ (test so `make -n`). `make vm-deploy VM_PROFILE=lite` dùng `PROFILE=lite STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=1 STREAM_EXECUTORS=1`
+và không cài Airflow hay Grafana (không nằm trong `vm-deploy`). Mặc định `VM_PROFILE=full` giữ bản đầy đủ ở trên.
+
+**Bố cục** (`make vm-label VM_PROFILE=lite`; nhãn `batch` trên VM2 của bản đầy đủ được gỡ):
+
+| VM | Nhãn `bigd.role/*` | Chạy |
+| --- | --- | --- |
+| VM1 (5 GB, 4 CPU) | `storage`, `kafka` | k3s server, 1 broker, kafkaExporter, topic operator, Strimzi operator, MinIO, Lakekeeper, PostgreSQL, Spark Operator, certstream-server |
+| VM2 (4 GB, 2 CPU) | `streaming`, `serving`, `kafka` | 1 broker, MongoDB, Redis, collector, serving, **driver** `stream-detect` |
+| VM3 (5 GB, 4 CPU) | `batch`, `streaming`, `stream-exec`, `kafka` | 1 broker, **executor** `stream-detect` (2 core), driver và executor job batch |
+
+Thay đổi so với `demo`, mỗi thay đổi nằm ở một chỗ trong `Makefile` hoặc `deploy/profile/lite/`:
+
+| Phần | `lite` | Cách áp |
+| --- | --- | --- |
+| Kafka broker | 3 broker, heap 256m, memory request = limit 768Mi, cpu request 200m (limit 1); topic operator cpu request 50m | `KAFKA_LITE_SED` |
+| Spark driver (mọi job) | heap 512m, overhead giữ nguyên, `coreRequest` 250m | `LITE_SPARK_SED` |
+| Spark executor | `coreRequest` 500m; batch heap 512m (overhead giữ nguyên); **stream-detect giữ 2 core, 1g + 1536m** (từng OOMKilled ở mức thấp hơn) | `LITE_SPARK_SED`, `EXEC_BATCH_LITE` |
+| Executor `stream-detect` | `executor.nodeSelector` `bigd.role/stream-exec: "true"`; driver đã ghim `bigd.role/serving` (`PIN_STREAM_DRIVER`) | `PIN_STREAM_EXEC` (chỉ khi `PROFILE=lite` và `NODE_PIN=on`) |
+| MinIO, MongoDB, Redis, Lakekeeper, PostgreSQL | chỉ hạ CPU request (100m, 100m, 50m, 50m, 50m); memory như demo | `deploy/profile/lite/*.yaml` |
+| Spark Operator, Strimzi operator | lên VM lưu trữ (`nodeSelector`), CPU request 50m; limit bộ nhớ giữ | `deploy/profile/lite/spark-operator.yaml`, `strimzi-operator.yaml` |
+| certstream-server | ghim VM lưu trữ để VM 2 CPU đỡ tải | `CERTSTREAM_LITE_SED` |
+
+`spec.nodeSelector` chung của `stream-detect` vẫn là `streaming`; VM3 mang cả `streaming` và `stream-exec` nên executor lên VM3, driver (cần `streaming` và `serving`) chỉ lên VM2. `SPARK_EXECUTORS` và `STREAM_EXECUTORS` giữ 1.
+
+**Tổng request và limit theo VM** (tính từ manifest và values sau khi chồng profile; `tests/deploy/test_lite.py` tính lại và kiểm trần). CPU tính bằng mCPU, bộ nhớ bằng MiB; pod Spark: request = limit = heap + overhead.
+
+| VM | CPU request | CPU limit | RAM request | RAM limit | Pod |
+| --- | --- | --- | --- | --- | --- |
+| VM1 (4 CPU, 5 GB) | 900 | 8200 | 2752 | 4352 | broker 200/768, exporter 50/64, topic operator 50/256, Strimzi 50/384, MinIO 100/384, Lakekeeper 50/128, PostgreSQL 50/128, Spark Operator 50/256 + 50/128, certstream-server 250/256 |
+| VM2 (2 CPU, 4 GB) | 750 | 5000 | 2432 | 3008 | broker 200/768, MongoDB 100/384, Redis 50/128, collector 100/128, serving 50/128, driver `stream-detect` 250/896 |
+| VM3 (4 CPU, 5 GB) | 700 | 3000 | 3328 | 3328 | broker 200/768, executor `stream-detect` 500/2560 |
+
+Request CPU ở VM2 là 750m trên 2000m, còn chỗ cho k3s agent và cao điểm; limit CPU cao hơn nhiều chỉ là trần cho phép bùng nổ, không đặt trước. Kubernetes xếp pod theo request, nên cả ba VM đều xếp được (RAM allocatable khoảng RAM VM trừ 0,3 GiB).
+Khi chạy batch trên VM3: driver 512m + 384m (job `smoke` dùng overhead 256m) và executor 512m + 1g (overhead job feature) cộng thêm khoảng 2,4 GiB request, nên VM3 lên tới 5,7 GiB request nếu `stream-detect` vẫn chạy, vượt allocatable 4,6 GiB; xem phần tạm dừng bên dưới.
+
+**RAM thực ước lượng** (chưa đo; dựa số đo `bigd-mn` ở trên: control-plane 2,18, worker 5,67, worker2 2,45 GiB cho cả node kind, và working set từng container: broker 613 MiB ở heap 512m, MinIO 156, PostgreSQL 63, MongoDB 138, Strimzi operator 249, topic operator 155, driver `stream-detect` 857 đến 980, executor `stream-detect` 2078 ở 2 core):
+
+| VM | Pod (working set ước lượng) | Cộng hệ điều hành và k3s | RAM VM |
+| --- | --- | --- | --- |
+| VM1 | khoảng 1,5 GiB (broker 450 vì heap 256m, topic operator 155, Strimzi 249, MinIO 156, PostgreSQL 63, Lakekeeper, Spark Operator, certstream-server và exporter khoảng 450 gộp, chưa đo) | khoảng 1,0 GiB (k3s server gồm apiserver 477 và etcd 86 theo số đo) | khoảng 2,5 GiB trên 5 GB |
+| VM2 | khoảng 1,5 GiB (broker 450, MongoDB 138, Redis, collector, serving khoảng 170 gộp, chưa đo; driver 700 vì heap 512m thay 768m, suy luận) | khoảng 0,5 GiB | khoảng 2,0 GiB trên 4 GB |
+| VM3 | khoảng 2,5 GiB (broker 450, executor 2078) | khoảng 0,5 GiB | khoảng 3,0 GiB trên 5 GB |
+
+**Chạy batch trên bản rút gọn: tạm dừng `stream-detect` khi thiếu RAM.** Trong lúc `stream-detect` chạy, VM3 đã dùng khoảng 3 GiB; thêm job batch (khoảng 1,9 GiB working set theo số đo executor features 1065 đến 1093 MiB cộng driver) đẩy VM3 qua khoảng 4,9 GiB, quá RAM và phải dùng swap, nên:
+
+```bash
+make vm-stream-pause                      # xoá SparkApplication stream-detect (checkpoint ở MinIO giữ nguyên); collector vẫn ghi ct.raw, Kafka giữ 48 giờ
+# chạy job batch ở VM3, ví dụ job thử:
+KUBECONFIG=~/bigd/kube/config-vm make smoke-spark PROFILE=lite NODE_PIN=on PULL_POLICY=IfNotPresent
+make vm-stream-resume VM_PROFILE=lite     # nộp lại stream-detect; đọc tiếp từ checkpoint
+```
+
+`vm-stream-resume` chạy `deploy-stream-detect` với đúng biến lite. Bản rút gọn không có Airflow nên DAG `scamradar_daily` không chạy; các bước batch khác chạy bằng Makefile của P4 và P5 với `PROFILE=lite NODE_PIN=on SPARK_EXECUTORS=1`
+(mọi target dùng `$(SED_IMAGE)` tự nhận cấu hình lite; root `Makefile` chỉ có `smoke-spark`). Trong lúc dừng, cảnh báo không được tính mới; khi bật lại, Spark xử lý phần Kafka tồn đọng nên có một đoạn bù.
+
+**Rủi ro** (chưa thử trên VM thật):
+1. Broker heap 256m với memory 768Mi chưa đo; KRaft gộp controller và broker có thể OOMKilled hoặc chậm khi bù. Dấu hiệu: pod broker `OOMKilled`, ISR của `ct.raw` tụt. Cách gỡ: nâng `-Xmx` 384m và memory 1Gi trong `KAFKA_LITE_SED` (VM1 và VM3 còn chỗ, VM2 chật).
+2. Driver `stream-detect` heap 512m là suy luận từ working set 857 đến 980 MiB ở heap 768m; nếu OOMKilled, đưa về 768m (bỏ dòng heap trong `LITE_SPARK_SED`).
+3. Executor 1g + 1536m giữ nguyên nên VM3 sát giới hạn khi batch chạy cùng; `vm-stream-pause` là biện pháp chính, swap chỉ là đệm (chậm).
+4. VM2 chỉ có 2 CPU: `stream-detect` driver, MongoDB, Redis, collector và serving cùng chạy; CPU request chỉ 750m nhưng cao điểm có thể tranh CPU với k3s agent. Dấu hiệu: batch trigger 30 giây trễ, `kubectl top node` gần 200%.
+5. Driver ghim cố định VM2 (nhãn `serving`), executor ghim VM3 (nhãn `stream-exec`): mất VM2 thì `stream-detect` Pending, mất VM3 thì executor Pending; không có node thay thế. Kịch bản tắt VM3 của bản đầy đủ không áp dụng; tắt VM3 ở bản này làm dừng `stream-detect` cho tới khi VM3 về.
+6. Kafka 3 broker trên 3 VM vẫn cần cả 3 VM để giữ `min.insync.replicas` 2; mất một VM thì còn ISR 2 như ở bản đầy đủ, mất hai VM thì ngừng ghi.
+7. Nhãn `stream-exec` là nhãn mới: sau `vm-label VM_PROFILE=lite` phải thấy cột `bigd.role/stream-exec` chỉ ở VM3 (`make vm-status VM_PROFILE=lite`), nếu không executor Pending.
+
 ## Việc còn lại
 
 - Dựng thật k3s trên VM, kiểm `STORAGE=local-path`, `KAFKA_REPLICAS=3` và registry (chưa chạy trên cụm nào).

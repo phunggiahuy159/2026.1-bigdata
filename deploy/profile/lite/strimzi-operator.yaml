@@ -1,0 +1,6 @@
+# PROFILE=lite: Strimzi operator lên VM lưu trữ (cùng nhãn với kafkaExporter và topic operator); hạ CPU request, limit bộ nhớ giữ 384Mi
+nodeSelector:
+  bigd.role/storage: "true"
+resources:
+  requests:
+    cpu: 50m
