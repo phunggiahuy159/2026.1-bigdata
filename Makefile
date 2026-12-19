@@ -100,6 +100,22 @@ SPARK_EXECUTORS_SED = $(if $(EXEC_MULTI),$(EXEC_INSTANCES_SED)) $(if $(and $(DEM
 deploy-stream-detect deploy-stream-bronze: EXEC_N = $(STREAM_EXECUTORS)
 deploy-stream-detect deploy-stream-bronze: EXEC_HEAP_N = 1
 
+# Cụm thật 3 VM (k3s qua Tailscale). Mọi biến truyền từ dòng lệnh, không ghi IP hay host vào repo:
+#   VM1_SSH VM2_SSH VM3_SSH   đích ssh (user@host hoặc alias trong ~/.ssh/config)
+#   VM1_IP                    IP Tailscale của VM1 (API server k3s)
+# MỌI target vm-* dùng kubeconfig riêng bên dưới, không bao giờ ~/bigd/kube/config (cụm bigd).
+VM_KUBECONFIG := $(HOME)/bigd/kube/config-vm
+VM_MAKE = KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=2 STREAM_EXECUTORS=2
+# Bố cục nhãn: VM1 storage+kafka; VM2 streaming+serving+batch+kafka; VM3 batch+streaming+kafka
+VM_ROLES_1 := storage kafka
+VM_ROLES_2 := streaming serving batch kafka
+VM_ROLES_3 := batch streaming kafka
+vm_labels = $(addprefix bigd.role/,$(addsuffix =true,$(1)))
+need = $(if $($(1)),,$(error thiếu biến $(1): truyền từ dòng lệnh, ví dụ $(1)=user@host))
+SERVING_TAG ?= $(shell git rev-parse --short HEAD)
+SERVING_IMAGE_NAME = bigd/serving:$(SERVING_TAG)
+MODEL_TAR ?= $(HOME)/bigd/data/models/domain_clf-v1.tar
+
 # Cụm thử nhiều node bigd-mn. LUÔN dùng kubeconfig riêng, không bao giờ ~/bigd/kube/config (cụm bigd).
 MN_CLUSTER := bigd-mn
 MN_KUBECONFIG := $(HOME)/bigd/kube/config-mn
@@ -111,7 +127,7 @@ MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NO
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
+	vm-kubeconfig vm-label vm-load vm-deploy vm-status mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -342,3 +358,42 @@ mn-deploy:
 
 mn-status:
 	KUBECONFIG=$(MN_KUBECONFIG) kubectl get pods -A -o wide
+
+# --- Cụm thật 3 VM (k3s qua Tailscale); xem docs/deploy/multinode.md ---
+# Lấy kubeconfig từ VM1, trỏ về IP Tailscale của VM1, ghi vào ~/bigd/kube/config-vm (quyền 600)
+vm-kubeconfig:
+	$(call need,VM1_SSH)$(call need,VM1_IP)
+	mkdir -p $(dir $(VM_KUBECONFIG))
+	umask 077 && ssh $(VM1_SSH) 'sudo cat /etc/rancher/k3s/k3s.yaml' | sed 's|https://127.0.0.1:6443|https://$(VM1_IP):6443|' > $(VM_KUBECONFIG).tmp
+	mv $(VM_KUBECONFIG).tmp $(VM_KUBECONFIG)
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes
+
+# Tên node k3s là hostname (chữ thường) của VM
+vm-label:
+	$(call need,VM1_SSH)$(call need,VM2_SSH)$(call need,VM3_SSH)
+	n1=$$(ssh $(VM1_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n1" --overwrite $(call vm_labels,$(VM_ROLES_1))
+	n2=$$(ssh $(VM2_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n2" --overwrite $(call vm_labels,$(VM_ROLES_2))
+	n3=$$(ssh $(VM3_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n3" --overwrite $(call vm_labels,$(VM_ROLES_3))
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka
+
+# Image Spark chỉ cần ở VM2 và VM3 (chạy driver và executor), collector và serving ở VM2 (nhãn serving).
+# Đẩy trực tiếp từ máy này, nén gzip, bỏ qua nếu VM đã có (VM_LOAD_FORCE=--force để ghi đè). Chạy build-spark,
+# build-collector, build-serving trước.
+vm-load:
+	$(call need,VM2_SSH)$(call need,VM3_SSH)
+	deploy/k3s/import-image.sh $(VM2_SSH) $(SPARK_IMAGE) $(VM_LOAD_FORCE)
+	deploy/k3s/import-image.sh $(VM3_SSH) $(SPARK_IMAGE) $(VM_LOAD_FORCE)
+	deploy/k3s/import-image.sh $(VM2_SSH) $(COLLECTOR_IMAGE_NAME) $(VM_LOAD_FORCE)
+	deploy/k3s/import-image.sh $(VM2_SSH) $(SERVING_IMAGE_NAME) $(VM_LOAD_FORCE)
+
+# Nền tảng, stream-detect, collector, serving và mô hình (cần .env cho secrets và file tar mô hình)
+vm-deploy:
+	@test -f "$(MODEL_TAR)" || { echo "không thấy $(MODEL_TAR): make -f jobs/batch_ml/Makefile model-export (trên cụm bigd, chỉ đọc)"; exit 1; }
+	$(VM_MAKE) deploy-core deploy-spark-operator secrets-stream-detect deploy-stream-detect \
+		deploy-certstream-server deploy-collector
+	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f serving/Makefile deploy-serving NODE_PIN=on PULL_POLICY=IfNotPresent REGISTRY= SERVING_TAG=$(SERVING_TAG)
+	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f jobs/batch_ml/Makefile model-import MODEL_TAR=$(MODEL_TAR)
+
+vm-status:
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get pods -A -o wide
