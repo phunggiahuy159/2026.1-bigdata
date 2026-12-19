@@ -83,6 +83,44 @@ and raising the overhead to 1\,GB (heap still 1\,GB) the 6- and 18-minute window
 We did not run a window larger than 18 minutes and have not measured a full day of bronze
 (Lesson~6).
 
+\paragraph{Batch layer on the three-VM cluster (19 December 2026).}
+Table~\ref{tab:batch-vm} records the first run of the batch layer on the three-VM k3s cluster with
+\texttt{PROFILE=lite}. As designed for this profile, \texttt{stream\_detect} was paused to free RAM
+for the batch VM. \texttt{stream\_bronze} ran with its driver and executor on the batch VM for about
+25 micro-batches (20,000 offsets per batch, 60\,s trigger), after which the warehouse held 63\,MiB.
+Each job was then submitted as its own SparkApplication (driver 1\,GB, one 1\,GB executor with one
+core, both on the batch VM) for day 2026-12-19. This is a \emph{single run}, not a median.
+
+\begin{table}[H]
+\centering\small
+\caption{Batch jobs on the three-VM cluster (single run, day 2026-12-19).}
+\label{tab:batch-vm}
+\begin{tabularx}{\textwidth}{@{}llrX@{}}
+\toprule
+Job & Status & Time (s) & Result\\
+\midrule
+batch\_silver & succeeded & 905 & 591,132 rows of \path{silver.cert_domains}\\
+batch\_features & succeeded & 1,816 & 281,868 rows of \path{silver.domain_features}\\
+batch\_gold & succeeded & 345 & history 281,868; brand\_daily 75; vn\_daily 7 rows\\
+batch\_graph & succeeded & 548 & token edges (no \path{silver.enrichment}); 766 edges after preparation; 72 rows of \path{gold.campaigns}\\
+batch\_ml score & \textbf{failed} & 2,313 & executor could not reach MongoDB on the serving VM\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The scoring step failed because the executor on the batch VM could not reach MongoDB on the serving
+VM, which at that moment was at another site behind a relay; \texttt{pymongo} raised
+\texttt{ServerSelectionTimeoutError} (\emph{No route to host}). It is a network problem of that
+moment, not a defect of the job.
+
+Compared with the single-node run of 12 December (Table~\ref{tab:batch-cluster}), the same
+\texttt{batch\_features} file with the same one executor and one core took 1,816\,s instead of 353\,s
+(282,254 rows then, 281,868 now), roughly five times slower. During this step the executor was at
+100\% CPU and each task lasted 6--7 minutes, so the step is bound by the Python UDF running on a
+single core; the CPU of the VM host is also weaker than that of the server used on 12 December. The
+obvious remedy is \texttt{SPARK\_EXECUTORS} greater than one, spreading executors over several VMs;
+the variable exists in the Makefile, but we have \emph{not measured} it, so we give no speed-up.
+
 \paragraph{Spark optimisation benchmark.}
 \path{jobs/batch_maintenance/benchmark.py} compares four techniques on synthetic data
 (3\,million certificates, 600,000 domains, 14 days) with \texttt{local[2]}, adaptive query execution
