@@ -143,12 +143,22 @@ What this shows:
   already scored. Results are identical; only the work is shared.
 - Together (10,000 per batch, cache on) the three-query job runs at 1,354 against 432 certificates/s, 3.1x.
 
-Not done, and why: sharing the whole scored stage between queries needs either an intermediate Kafka topic (a
-new topic and one more hop of latency, so a deploy change that belongs to P1) or giving up Spark's update and
-complete modes for the counts, so we kept the three queries and the three output modes. A sparser trigger for
-`counts` and `totals` alone does not help, because they still read and score every row; a sparser trigger for
-the whole job does (bigger batches), at the price of latency: with `TRIGGER_SECONDS=30` and 320 certificates/s
-a batch holds about 9,600 certificates, so an alert appears roughly 30 s later than with 10 s.
+**Scoring once (done, D9; not re-measured).** On the 3-VM cluster on 19 Dec 2026 `ct.raw` arrived at 602
+certificates/s (earlier about 320/s). Every query read `ct.raw` and repeated parse, name split and scoring; the
+2-core executor was saturated, micro-batches took 5-10 minutes and the alert latency was p50 about 567 s and
+p95 about 785 s (about 9.5 minutes) even with `PREFILTER`, `SCORE_CACHE` and a 30 s trigger. Now a `score`
+query reads `ct.raw` once (parse, dedupe, explode, prefilter, score, `MIN_SCORE` filter) and writes JSON rows
+(`SCORED_SCHEMA` in `transform.py`, key = registered domain) to Kafka `SCORED_TOPIC` (default `ct.scored`,
+checkpoint `{base}/score`); `alerts`, `counts` and `totals` read `ct.scored` with an explicit schema and the
+event-time watermark is rebuilt from `seen_ts`. Output modes are unchanged (append, update, complete).
+The cost is one more Kafka hop. **We have not re-measured throughput or latency after this change**; the
+figures in the sections above are from before it.
+
+The Kafka sink is at-least-once: after a restart a scored row can be written twice. `alerts` is unaffected
+(state per domain emits only for a new domain or a higher score). `counts` drops duplicates of
+(`sha256`, `brand_id`) within the watermark, so a duplicate is counted twice only if it arrives after that
+state was cleaned; we accept that small overcount. The Redis counts are `SET`, so a re-run batch rewrites the
+same values.
 
 **Proposal for `PROFILE=demo`** (the manifest is P1's, not changed here): `TRIGGER_SECONDS=30` and, if the
 executor can have it, 2 cores. One core at about 1,350 certificates/s locally is 4x the live rate, but the

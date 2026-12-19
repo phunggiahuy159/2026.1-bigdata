@@ -1,3 +1,4 @@
+from pyspark.sql import functions as F
 from scamradar_core import load_brands
 
 from jobs.stream_detect.transform import explode_names, parse_ct_raw, score_names
@@ -76,3 +77,32 @@ def test_score_cache_returns_same_result_and_can_be_disabled(monkeypatch):
     assert transform._score_cached(text, "vietcombamk-login.top") == first
     assert not transform._SCORE_CACHE  # tắt thì không nhớ
     assert first[1] >= 40
+
+
+def test_scored_json_roundtrip(spark):
+    from jobs.stream_detect.transform import (
+        SCORED_COLUMNS,
+        SCORED_SCHEMA,
+        parse_scored,
+        to_scored_records,
+    )
+
+    row = (
+        "a" * 64,
+        1_700_000_000_123,
+        "x.momo-khuyenmai.top",
+        "momo-khuyenmai.top",
+        70,
+        "momo",
+        ["r1", "r2"],
+    )
+    scored = spark.createDataFrame([row], SCORED_SCHEMA).withColumn(
+        "event_time", F.lit(0).cast("timestamp")
+    )
+    rec = to_scored_records(scored)
+    assert rec.first().key == "momo-khuyenmai.top"
+    back = parse_scored(rec.select(F.col("value").cast("binary").alias("value")), "5 minutes")
+    out = back.collect()[0] if not back.isStreaming else None
+    assert out is not None and back.columns == SCORED_COLUMNS
+    assert out.reasons == ["r1", "r2"] and out.score == 70 and out.brand_id == "momo"
+    assert out.event_time.timestamp() * 1000 == 1_700_000_000_123

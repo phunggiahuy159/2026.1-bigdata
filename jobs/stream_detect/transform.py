@@ -46,6 +46,19 @@ SCORED_COLUMNS = [
 _FQDN_RE = r"^[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?\.[a-z0-9_.-]*[a-z0-9_]$"
 _IPV4_RE = r"^\d{1,3}(\.\d{1,3}){3}$"
 
+# Bản ghi ct.scored: một dòng mỗi (chứng chỉ, tên) đã chấm điểm; event_time suy ra từ seen_ts.
+SCORED_SCHEMA = T.StructType(
+    [
+        T.StructField("sha256", T.StringType()),
+        T.StructField("seen_ts", T.LongType()),
+        T.StructField("fqdn", T.StringType()),
+        T.StructField("domain", T.StringType()),
+        T.StructField("score", T.IntegerType()),
+        T.StructField("brand_id", T.StringType()),
+        T.StructField("reasons", T.ArrayType(T.StringType())),
+    ]
+)
+
 _BRANDS_CACHE: dict[int, object] = {}
 
 
@@ -149,3 +162,17 @@ def score_names(
             F.col("s.reasons").alias("reasons"),
         )
     )
+
+
+def to_scored_records(scored: DataFrame) -> DataFrame:
+    """Dòng đã chấm -> (key = domain gốc, value = JSON SCORED_SCHEMA) để ghi Kafka ct.scored."""
+    cols = [f.name for f in SCORED_SCHEMA.fields]
+    return scored.select(F.col("domain").alias("key"), F.to_json(F.struct(*cols)).alias("value"))
+
+
+def parse_scored(kafka_df: DataFrame, watermark_delay: str) -> DataFrame:
+    """Cột `value` của ct.scored -> SCORED_COLUMNS, có event_time và watermark cho state/dedup."""
+    df = kafka_df.select(F.from_json(F.col("value").cast("string"), SCORED_SCHEMA).alias("r"))
+    df = df.select("r.*").where(F.col("sha256").isNotNull() & F.col("seen_ts").isNotNull())
+    df = df.withColumn("event_time", (F.col("seen_ts") / 1000).cast("timestamp"))
+    return df.select(*SCORED_COLUMNS).withWatermark("event_time", watermark_delay)
