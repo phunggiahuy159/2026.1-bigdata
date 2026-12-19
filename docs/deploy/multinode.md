@@ -161,13 +161,45 @@ Với `PROFILE=demo` và `SPARK_EXECUTORS>1`, heap executor batch xuống 512m (
 Ví dụ: `make deploy-airflow PROFILE=demo SPARK_EXECUTORS=2`, `make deploy-stream-detect PROFILE=demo STREAM_EXECUTORS=2`.
 Test (`tests/deploy/test_executors.py`) chạy `sed` trên mọi manifest `jobs/*/k8s`, `smoke-iceberg` và `stream-detect`, kiểm mặc định không đổi và N=2 chỉ đổi `instances` và `affinity`.
 
-Mỗi executor thêm vào cộng thêm giới hạn RAM (tính từ manifest, chưa đo dưới tải); số core và RAM mỗi executor `stream-detect` khi `STREAM_EXECUTORS=2` để P3 quyết:
+Mỗi executor thêm vào cộng thêm giới hạn RAM (tính từ manifest, chưa đo dưới tải); số core và RAM mỗi executor `stream-detect` khi `STREAM_EXECUTORS=2` do P3 quyết (mục "Quyết định của P3" bên dưới):
 
 | Job | Mỗi executor, `default` | Mỗi executor, `demo` | Ghi chú |
 | --- | --- | --- | --- |
 | batch, ML (`SPARK_EXECUTORS`) | 1g + 1g = 2 GiB | 512m + 1g = 1,5 GiB (khi N>1; 768m + 1g khi N=1) | driver không đổi |
-| `stream-detect` (`STREAM_EXECUTORS`) | 1g + 1g = 2 GiB, 1 core | 1g + 1536m = 2,5 GiB, 2 core | thêm một executor: +2,5 GiB, nền tảng + `stream-detect` thành 10,3 GiB, vượt ngân sách 8 GiB |
+| `stream-detect` (`STREAM_EXECUTORS`) | 1g + 1g = 2 GiB, 1 core | 1g + 1536m = 2,5 GiB, 2 core | `STREAM_EXECUTORS=2`: 2 executor, mỗi cái 1 core, 1g + 1280m = 2,25 GiB; +2,0 GiB, nền tảng + `stream-detect` khoảng 9,8 GiB, vượt ngân sách 8 GiB nếu cùng một máy |
 | `stream-bronze` (`STREAM_EXECUTORS`) | 1536m + 512m = 2 GiB | như `default` | thêm một executor: +2 GiB |
+
+### Quyết định của P3: `stream-detect` với `PROFILE=demo STREAM_EXECUTORS=2`
+
+Mỗi executor **1 core** (`cores: 1`, `coreLimit: "1"`, tổng vẫn 2 core), heap **1g**, `memoryOverhead` **1280m**, giới hạn 2304 MiB mỗi executor.
+Một executor (`STREAM_EXECUTORS=1`) giữ nguyên 2 core, 1g + 1536m. Cấu hình nằm ở `DEMO_DETECT_MULTI_SED` trong `Makefile`; mặc định (`default`, hoặc `demo` với một executor) không đổi, test ở `tests/deploy/test_executors.py`.
+
+Lý do, từ lịch sử OOMKilled của bảng "lần chạy thử cuối" (working set là số `docker stats` ghi lúc đó):
+
+| Cấu hình đã chạy | Giới hạn | Kết quả | Working set |
+| --- | ---: | --- | --- |
+| 1 core, 768m + 768m | 1536 MiB | OOMKilled sau khoảng 2,5 phút | 1530 MiB |
+| 1 core, 1g + 768m | 1792 MiB | OOMKilled sau khoảng 10 phút | 1689, rồi 1748 MiB (tăng 59 MiB trong 3 phút) |
+| 2 core, 1g + 1g | 2048 MiB | OOMKilled 4 lần trong 10 phút | không ghi |
+| 2 core, 1g + 1536m | 2560 MiB | không lỗi trong 8 phút | tối đa 2078 MiB |
+
+- Heap giữ 1g: 768m đã bị OOMKilled, và heap không được thử nhỏ hơn dưới tải. Với hai executor, mỗi cái giữ khoảng một nửa state, nhưng chưa có số đo cho thấy heap nhỏ hơn đủ, nên không giảm.
+- Phần chưa phải heap (overhead) theo số worker Python: working set 1 core khoảng 1750 MiB, 2 core 2078 MiB, nên một worker Python thêm khoảng 330 MiB (hai lần đo khác cấu hình, chỉ là ước lượng). Executor 1 core nên cần ít hơn mức 1536m của 2 core.
+- 1g + 768m (1792 MiB) bị OOMKilled khi working set 1 core đã 1748 MiB và còn tăng. Cần chừa chỗ trống tương đương mức đã sống được của 2 core (2560 - 2078 = 482 MiB). 1750 + 482 cho 2232 MiB, nên chọn 1g + 1280m = 2304 MiB (chỗ trống khoảng 550 MiB). 1g + 1g (2048 MiB) rẻ hơn 256 MiB mỗi executor nhưng chỉ chừa khoảng 300 MiB trong khi working set đang tăng, nên không chọn.
+- Độ lớn là suy luận từ số cũ, **chưa chạy** (không có cụm khi viết mục này). Lần chạy thử tới cần kiểm 1g + 1280m không OOMKilled trong ít nhất 15 phút và đo working set.
+- Partition: `ct.raw` 6 partition (`ingestion/kafka/topics.yaml`), `spark.sql.shuffle.partitions` 6 (số state store, không đổi khi có checkpoint). Hai executor 1 core chạy 2 task cùng lúc, mỗi executor ba partition; đủ cho 2 executor, và 6 partition còn cho phép tối đa 6 core. Thêm executor thứ ba không có tác dụng chia việc quá 6 task, và chưa có nhu cầu.
+
+RAM của `stream-detect` (limit, MiB):
+
+| | Driver | Executor | Tổng |
+| --- | ---: | ---: | ---: |
+| `STREAM_EXECUTORS=1`, demo (như cũ) | 1152 | 1 x 2560 (2 core) | 3712 (3,6 GiB) |
+| `STREAM_EXECUTORS=2`, demo | 1152 | 2 x 2304 (1 core mỗi cái) | 5760 (5,6 GiB) |
+| tăng | 0 | +2048 | **+2048 (+2,0 GiB)** |
+
+Nền tảng + `stream-detect` thành khoảng 9,8 GiB (trước 7,8 GiB), vượt ngân sách 8 GiB nếu chạy trên một máy. Với 3 VM ghim `streaming` cả VM2 và VM3, anti-affinity `preferred` rải hai executor ra hai VM: VM2 giữ driver + một executor (3456 MiB), VM3 một executor (2304 MiB), nên mức tăng rơi vào VM3 chứ không vào VM2. Nếu cả hai executor vẫn lên cùng VM2 (affinity chỉ là ưu tiên) thì VM2 cần 5760 MiB cho `stream-detect` và sẽ thiếu RAM.
+
+**`stream-bronze`: deploy với `STREAM_EXECUTORS=1`.** Thêm executor tốn +2 GiB (1536m + 512m), mức đã sửa sau OOMKilled (`docs/benchmarks/ingestion.md`), trong khi bronze trigger 60 giây, tối đa 20.000 offset mỗi batch chỉ ghi file Iceberg và chưa có số đo cho thấy một executor là nút thắt. Tăng executor cho bronze chỉ nên làm khi `kubectl logs` hoặc Spark UI cho thấy batch dài hơn trigger; chưa đo. Dùng 2 executor cho `stream-detect` (nút thắt đã đo), 1 cho `stream-bronze`.
 
 Affinity chỉ là ưu tiên (`preferred`), nên khi thiếu node hoặc thiếu RAM executor vẫn lên cùng node; ghim vai (`NODE_PIN=on`) vẫn do `nodeSelector` quyết định, nên các executor của job `stream-*` chỉ trải trên những node mang nhãn `bigd.role/streaming`.
 

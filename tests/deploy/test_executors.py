@@ -133,3 +133,26 @@ def test_airflow_receives_spark_executors():
     assert _airflow_env()["SPARK_EXECUTORS"] == "1"
     assert _airflow_env("SPARK_EXECUTORS=2")["SPARK_EXECUTORS"] == "2"
     assert _airflow_env("STREAM_EXECUTORS=2")["SPARK_EXECUTORS"] == "1"
+
+
+def _detect_executor(*variables: str) -> dict:
+    path = ROOT / "deploy/spark/stream-detect.yaml"
+    return _spec(_apply(_sed_script("deploy-stream-detect", *variables), path))["executor"]
+
+
+def test_detect_demo_one_executor_unchanged_two_executors_one_core_each():
+    one = _detect_executor("PROFILE=demo")
+    assert (one["instances"], one["cores"], one["coreLimit"]) == (1, 2, "2")
+    assert (one["memory"], one["memoryOverhead"]) == (
+        "1g",
+        "1536m",
+    )  # như trước khi có STREAM_EXECUTORS
+    two = _detect_executor("PROFILE=demo", "STREAM_EXECUTORS=2")
+    assert two["instances"] == 2 and two["affinity"] == ANTI
+    assert (two["cores"], two["coreLimit"]) == (1, "1")  # tổng 2 core như cũ
+    assert (two["memory"], two["memoryOverhead"]) == ("1g", "1280m")
+
+
+def test_detect_default_profile_ignores_multi_executor_memory_rules():
+    two = _detect_executor("STREAM_EXECUTORS=2")
+    assert (two["cores"], two["memory"], two["memoryOverhead"]) == (1, "1g", "1g")

@@ -182,3 +182,8 @@ behind the input and the delay was a growing backlog, which agrees with the thro
 above (one core, about 10-30 certificates/s per query against about 320/s). We did not check why the backlog
 started or what the job was doing before 06:44. These numbers say nothing about the current configuration
 (`PREFILTER`, `SCORE_CACHE`, `TRIGGER_SECONDS=30`, 2 cores), which still has to be measured with this command.
+
+**Two executors** (`PROFILE=demo STREAM_EXECUTORS=2`): one core each, 1g heap + 1280m overhead (decision and the
+OOMKilled history behind it in `docs/deploy/multinode.md`). `ct.raw` has 6 partitions, so two 1-core executors
+run two tasks at a time with three partitions each. We did not run it and did not measure the throughput of two
+executors: the figures above are for one core in local mode and for the one-executor cluster run only.
