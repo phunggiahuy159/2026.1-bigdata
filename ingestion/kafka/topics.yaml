@@ -37,6 +37,21 @@ spec:
     segment.bytes: 67108864  # 64 MiB
     compression.type: zstd
 ---
+# P3 ghi ct.scored (query score đọc ct.raw, ghi tên đạt ngưỡng); alerts và counts đọc topic này. Giữ 24 giờ, không cần lâu hơn.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: ct.scored
+  namespace: kafka
+  labels:
+    strimzi.io/cluster: bigd-kafka
+spec:
+  partitions: 6
+  replicas: 1
+  config:
+    retention.ms: 86400000
+    compression.type: zstd
+---
 # P3 ghi alerts.v1; manifest nằm cùng file để P1 apply một lần.
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
