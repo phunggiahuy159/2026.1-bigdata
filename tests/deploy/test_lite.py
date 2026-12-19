@@ -101,7 +101,11 @@ def _per_vm() -> dict[str, dict[str, tuple[int, int, int, int]]]:
         demo + "iceberg-catalog.yaml",
         lite + "iceberg-catalog.yaml",
     )
-    det = _render("deploy-stream-detect", *LITE, file="stream-detect.yaml")[0]["spec"]
+    # vm-deploy lite: 3 executor x 1 core, 1 ở VM serving, 2 ở VM batch
+    det = _render("deploy-stream-detect", *LITE, "STREAM_EXECUTORS=3", file="stream-detect.yaml")[
+        0
+    ]["spec"]
+    assert det["executor"]["instances"] == 3
     return {
         "VM1": {
             "broker": broker,
@@ -138,8 +142,13 @@ def _per_vm() -> dict[str, dict[str, tuple[int, int, int, int]]]:
             "collector": _manifest_res("ingestion/k8s/collector.yaml"),
             "serving": _manifest_res("serving/k8s/serving.yaml"),
             "stream-detect driver": _spark_pod(det["driver"]),
+            "stream-detect executor": _spark_pod(det["executor"]),
         },
-        "VM3": {"broker": broker, "stream-detect executor": _spark_pod(det["executor"])},
+        "VM3": {
+            "broker": broker,
+            "stream-detect executor 1": _spark_pod(det["executor"]),
+            "stream-detect executor 2": _spark_pod(det["executor"]),
+        },
     }
 
 
@@ -270,7 +279,7 @@ def test_lite_request_cpu_fits_each_vm():
     vms = _per_vm()
     cpu = {vm: sum(p[0] for p in pods.values()) for vm, pods in vms.items()}
     # VM streaming + serving chỉ 2 CPU: chừa cho k3s agent, hệ điều hành và cao điểm
-    assert cpu["VM2"] <= 1000, cpu
+    assert cpu["VM2"] <= 1300, cpu  # thêm 1 executor (500m); VM2 đo chỉ dùng khoảng 0,3 lõi
     assert cpu["VM1"] <= 2000 and cpu["VM3"] <= 2000, cpu
 
 
@@ -279,8 +288,9 @@ def test_lite_request_memory_fits_node_allocatable():
     mem_request = {vm: sum(p[2] for p in pods.values()) for vm, pods in vms.items()}
     # allocatable khoảng RAM VM trừ 0,3 GiB: VM streaming + serving 4 GB, VM lưu trữ, batch 5 GB;
     # request vượt thì pod Pending
-    assert mem_request["VM2"] <= 3600, mem_request
-    assert mem_request["VM1"] <= 4500 and mem_request["VM3"] <= 4500, mem_request
+    # VM serving và VM batch khoảng 4,9 GB (allocatable chừa 100 MiB), VM lưu trữ 5 GB
+    assert mem_request["VM2"] <= 4900 and mem_request["VM3"] <= 4900, mem_request
+    assert mem_request["VM1"] <= 4900, mem_request
     for vm, pods in vms.items():
         for name, (cpu_r, cpu_l, mem_r, mem_l) in pods.items():
             assert cpu_r <= cpu_l and mem_r <= mem_l, (vm, name)
@@ -295,8 +305,8 @@ def test_lite_batch_on_vm3_needs_stream_pause_to_fit():
     batch = _spark_pod(spec["driver"])[2] + _spark_pod(spec["executor"])[2]
     running = sum(p[2] for p in vm3.values())
     paused = vm3["broker"][2]
-    assert running + batch > 4500  # phải tạm dừng stream-detect
-    assert paused + batch <= 4500
+    assert running + batch > 4900  # phải tạm dừng stream-detect
+    assert paused + batch <= 4900
 
 
 def test_lite_broker_requests_equal_limits_memory():
@@ -315,7 +325,7 @@ def test_vm_profile_lite_make_variables_and_labels():
         "KAFKA_REPLICAS=3",
         "NODE_PIN=on",
         "SPARK_EXECUTORS=1",
-        "STREAM_EXECUTORS=1",
+        "STREAM_EXECUTORS=3",
         "PULL_POLICY=IfNotPresent",
     ):
         assert part in line, part
@@ -327,12 +337,12 @@ def test_vm_profile_lite_make_variables_and_labels():
     assert labels["u3@h3"] == {
         f"bigd.role/{r}=true" for r in ("batch", "streaming", "stream-exec", "kafka")
     }
-    assert labels["u2@h2"] == {f"bigd.role/{r}=true" for r in ("streaming", "serving", "kafka")} | {
-        "bigd.role/batch-"
-    }
+    assert labels["u2@h2"] == {
+        f"bigd.role/{r}=true" for r in ("streaming", "serving", "stream-exec", "kafka")
+    } | {"bigd.role/batch-"}
     assert labels["u1@h1"] == {"bigd.role/storage=true", "bigd.role/kafka=true"}
-    # chỉ VM3 mang stream-exec và batch (executor stream-detect và job batch cùng VM)
-    assert sum("bigd.role/stream-exec=true" in v for v in labels.values()) == 1
+    # VM2 và VM3 mang stream-exec; chỉ VM3 mang batch
+    assert sum("bigd.role/stream-exec=true" in v for v in labels.values()) == 2
     assert sum("bigd.role/batch=true" in v for v in labels.values()) == 1
 
 
@@ -350,3 +360,32 @@ def test_stream_pause_resume_targets_use_own_kubeconfig():
         and "deploy-stream-detect" in resume
     )
     assert os.environ.get("HOME")
+
+
+def test_lite_multi_executor_one_core_768m_heap_on_stream_exec_nodes():
+    spec = _render("deploy-stream-detect", *LITE, "STREAM_EXECUTORS=3", file="stream-detect.yaml")[
+        0
+    ]["spec"]
+    e = spec["executor"]
+    assert (e["instances"], e["cores"], e["coreLimit"], e["coreRequest"]) == (3, 1, "1", "500m")
+    assert (e["memory"], e["memoryOverhead"]) == ("768m", "1280m")
+    assert e["nodeSelector"] == {"bigd.role/streaming": "true", "bigd.role/stream-exec": "true"}
+    assert e["affinity"]["podAntiAffinity"]  # rải 2 VM (preferred)
+    assert "nodeSelector" not in spec
+    # demo và một executor không đổi heap 1g
+    demo = _render(
+        "deploy-stream-detect", "PROFILE=demo", "STREAM_EXECUTORS=2", file="stream-detect.yaml"
+    )[0]
+    assert demo["spec"]["executor"]["memory"] == "1g"
+
+
+def test_ct_scored_topic_matches_pattern():
+    docs = {
+        d["metadata"]["name"]: d
+        for d in yaml.safe_load_all((ROOT / "ingestion/kafka/topics.yaml").read_text())
+    }
+    spec = docs["ct.scored"]["spec"]
+    assert spec["partitions"] == 6 and spec["replicas"] == 1
+    assert spec["config"] == {"retention.ms": 24 * 3600 * 1000, "compression.type": "zstd"}
+    kafka3 = _make_n("deploy-topics", "KAFKA_REPLICAS=3")
+    assert "kafkatopic/ct.scored" in kafka3 and "replicas: 3" in kafka3

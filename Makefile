@@ -89,7 +89,9 @@ DEMO_TRIGGER_SED = -e 's/{name: TRIGGER_SECONDS$(COMMA) value: "10"}/{name: TRIG
 # STREAM_EXECUTORS>1 (đề xuất của P3, docs/deploy/multinode.md): mỗi executor 1 core (tổng 2 core như cũ), heap 1g,
 # overhead 1280m = 2304 MiB mỗi executor. Một executor 2 core vẫn 1g + 1536m như trên.
 DEMO_DETECT_MULTI_SED = -e '/^ *executor:/$(COMMA)$$s/cores: 2$$/cores: 1/' -e '/^ *executor:/$(COMMA)$$s/coreLimit: "2"/coreLimit: "1"/' -e '/^ *executor:/$(COMMA)$$s/memoryOverhead: 1536m/memoryOverhead: 1280m/'
-PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED) $(DEMO_PREFILTER_SED) $(DEMO_TRIGGER_SED) $(if $(EXEC_MULTI),$(DEMO_DETECT_MULTI_SED)))
+# lite, nhiều executor: heap 768m (1g xuống) để 2 executor vừa VM batch 5 GB (mỗi executor 768m + 1280m = 2048 MiB); chưa đo
+LITE_DETECT_MULTI_SED = -e '/^ *executor:/$(COMMA)$$s/memory: 1g$$/memory: 768m/'
+PROFILE_DETECT = $(if $(DEMO),$(DEMO_DETECT_SED) $(DEMO_PREFILTER_SED) $(DEMO_TRIGGER_SED) $(if $(EXEC_MULTI),$(DEMO_DETECT_MULTI_SED) $(if $(LITE),$(LITE_DETECT_MULTI_SED))))
 # Airflow: DAG scamradar_daily (P4) đọc SPARK_PROFILE và MIN_AVAILABLE_MB; ngưỡng demo theo RAM của VM batch (VM3 khoảng 3 GiB)
 DEMO_MIN_AVAILABLE_MB ?= 2048
 DEMO_AIRFLOW_SED = -e 's/{name: SPARK_PROFILE$(COMMA) value: "default"}/{name: SPARK_PROFILE$(COMMA) value: "demo"}/' -e 's/{name: MIN_AVAILABLE_MB$(COMMA) value: "8192"}/{name: MIN_AVAILABLE_MB$(COMMA) value: "$(DEMO_MIN_AVAILABLE_MB)"}/'
@@ -126,11 +128,13 @@ VM_KUBECONFIG := $(HOME)/bigd/kube/config-vm
 # VM_PROFILE=lite: bản rút gọn cho VM 4 GB (PROFILE=lite, một executor mỗi loại, không Airflow và Grafana); mặc định giữ bản đầy đủ
 VM_PROFILE ?= full
 VM_LITE := $(filter lite,$(VM_PROFILE))
-VM_MAKE = KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) PROFILE=$(if $(VM_LITE),lite,demo) STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=$(if $(VM_LITE),1,2) STREAM_EXECUTORS=$(if $(VM_LITE),1,2)
+# lite: 3 executor stream-detect x 1 core (2 ở VM batch, 1 ở VM serving, cả hai mang nhãn stream-exec; anti-affinity preferred)
+VM_LITE_STREAM_EXECUTORS ?= 3
+VM_MAKE = KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) PROFILE=$(if $(VM_LITE),lite,demo) STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=$(if $(VM_LITE),1,2) STREAM_EXECUTORS=$(if $(VM_LITE),$(VM_LITE_STREAM_EXECUTORS),2)
 # Bố cục nhãn: VM1 storage+kafka; VM2 streaming+serving+batch+kafka; VM3 batch+streaming+kafka
 # lite: VM2 streaming+serving+kafka (2 CPU, không batch); VM3 batch+streaming+stream-exec+kafka (executor stream-detect và batch)
 VM_ROLES_1 := storage kafka
-VM_ROLES_2 = $(if $(VM_LITE),streaming serving kafka,streaming serving batch kafka)
+VM_ROLES_2 = $(if $(VM_LITE),streaming serving stream-exec kafka,streaming serving batch kafka)
 VM_ROLES_3 = $(if $(VM_LITE),batch streaming stream-exec kafka,batch streaming kafka)
 vm_labels = $(addprefix bigd.role/,$(addsuffix =true,$(1)))
 need = $(if $($(1)),,$(error thiếu biến $(1): truyền từ dòng lệnh, ví dụ $(1)=user@host))
@@ -162,7 +166,7 @@ help:
 	@echo "bootstrap-catalog  bootstrap Lakekeeper, tạo warehouse bigd trỏ MinIO (đụng cụm)"
 	@echo "deploy-mongo   cài MongoDB (đụng cụm)"
 	@echo "deploy-redis   cài Redis (đụng cụm)"
-	@echo "deploy-topics  tạo KafkaTopic ct.raw, ct.dlq, alerts.v1 (đụng cụm)"
+	@echo "deploy-topics  tạo KafkaTopic ct.raw, ct.dlq, ct.scored, alerts.v1 (đụng cụm)"
 	@echo "build-collector  docker build image bigd/collector:$(COLLECTOR_TAG) (không đụng cụm)"
 	@echo "push-images      docker tag + push image spark và collector lên REGISTRY (nhiều node)"
 	@echo "load-collector   kind load image collector vào cụm $(KIND_CLUSTER) (đụng cụm)"
@@ -231,7 +235,7 @@ bootstrap-catalog:
 
 deploy-topics:
 	$(SED_TOPICS) ingestion/kafka/topics.yaml | kubectl apply -f -
-	kubectl wait kafkatopic/ct.raw kafkatopic/ct.dlq kafkatopic/alerts.v1 -n kafka \
+	kubectl wait kafkatopic/ct.raw kafkatopic/ct.dlq kafkatopic/ct.scored kafkatopic/alerts.v1 -n kafka \
 		--for=condition=Ready --timeout=2m
 
 deploy-mongo:

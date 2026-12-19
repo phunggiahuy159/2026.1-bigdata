@@ -63,7 +63,7 @@ thể chạy lại. Lệnh làm thay đổi cụm: chỉ chạy khi cả nhóm b
 | 3 | `make deploy-kafka` | Strimzi 1.3.0 và Kafka 4.2.2 KRaft (`bigd-kafka`) |
 | 4 | `make deploy-minio` | MinIO, bucket `warehouse`, `checkpoints`, `models` |
 | 5 | `make deploy-catalog` rồi `make bootstrap-catalog` | Lakekeeper và PostgreSQL; bootstrap tạo warehouse `bigd` |
-| 6 | `make deploy-topics` | `ct.raw`, `ct.dlq`, `alerts.v1` (file của P2 trong `ingestion/kafka/`) |
+| 6 | `make deploy-topics` | `ct.raw`, `ct.dlq`, `ct.scored`, `alerts.v1` (file của P2 trong `ingestion/kafka/`) |
 | 7 | `make deploy-mongo` `make deploy-redis` | namespace `data`, user ứng dụng `scamradar_app` |
 | 8 | `make deploy-spark-operator` | Spark Operator 2.5.2, namespace `spark` |
 | 9 | `make build-spark load-spark` | image `bigd/spark:3.5.9-2` nạp vào kind |
