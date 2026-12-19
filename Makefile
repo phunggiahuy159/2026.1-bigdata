@@ -35,11 +35,19 @@ HELM_REDIS_EXTRA = $(call PROFILE_VALUES,redis) $(if $(PINNED),-f deploy/pin/red
 # affinity ghi trên một dòng (flow YAML) để chèn bằng sed; PodTemplate của Strimzi không có nodeSelector
 AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: bigd.role/$(1), operator: Exists}]}]}}}
 KAFKA_LOCAL_SED = -e 's/^    class: bigd-data$$/    class: local-path/' -e '/^    selector:$$/$(COMMA)/^      bigd.volume: kafka$$/d'
+# Nhiều broker (KAFKA_REPLICAS>1): rack awareness theo node, và khi NODE_PIN=on mỗi broker một node
+# mang nhãn bigd.role/kafka (podAntiAffinity bắt buộc theo hostname); kafkaExporter vẫn ở storage.
+KAFKA_MULTI := $(filter-out 1,$(KAFKA_REPLICAS))
+KAFKA_BROKER_ROLE := $(if $(KAFKA_MULTI),kafka,storage)
+KAFKA_ANTI = podAntiAffinity: {requiredDuringSchedulingIgnoredDuringExecution: [{topologyKey: kubernetes.io/hostname$(COMMA) labelSelector: {matchLabels: {strimzi.io/cluster: bigd-kafka$(COMMA) strimzi.io/pool-name: broker}}}]}
+KAFKA_ANTI_PART = $(if $(KAFKA_MULTI),$(COMMA) $(KAFKA_ANTI))
+KAFKA_BROKER_AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: bigd.role/$(KAFKA_BROKER_ROLE)$(COMMA) operator: Exists}]}]}}$(KAFKA_ANTI_PART)}
+KAFKA_RACK_SED = -e '/^    version: 4.2.2$$/a\    rack:\n      topologyKey: kubernetes.io/hostname'
 SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LOCAL_PATH),$(KAFKA_LOCAL_SED)) \
-	$(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/' \
+	$(if $(KAFKA_MULTI),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/' \
 	-e 's/\(offsets.topic.replication.factor\|transaction.state.log.replication.factor\|default.replication.factor\): 1$$/\1: 3/' \
-	-e 's/\(transaction.state.log.min.isr\|min.insync.replicas\): 1$$/\1: 2/') \
-	$(if $(PINNED),-e '/^  roles: /a\  template:\n    pod:\n      affinity: $(call AFFINITY,storage)' -e '/^  kafkaExporter:$$/a\    template:\n      pod:\n        affinity: $(call AFFINITY,storage)')
+	-e 's/\(transaction.state.log.min.isr\|min.insync.replicas\): 1$$/\1: 2/' $(KAFKA_RACK_SED)) \
+	$(if $(PINNED),-e '/^  roles: /a\  template:\n    pod:\n      affinity: $(KAFKA_BROKER_AFFINITY)' -e '/^  kafkaExporter:$$/a\    template:\n      pod:\n        affinity: $(call AFFINITY,storage)')
 SED_TOPICS = sed -e '' $(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/')
 # Ghim SparkApplication: spec.nodeSelector; job của P2-P5 gọi `$(SED_IMAGE) $(PIN_STREAMING)` hoặc `$(PIN_BATCH)`
 PIN_STREAMING = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    bigd.role/streaming: "true"')
@@ -74,7 +82,9 @@ PROFILE_AIRFLOW = $(if $(DEMO),$(DEMO_AIRFLOW_SED)) $(if $(PINNED),$(PIN_AIRFLOW
 MN_CLUSTER := bigd-mn
 MN_KUBECONFIG := $(HOME)/bigd/kube/config-mn
 MN_MIN_AVAILABLE_KB := 14000000
-MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NODE_PIN=on PULL_POLICY=IfNotPresent KIND_CLUSTER=$(MN_CLUSTER)
+# MN_KAFKA_REPLICAS=3 để thử 3 broker (mỗi node một broker, +2 GiB RAM); mặc định 1
+MN_KAFKA_REPLICAS ?= 1
+MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NODE_PIN=on PULL_POLICY=IfNotPresent KIND_CLUSTER=$(MN_CLUSTER) $(if $(filter-out 1,$(MN_KAFKA_REPLICAS)),KAFKA_REPLICAS=$(MN_KAFKA_REPLICAS))
 
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \

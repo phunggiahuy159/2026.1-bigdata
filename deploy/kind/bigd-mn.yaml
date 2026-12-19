@@ -11,18 +11,18 @@ nodes:
         nodeRegistration:
           taints: []
           kubeletExtraArgs:
-            node-labels: "bigd.role/storage=true"
+            node-labels: "bigd.role/storage=true,bigd.role/kafka=true"
   - role: worker # VM2: streaming và serving
     kubeadmConfigPatches:
       - |
         kind: JoinConfiguration
         nodeRegistration:
           kubeletExtraArgs:
-            node-labels: "bigd.role/streaming=true,bigd.role/serving=true"
+            node-labels: "bigd.role/streaming=true,bigd.role/serving=true,bigd.role/kafka=true"
   - role: worker # VM3: batch
     kubeadmConfigPatches:
       - |
         kind: JoinConfiguration
         nodeRegistration:
           kubeletExtraArgs:
-            node-labels: "bigd.role/batch=true"
+            node-labels: "bigd.role/batch=true,bigd.role/kafka=true"
