@@ -81,7 +81,7 @@ nên node có thể mang nhiều vai (VM2 vừa `streaming` vừa `serving`). Ka
 | `bigd.role/storage` | Kafka (1 broker, kafkaExporter), MinIO, Lakekeeper, PostgreSQL catalog | `affinity` trong KafkaNodePool/kafkaExporter (Strimzi không có nodeSelector); `deploy/pin/minio.yaml`, `deploy/pin/iceberg-catalog.yaml` |
 | `bigd.role/kafka` | Kafka broker khi `KAFKA_REPLICAS>1` và `NODE_PIN=on` (gắn cho cả 3 VM; thay `storage` cho broker, kafkaExporter vẫn ở `storage`) | `affinity` trong KafkaNodePool: `nodeAffinity` theo nhãn và `podAntiAffinity` bắt buộc theo `kubernetes.io/hostname` |
 | `bigd.role/serving` | MongoDB, Redis, collector, Streamlit | `deploy/pin/mongodb.yaml`, `redis.yaml`; collector qua `PIN_SERVING_POD` |
-| `bigd.role/streaming` | SparkApplication stream (`stream-detect`, `stream-bronze`) | `spec.nodeSelector` qua `PIN_STREAMING` |
+| `bigd.role/streaming` | SparkApplication stream (`stream-detect`, `stream-bronze`) | `driver.nodeSelector` và `executor.nodeSelector` qua `PIN_STREAM` (không dùng `spec.nodeSelector`, xem bên dưới) |
 | `bigd.role/batch` | SparkApplication batch/ML, smoke, Airflow | `spec.nodeSelector` qua `PIN_BATCH`; Airflow qua `PIN_BATCH_POD` |
 
 Kiểm đã làm (không đụng cụm): `make -n` với mặc định ra lệnh như cũ, trừ các `sed -e ''` không đổi nội dung;
@@ -93,7 +93,7 @@ test trong `tests/deploy/test_multinode.py` chạy phần `sed` của từng tar
 - P2: `deploy-stream-bronze`, `deploy-bronze-maintenance` thêm `$(PIN_STREAMING)` (bronze-maintenance dùng `$(PIN_BATCH)`) cạnh `$(SED_IMAGE)`; collector đã ghim bằng Makefile.
 - P3, P4, P5: các target `deploy-*` của job gọi `$(SED_IMAGE) $(PIN_STREAMING)` hoặc `$(PIN_BATCH)` (job batch, ML, graph).
 - P5: Deployment Streamlit thêm `nodeSelector: {bigd.role/serving: "true"}` (hoặc `sed $(PIN_SERVING_POD)` ở target deploy).
-- Trong `SparkApplication`, `spec.nodeSelector` áp cho driver và executor; chưa kiểm trên cụm thật.
+- Webhook Spark Operator 2.5.2 từ chối `nodeSelector` đặt đồng thời ở `spec` và ở `driver`/`executor` ("node selector cannot be defined at both SparkApplication and Driver/Executor"). Job batch chỉ dùng `spec.nodeSelector` (áp cho driver và executor); `stream-detect` và `stream-bronze` cần ghim riêng nên đặt hết xuống driver và executor. Test `tests/deploy/test_executors.py` kiểm không manifest nào sau `sed` có cả hai.
 
 ## Máy ít RAM: PROFILE=demo
 
@@ -521,7 +521,7 @@ Vì vậy nên cấp VM2 và VM3 mỗi VM từ 8 GB, VM1 từ 4 GB; với laptop
 6. [ ] Sau demo: `collect-off`, kiểm không còn Pending, ghi lại RAM mỗi VM (`free -m`) nếu cần cho báo cáo.
 
 **Kịch bản tắt VM3 trên cụm này.** Làm theo mục "Kịch bản demo chịu lỗi" ở phần Kafka phân tán (ISR của `ct.raw` từ 3 xuống 2, collector vẫn ghi, bật lại thì về 3). Riêng ở bố cục này, VM3 còn một executor `stream-detect`: Spark xin executor thay thế và nó lên VM2 khi còn RAM (affinity chỉ là ưu tiên), nên job chậm đi chứ không dừng.
-Với `NODE_PIN=on`, driver của `stream-detect` và `stream-bronze` được ghim thêm bằng `driver.nodeSelector` `bigd.role/serving: "true"` (`PIN_STREAM_DRIVER` trong `Makefile`); chỉ VM2 mang nhãn này và nó cũng mang `streaming` (nhãn chung vẫn áp), nên driver luôn ở VM2 và tắt VM3 không làm đứt ứng dụng. Executor giữ như cũ.
+Với `NODE_PIN=on`, driver của `stream-detect` và `stream-bronze` được ghim thêm bằng `driver.nodeSelector` `bigd.role/streaming` và `bigd.role/serving` (`PIN_STREAM` trong `Makefile`; `executor.nodeSelector` là `streaming`); chỉ VM2 mang `serving`, nên driver luôn ở VM2 và tắt VM3 không làm đứt ứng dụng. Executor giữ như cũ.
 Hệ quả: tắt VM2 thì driver không có chỗ chạy (Pending) cho tới khi VM2 về, nên kịch bản tắt máy chỉ dùng cho VM3. Chưa thử trên VM thật.
 Mất cả laptop chứa VM1 và VM3 vẫn mất 2/3 broker như đã ghi ở phần giới hạn.
 
@@ -546,12 +546,12 @@ Thay đổi so với `demo`, mỗi thay đổi nằm ở một chỗ trong `Make
 | Kafka broker | 3 broker, heap 256m, memory request = limit 768Mi, cpu request 200m (limit 1); topic operator cpu request 50m | `KAFKA_LITE_SED` |
 | Spark driver (mọi job) | heap 512m, overhead giữ nguyên, `coreRequest` 250m | `LITE_SPARK_SED` |
 | Spark executor | `coreRequest` 500m; batch heap 512m (overhead giữ nguyên); **stream-detect giữ 2 core, 1g + 1536m** (từng OOMKilled ở mức thấp hơn) | `LITE_SPARK_SED`, `EXEC_BATCH_LITE` |
-| Executor `stream-detect` | `executor.nodeSelector` `bigd.role/stream-exec: "true"`; driver đã ghim `bigd.role/serving` (`PIN_STREAM_DRIVER`) | `PIN_STREAM_EXEC` (chỉ khi `PROFILE=lite` và `NODE_PIN=on`) |
+| Executor `stream-detect` | `executor.nodeSelector` `streaming` và `stream-exec`; `driver.nodeSelector` `streaming` và `serving` | `PIN_STREAM` (`stream-exec` chỉ khi `PROFILE=lite`; cần `NODE_PIN=on`) |
 | MinIO, MongoDB, Redis, Lakekeeper, PostgreSQL | chỉ hạ CPU request (100m, 100m, 50m, 50m, 50m); memory như demo | `deploy/profile/lite/*.yaml` |
 | Spark Operator, Strimzi operator | lên VM lưu trữ (`nodeSelector`), CPU request 50m; limit bộ nhớ giữ | `deploy/profile/lite/spark-operator.yaml`, `strimzi-operator.yaml` |
 | certstream-server | ghim VM lưu trữ để VM 2 CPU đỡ tải | `CERTSTREAM_LITE_SED` |
 
-`spec.nodeSelector` chung của `stream-detect` vẫn là `streaming`; VM3 mang cả `streaming` và `stream-exec` nên executor lên VM3, driver (cần `streaming` và `serving`) chỉ lên VM2. `SPARK_EXECUTORS` và `STREAM_EXECUTORS` giữ 1.
+`stream-detect` không đặt `spec.nodeSelector`; VM3 mang cả `streaming` và `stream-exec` nên executor lên VM3, driver (cần `streaming` và `serving`) chỉ lên VM2. `SPARK_EXECUTORS` và `STREAM_EXECUTORS` giữ 1.
 
 **Tổng request và limit theo VM** (tính từ manifest và values sau khi chồng profile; `tests/deploy/test_lite.py` tính lại và kiểm trần). CPU tính bằng mCPU, bộ nhớ bằng MiB; pod Spark: request = limit = heap + overhead.
 

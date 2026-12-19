@@ -97,7 +97,13 @@ def test_node_pin_adds_role_selectors():
     smoke = _rendered("smoke-spark", "NODE_PIN=on")[0]
     assert smoke["spec"]["nodeSelector"] == {"bigd.role/batch": "true"}
     detect = _rendered("deploy-stream-detect", "NODE_PIN=on")[0]
-    assert detect["spec"]["nodeSelector"] == {"bigd.role/streaming": "true"}
+    # webhook Spark Operator không cho trộn spec.nodeSelector với driver/executor
+    assert "nodeSelector" not in detect["spec"]
+    assert detect["spec"]["driver"]["nodeSelector"] == {
+        "bigd.role/streaming": "true",
+        "bigd.role/serving": "true",
+    }
+    assert detect["spec"]["executor"]["nodeSelector"] == {"bigd.role/streaming": "true"}
     collector = [
         d for d in _rendered("deploy-collector", "NODE_PIN=on") if d["kind"] == "Deployment"
     ][0]

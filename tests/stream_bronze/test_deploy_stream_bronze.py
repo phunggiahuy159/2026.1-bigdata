@@ -129,7 +129,10 @@ def test_pin_off_adds_no_node_selector():
 def test_pin_on_stream_bronze_selects_streaming_node():
     (app,) = _rendered("deploy-stream-bronze", "NODE_PIN=on")
     assert app["kind"] == "SparkApplication"
-    assert app["spec"]["nodeSelector"] == {"bigd.role/streaming": "true"}
+    # driver và executor ghim riêng (webhook Spark Operator không cho trộn với spec.nodeSelector)
+    assert "nodeSelector" not in app["spec"]
+    assert app["spec"]["driver"]["nodeSelector"]["bigd.role/streaming"] == "true"
+    assert app["spec"]["executor"]["nodeSelector"] == {"bigd.role/streaming": "true"}
     assert app["spec"]["imagePullPolicy"] == "Never"
 
 

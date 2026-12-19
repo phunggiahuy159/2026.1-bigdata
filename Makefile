@@ -54,8 +54,11 @@ SED_KAFKA = sed -e '' $(if $(DEMO),$(KAFKA_DEMO_SED)) $(if $(LITE),$(KAFKA_LITE_
 SED_TOPICS = sed -e '' $(if $(filter-out 1,$(KAFKA_REPLICAS)),-e 's/^  replicas: 1$$/  replicas: $(KAFKA_REPLICAS)/')
 # Ghim SparkApplication: spec.nodeSelector; job của P2-P5 gọi `$(SED_IMAGE) $(PIN_STREAMING)` hoặc `$(PIN_BATCH)`
 PIN_STREAMING = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    bigd.role/streaming: "true"')
-# Driver stream-detect/stream-bronze chỉ lên node có vai serving (cụm 3 VM: chỉ VM2), để tắt VM còn lại không đứt job; executor giữ nguyên
-PIN_STREAM_DRIVER = $(if $(PINNED),-e '/^  driver:$$/a\    nodeSelector:\n      bigd.role/serving: "true"')
+# Webhook Spark Operator 2.5.2 từ chối spec.nodeSelector cùng driver/executor.nodeSelector, nên stream-detect và stream-bronze
+# (cần ghim riêng driver và executor) KHÔNG dùng PIN_STREAMING mà đặt hết xuống driver và executor:
+# driver = streaming + serving (cụm 3 VM: chỉ VM2, để tắt VM còn lại không đứt job); executor = streaming, lite thêm stream-exec.
+PIN_STREAM_EXEC_LABELS = $(if $(LITE),\n      bigd.role/stream-exec: "true")
+PIN_STREAM = $(if $(PINNED),-e '/^  driver:$$/a\    nodeSelector:\n      bigd.role/streaming: "true"\n      bigd.role/serving: "true"' -e '/^  executor:$$/a\    nodeSelector:\n      bigd.role/streaming: "true"$(PIN_STREAM_EXEC_LABELS)')
 PIN_BATCH = $(if $(PINNED),-e '/^spec:$$/a\  nodeSelector:\n    bigd.role/batch: "true"')
 PIN_BATCH_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/batch: "true"')
 PIN_SERVING_POD = $(if $(PINNED),-e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/serving: "true"')
@@ -80,8 +83,6 @@ LITE_SPARK_SED = -e '/^ *driver:/$(COMMA)/^ *executor:/s/memory: 768m/memory: 51
 	-e '/^ *driver:/$(COMMA)/^ *executor:/s/^\( *\)cores: \(.*\)$$/\1coreRequest: "250m"\n&/' \
 	-e '/^ *executor:/$(COMMA)$$s/^\( *\)cores: \(.*\)$$/\1coreRequest: "500m"\n&/'
 PROFILE_SPARK = $(if $(DEMO),$(DEMO_SPARK_SED)) $(if $(LITE),$(LITE_SPARK_SED))
-# lite, NODE_PIN=on: executor stream-detect chỉ lên node mang nhãn bigd.role/stream-exec (cụm lite: VM batch); driver đã ghim theo serving
-PIN_STREAM_EXEC = $(if $(and $(LITE),$(PINNED)),-e '/^  executor:$$/a\    nodeSelector:\n      bigd.role/stream-exec: "true"')
 DEMO_PREFILTER_SED = -e 's/{name: PREFILTER$(COMMA) value: "0"}/{name: PREFILTER$(COMMA) value: "1"}/'
 # Đề xuất của P3 (docs/benchmarks/streaming.md): trigger 30 giây (batch lớn hơn) và executor 2 core
 DEMO_TRIGGER_SED = -e 's/{name: TRIGGER_SECONDS$(COMMA) value: "10"}/{name: TRIGGER_SECONDS$(COMMA) value: "30"}/' -e '/^ *executor:/$(COMMA)$$s/cores: 1$$/cores: 2/' -e '/^ *executor:/$(COMMA)$$s/coreLimit: "1"/coreLimit: "2"/'
@@ -266,7 +267,7 @@ secrets-stream-detect:
 
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
-	$(SED_IMAGE) $(PIN_STREAMING) $(PIN_STREAM_DRIVER) $(PIN_STREAM_EXEC) $(PROFILE_DETECT) deploy/spark/stream-detect.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_STREAM) $(PROFILE_DETECT) deploy/spark/stream-detect.yaml | kubectl apply -f -
 
 # Prometheus + Grafana (namespace monitoring); dashboard từ deploy/monitoring/dashboards/*.json
 deploy-monitoring:
@@ -338,7 +339,7 @@ detect-latency:
 
 deploy-stream-bronze:
 	kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
-	$(SED_IMAGE) $(PIN_STREAMING) $(PIN_STREAM_DRIVER) jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
+	$(SED_IMAGE) $(PIN_STREAM) jobs/stream_bronze/k8s/stream-bronze.yaml | kubectl apply -f -
 
 # ScheduledSparkApplication: nodeSelector nằm trong spec.template (PIN_BATCH sẽ thêm sai chỗ ở spec).
 PIN_BATCH_TEMPLATE = $(if $(PINNED),-e '/^  template:$$/a\    nodeSelector:\n      bigd.role/batch: "true"')
