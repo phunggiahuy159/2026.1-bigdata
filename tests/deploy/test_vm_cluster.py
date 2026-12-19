@@ -318,3 +318,87 @@ def test_vm_deploy_exposes_serving_nodeport_only_on_vm_cluster():
     custom = _out("vm-deploy", *VARS, f"MODEL_TAR={ROOT / 'Makefile'}", "SERVING_NODEPORT=31000")
     assert '"nodePort":31000' in custom
     assert "type: ClusterIP" in (ROOT / "serving/k8s/serving.yaml").read_text()  # kind giữ nguyên
+
+
+def _fake_kubectl(tmp_path, drivers: dict[str, str], executors: dict[str, list[tuple[str, str]]]):
+    log = tmp_path / "kubectl.log"
+    cases = ['  "delete pod "*) exit 0;;']
+    for app, sel in drivers.items():
+        cases.append(f'  "get pod {app}-driver "*) printf "{sel}";;')
+    for app, pods in executors.items():
+        lines = "".join(f"{n} {s}\\n" for n, s in pods)
+        cases.append(f'  *"app-name={app}"*) printf "{lines}";;')
+    script = (
+        '#!/usr/bin/env bash\necho "$*" >> "$FAKE_LOG"\ncase "$*" in\n'
+        + "\n".join(cases)
+        + "\n  *) exit 1;;\nesac\n"
+    )
+    f = tmp_path / "kubectl"
+    f.write_text(script)
+    f.chmod(0o755)
+    return {"PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE_LOG": str(log)}, log
+
+
+def test_stream_clean_deletes_only_orphan_executors(tmp_path):
+    env, log = _fake_kubectl(
+        tmp_path,
+        {"stream-detect": "spark-new"},
+        {"stream-detect": [("old-exec-1", "spark-old"), ("new-exec-1", "spark-new")]},
+    )
+    res = subprocess.run(
+        [str(K3S / "stream-clean.sh")], env=env, capture_output=True, text=True, check=True
+    )
+    calls = log.read_text()
+    assert (
+        "delete pod old-exec-1 -n spark" in calls
+        and "new-exec-1 -n spark" not in calls.split("delete")[-1]
+    )
+    assert "old-exec-1" in res.stdout and "stream-detect" in res.stdout
+    assert "new-exec-1" not in res.stdout
+
+
+def test_stream_clean_silent_when_nothing_to_delete_or_no_driver(tmp_path):
+    env, log = _fake_kubectl(
+        tmp_path,
+        {"stream-detect": "spark-new"},
+        {"stream-detect": [("new-exec-1", "spark-new")]},
+    )
+    res = subprocess.run(
+        [str(K3S / "stream-clean.sh")], env=env, capture_output=True, text=True, check=True
+    )
+    assert res.stdout == "" and "delete" not in log.read_text()
+    # không có pod driver: không đụng executor nào
+    env2, log2 = _fake_kubectl(tmp_path, {}, {"stream-detect": [("old", "spark-old")]})
+    res2 = subprocess.run(
+        [str(K3S / "stream-clean.sh")], env=env2, capture_output=True, text=True, check=True
+    )
+    assert res2.stdout == "" and "delete" not in log2.read_text()
+
+
+def test_stream_clean_dry_run_and_bronze(tmp_path):
+    env, log = _fake_kubectl(
+        tmp_path,
+        {"stream-bronze": "b-new"},
+        {"stream-bronze": [("b-old", "b-older")]},
+    )
+    res = subprocess.run(
+        [str(K3S / "stream-clean.sh"), "--dry-run"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "sẽ xoá" in res.stdout and "b-old" in res.stdout and "delete" not in log.read_text()
+
+
+def test_stream_clean_targets_use_own_kubeconfig():
+    kc = f"KUBECONFIG={KUBECONFIG_VM}"
+    assert f"{kc} deploy/k3s/stream-clean.sh" in _out("vm-stream-clean", *VARS)
+    status = _out("vm-status", *VARS)
+    assert f"{kc} deploy/k3s/stream-clean.sh --dry-run" in status  # chỉ báo
+    deploy = _out("vm-deploy", *VARS, f"MODEL_TAR={ROOT / 'Makefile'}")
+    assert (
+        "make vm-stream-clean" in deploy.replace("$(MAKE)", "make") or "vm-stream-clean" in deploy
+    )
+    other = _out("vm-stream-clean", *VARS, "VM_KUBECONFIG=/tmp/kind-config")
+    assert "KUBECONFIG=/tmp/kind-config deploy/k3s/stream-clean.sh" in other

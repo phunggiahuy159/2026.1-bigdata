@@ -153,7 +153,7 @@ MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NO
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	vm-kubeconfig vm-label vm-load vm-load-system vm-deploy vm-status vm-stream-pause vm-stream-resume mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
+	vm-kubeconfig vm-label vm-load vm-load-system vm-deploy vm-status vm-stream-pause vm-stream-resume vm-stream-clean mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -432,10 +432,13 @@ vm-deploy:
 	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f serving/Makefile deploy-serving NODE_PIN=on PULL_POLICY=IfNotPresent REGISTRY= SERVING_TAG=$(SERVING_TAG)
 	KUBECONFIG=$(VM_KUBECONFIG) kubectl patch svc serving -n serving -p '{"spec":{"type":"NodePort","ports":[{"name":"http","port":8501,"nodePort":$(or $(SERVING_NODEPORT),30851)}]}}'
 	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f jobs/batch_ml/Makefile model-import MODEL_TAR=$(MODEL_TAR)
+	$(MAKE) vm-stream-clean
 
 vm-status:
 	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka$(if $(VM_LITE),$(COMMA)bigd.role/stream-exec)
 	KUBECONFIG=$(VM_KUBECONFIG) kubectl get pods -A -o wide
+	@# chỉ báo, không xoá: vm-status là lệnh đọc, người vận hành tự chạy vm-stream-clean
+	KUBECONFIG=$(VM_KUBECONFIG) deploy/k3s/stream-clean.sh --dry-run
 
 # Bản rút gọn: batch cần RAM của VM batch nên tạm dừng stream-detect rồi bật lại (checkpoint trên MinIO, đọc tiếp từ offset đã commit)
 vm-stream-pause:
@@ -443,3 +446,7 @@ vm-stream-pause:
 
 vm-stream-resume:
 	$(VM_MAKE) deploy-stream-detect
+
+# Xoá executor mồ côi của lần chạy cũ (xem deploy/k3s/stream-clean.sh). Cụm kind thử: make vm-stream-clean VM_KUBECONFIG=<kubeconfig>
+vm-stream-clean:
+	KUBECONFIG=$(VM_KUBECONFIG) deploy/k3s/stream-clean.sh
