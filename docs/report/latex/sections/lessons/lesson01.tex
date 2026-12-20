@@ -11,8 +11,7 @@ Encrypt 42\%, Google 40\%, Microsec 12\%, Geomys 4\%, IPng 1\%), and the same ce
 once.
 
 \textbf{Challenges encountered.} Three problems appeared within a few days. (1) On 11 December the hosted API
-started answering \texttt{HTTP 401 missing\_credentials} and announced that it closes on 13 December 2026, so
-the whole pipeline depended on a source that was about to disappear. (2) The self-hosted replacement
+started answering \texttt{HTTP 401 missing\_credentials} and announced that it closes on 13 December 2026. (2) The self-hosted replacement
 downloads about 3 log entries per certificate it delivers, about 177~GB/day inbound, while the shared server
 had about 28~GB of free disk and also runs another important project. (3) About 1\% of the first bronze
 records went to the dead-letter queue (\texttt{ct.dlq}) because they had no names at all, and an early schema
@@ -62,8 +61,7 @@ the match to 22,114 of 22,114.
 \textbf{Metrics and results.} The six-hour window cuts inbound traffic from about 177~GB to about 44~GB per day
 (computed), and the 5.25~GiB cap of \texttt{ct.raw} is full after about 17 hours at the full rate. The first
 three batches sent 0.9--1.2\% of records to the DLQ (600, 232 and 184 records); batches 7--27 had no bad
-records. Bronze takes about 126~B per row, against an estimate of 57~B, and the collector recovers about 20~s
-after the server pod is deleted (Section~\ref{sec:ingestion}). In the exactly-once run, 513 of 240,000 rows
+records. Bronze takes about 126~B per row, against an estimate of 57~B (Section~\ref{sec:ingestion}). In the exactly-once run, 513 of 240,000 rows
 (0.2\%) were source duplicates; bronze keeps them (append only), and the speed layer removes them by its
 watermark deduplication on SHA-256. No long-running measurement of late-arriving certificates exists; the
 lateness in the streaming benchmarks is injected, not observed.

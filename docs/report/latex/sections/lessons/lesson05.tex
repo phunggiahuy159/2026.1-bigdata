@@ -7,8 +7,8 @@ PySpark job whose image, Python version and memory limits are fixed by other peo
 \path{docs/benchmarks/ml.md}, \path{docs/lessons/05-system-integration.md} and the job logs on the
 \texttt{bigd} cluster (December 2026).
 
-\textbf{Challenges encountered.} (1) The image runs Python 3.10 while the repository runs 3.11: code using
-\texttt{datetime.UTC} passed local tests and would have failed only on the cluster (Lesson~2). (2) Two writers
+\textbf{Challenges encountered.} (1) The image runs Python 3.10 and the repository 3.11, so \texttt{datetime.UTC}
+passed local tests and would have failed only on the cluster (Lesson~2). (2) Two writers
 on one MongoDB document: replacing whole documents, or an old run finishing late, erases the other layer's
 fields or a newer score. (3) The \texttt{batch-ml-train} driver, which fits three CrossValidator models in one
 process, ended \texttt{OOMKilled} (exit 137) twice with no Python or Spark exception. (4) \texttt{docker build}
@@ -70,14 +70,13 @@ line 85) are the only guard. Load balancing is also absent: the dashboard is a s
 has one executor, because the machine is shared and small.
 
 \lessonpart{Key Takeaways}
-\textbf{Technical insights.} Local tests on a newer Python do not prove the image works. Exit 137 without a
-stack trace points at the container limit, so look at \texttt{memoryOverhead} before the heap: model fitting
+\textbf{Technical insights.} Exit 137 without a stack trace points at the container limit, so look at \texttt{memoryOverhead} before the heap: model fitting
 from PySpark keeps off-heap state that a plain batch job does not. Image size and runtime memory are different
 numbers.
 
 \textbf{Best practices.} Put the merge rule in the contract before two people write code against it, and compute
-the effective score when reading so there is no third writer. Give experimental jobs their own image tag, and use
-a per-Dockerfile ignore file so a module does not depend on a root list owned by someone else.
+the effective score when reading so there is no third writer. Give experimental jobs their own image tag, so a
+bad build cannot stop the jobs of others.
 
 \textbf{Recommendations.} Write only domains above a score floor to MongoDB; add a bounded timeout and a circuit
 breaker to calls that leave the cluster; run MongoDB as a replica set on one LAN (configured with
