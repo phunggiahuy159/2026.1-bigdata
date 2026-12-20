@@ -102,6 +102,7 @@ class Canvas:
     """A drawing `w` x `h` layout units; one unit is `scale` mm on the page."""
 
     def __init__(self, w: float, h: float, scale: float = 1.0):
+        self.show_sub = True  # False: boxes show only logo and name (overview figures)
         self.w, self.h, self.scale = w, h, scale
         self.fig = plt.figure(figsize=(w * scale * MM, h * scale * MM))
         self.ax = self.fig.add_axes((0, 0, 1, 1))
@@ -232,7 +233,7 @@ class Canvas:
     ):
         """Logo on top, name below, optional muted sub-line(s)."""
         self._rect(cx - w / 2, cy - h / 2, w, h, fill=fill, edge=edge)
-        subs = sub.split("\n") if sub else []
+        subs = sub.split("\n") if sub and self.show_sub else []
         lines = [(n, name_size, TEXT, mono) for n in name.split("\n")]
         lines += [(s, sub_size, MUTED, False) for s in subs]
         heights = [size * 0.42 for _, size, _, _ in lines]  # mm per line, with leading
@@ -274,7 +275,8 @@ class Canvas:
             self._img(lg, x + lw / 2, y0 + h / 2, logo_h, lw)
             x += lw + 1.4
         lines = [(n, name_size, TEXT, mono) for n in name.split("\n")]
-        lines += [(s, SUB, MUTED, False) for s in (sub or "").split("\n") if s]
+        subs = sub if self.show_sub else ""
+        lines += [(s, SUB, MUTED, False) for s in (subs or "").split("\n") if s]
         heights = [size * 0.42 for _, size, _, _ in lines]
         y = y0 + h / 2 + sum(heights) / 2
         for (s, size, color, mo), hh in zip(lines, heights, strict=True):

@@ -18,6 +18,7 @@ REPORT_SCALE = 160 / 142  # report text width / slide text width
 def lambda_overview(out: Path, name: str, scale: float = 1.0, png: bool = False) -> None:
     """Figure 1: the two layers fed by Kafka and merged in MongoDB."""
     c = Canvas(142, 56, scale)
+    c.show_sub = False  # overview: only component names (Minh #587)
     c.panel(0, 0, 21, 56, "ingest", "Ingest")
     ct = c.card(10.5, 44.5, 18, 12.5, "certstream", logo="rust", sub="CT logs")
     col = c.card(10.5, 22.25, 18, 12.5, "collector", logo="python")
@@ -141,6 +142,7 @@ def topology(
 ) -> None:
     """Figure 8: the three-VM k3s cluster as measured on 19 December 2026."""
     c = Canvas(142, 62, scale)
+    c.show_sub = False  # overview: only component names (Minh #587)
     top = 62
     c.panel(0, 7.5, 93.5, top - 7.5, "site", "Laptop A", "Windows, VirtualBox")
     c.panel(96.5, 7.5, 45.5, top - 7.5, "site", "Laptop B", "Windows, VirtualBox")
@@ -164,7 +166,7 @@ def topology(
             "k3s agent, labels: batch,\nstreaming, stream-exec, kafka",
             [
                 ("Kafka broker 2 of 3", ("kafka",), None),
-                ("stream_detect", ("spark",), "executor, 2 cores"),
+                ("stream_detect\nexecutor", ("spark",), "executor, 2 cores"),
                 ("batch jobs", ("spark",), "stream_detect paused"),
             ],
         ),
@@ -175,7 +177,7 @@ def topology(
             "k3s agent, labels:\nserving, streaming, kafka",
             [
                 ("Kafka broker 3 of 3", ("kafka",), None),
-                ("stream_detect", ("spark",), "driver"),
+                ("stream_detect\ndriver", ("spark",), "driver"),
                 ("MongoDB, Redis", ("mongodb", "redis"), "single copies"),
                 ("Streamlit", ("streamlit",), "dashboard"),
             ],
