@@ -537,7 +537,7 @@ và không cài Airflow hay Grafana (không nằm trong `vm-deploy`). Mặc đ�
 | VM | Nhãn `bigd.role/*` | Chạy |
 | --- | --- | --- |
 | VM1 (5 GB, 4 CPU) | `storage`, `kafka` | k3s server, 1 broker, kafkaExporter, topic operator, Strimzi operator, MinIO, Lakekeeper, PostgreSQL, Spark Operator, certstream-server |
-| VM2 (4,9 GB, 2 CPU) | `streaming`, `serving`, `stream-exec`, `kafka` | 1 broker, MongoDB, Redis, collector, serving, **driver** và **1 executor** `stream-detect` |
+| VM2 (4,9 GB, 4 CPU; 2 CPU tới tối 19/12) | `streaming`, `serving`, `stream-exec`, `kafka` | 1 broker, MongoDB, Redis, collector, serving, **driver** và **1 executor** `stream-detect` |
 | VM3 (5 GB, 4 CPU) | `batch`, `streaming`, `stream-exec`, `kafka` | 1 broker, **2 executor** `stream-detect` (1 core mỗi cái), driver và executor job batch |
 
 Thay đổi so với `demo`, mỗi thay đổi nằm ở một chỗ trong `Makefile` hoặc `deploy/profile/lite/`:
@@ -550,7 +550,7 @@ Thay đổi so với `demo`, mỗi thay đổi nằm ở một chỗ trong `Make
 | Executor `stream-detect` | `executor.nodeSelector` `streaming` và `stream-exec`; `driver.nodeSelector` `streaming` và `serving` | `PIN_STREAM` (`stream-exec` chỉ khi `PROFILE=lite`; cần `NODE_PIN=on`) |
 | MinIO, MongoDB, Redis, Lakekeeper, PostgreSQL | chỉ hạ CPU request (100m, 100m, 50m, 50m, 50m); memory như demo | `deploy/profile/lite/*.yaml` |
 | Spark Operator, Strimzi operator | lên VM lưu trữ (`nodeSelector`), CPU request 50m; limit bộ nhớ giữ | `deploy/profile/lite/spark-operator.yaml`, `strimzi-operator.yaml` |
-| certstream-server | ưu tiên VM lưu trữ (`nodeAffinity` preferred) để VM 2 CPU đỡ tải | `CERTSTREAM_LITE_SED` |
+| certstream-server | ưu tiên VM lưu trữ (`nodeAffinity` preferred) để VM serving đỡ tải | `CERTSTREAM_LITE_SED` |
 
 `stream-detect` không đặt `spec.nodeSelector`; VM3 mang cả `streaming` và `stream-exec` nên executor lên VM3, driver (cần `streaming` và `serving`) chỉ lên VM2. `SPARK_EXECUTORS` giữ 1.
 
@@ -559,7 +559,7 @@ Thay đổi so với `demo`, mỗi thay đổi nằm ở một chỗ trong `Make
 | VM | CPU request | CPU limit | RAM request | RAM limit | Pod |
 | --- | --- | --- | --- | --- | --- |
 | VM1 (4 CPU, 5 GB) | 900 | 8200 | 2752 | 4352 | broker 200/768, exporter 50/64, topic operator 50/256, Strimzi 50/384, MinIO 100/384, Lakekeeper 50/128, PostgreSQL 50/128, Spark Operator 50/256 + 50/128, certstream-server 250/256 |
-| VM2 (2 CPU, 4,9 GB) | 1250 | 6000 | 4480 | 5312 | broker 200/768, MongoDB 100/384 (limit 768), Redis 50/128, collector 100/128, serving 50/128, driver `stream-detect` 250/896, 1 executor `stream-detect` 500/2048 |
+| VM2 (4 CPU, 4,9 GB) | 1250 | 6000 | 4480 | 5312 | broker 200/768, MongoDB 100/384 (limit 768), Redis 50/128, collector 100/128, serving 50/128, driver `stream-detect` 250/896, 1 executor `stream-detect` 500/2048 |
 | VM3 (4 CPU, 5 GB) | 1200 | 3000 | 4864 | 4864 | broker 200/768, 2 executor `stream-detect` 500/2048 mỗi cái |
 
 Request CPU ở VM2 là 750m trên 2000m, còn chỗ cho k3s agent và cao điểm; limit CPU cao hơn nhiều chỉ là trần cho phép bùng nổ, không đặt trước. Kubernetes xếp pod theo request, nên cả ba VM đều xếp được (RAM allocatable khoảng RAM VM trừ 0,3 GiB).
@@ -589,7 +589,7 @@ make vm-stream-resume VM_PROFILE=lite     # nộp lại stream-detect; đọc ti
 1. Broker heap 256m với memory 768Mi chưa đo; KRaft gộp controller và broker có thể OOMKilled hoặc chậm khi bù. Dấu hiệu: pod broker `OOMKilled`, ISR của `ct.raw` tụt. Cách gỡ: nâng `-Xmx` 384m và memory 1Gi trong `KAFKA_LITE_SED` (VM1 và VM3 còn chỗ, VM2 chật).
 2. Driver `stream-detect` heap 512m là suy luận từ working set 857 đến 980 MiB ở heap 768m; nếu OOMKilled, đưa về 768m (bỏ dòng heap trong `LITE_SPARK_SED`).
 3. Executor 1g + 1536m giữ nguyên nên VM3 sát giới hạn khi batch chạy cùng; `vm-stream-pause` là biện pháp chính, swap chỉ là đệm (chậm).
-4. VM2 chỉ có 2 CPU: `stream-detect` driver, MongoDB, Redis, collector và serving cùng chạy; CPU request chỉ 750m nhưng cao điểm có thể tranh CPU với k3s agent. Dấu hiệu: batch trigger 30 giây trễ, `kubectl top node` gần 200%.
+4. VM2 có 2 CPU tới tối 19/12 (nay 4 CPU): `stream-detect` driver, MongoDB, Redis, collector và serving cùng chạy; CPU request chỉ 750m nhưng cao điểm có thể tranh CPU với k3s agent. Dấu hiệu: batch trigger 30 giây trễ, `kubectl top node` gần 200%.
 5. Driver ghim cố định VM2 (nhãn `serving`), executor ghim VM3 (nhãn `stream-exec`): mất VM2 thì `stream-detect` Pending, mất VM3 thì executor Pending; không có node thay thế. Kịch bản tắt VM3 của bản đầy đủ không áp dụng; tắt VM3 ở bản này làm dừng `stream-detect` cho tới khi VM3 về.
 6. Kafka 3 broker trên 3 VM vẫn cần cả 3 VM để giữ `min.insync.replicas` 2; mất một VM thì còn ISR 2 như ở bản đầy đủ, mất hai VM thì ngừng ghi.
 7. Nhãn `stream-exec` là nhãn mới: sau `vm-label VM_PROFILE=lite` phải thấy cột `bigd.role/stream-exec` chỉ ở VM3 (`make vm-status VM_PROFILE=lite`), nếu không executor Pending.
@@ -604,7 +604,7 @@ Gặp khi dựng cụm 3 VM bằng k3s (`VM_PROFILE=lite`); mô tả chung, khô
 | Broker `Init:...` ở node không có image operator | Init container rack awareness của Strimzi dùng image operator trên **mọi** node Kafka | Image operator được đẩy vào cả 3 VM (`VM_LOAD_SYSTEM=on`); entity operator dùng cùng image operator |
 | Kubelet kẹt `Pulling` dù image đã import | Kubelet giữ trạng thái kéo cũ | `sudo systemctl restart k3s-agent` trên VM đó (`k3s` trên server) |
 | IP LAN của VM đổi sau DHCP | Không ảnh hưởng: `--node-ip` và flannel dùng IP Tailscale | Không cần làm gì; chỉ dùng IP Tailscale trong lệnh |
-| VM khựng khoảng 60 giây mỗi 3 đến 4 phút, `dmesg` có `soft lockup` | VirtualBox chạy trên Hyper-V (`VBox.log` có `NEM ... Snail execution mode`) | Giảm số vCPU chỉ bớt, chưa hết; đang thử tiếp (tắt Hyper-V trên máy chủ hoặc dùng trình ảo hoá khác). Chưa có kết luận |
+| VM khựng khoảng 60 giây mỗi 3 đến 4 phút, `dmesg` có `soft lockup` | VirtualBox chạy trên Hyper-V (`VBox.log` có `NEM ... Snail execution mode`) | Giảm số vCPU chỉ bớt, chưa hết. Tắt Hyper-V trên máy chủ (tối 19/12) thì hết: `soft lockup` về 0, sau đó nâng VM lên 4 CPU |
 | Sau khi node khởi động lại, `stream-detect` chạy lại nhưng executor mới `Pending` | Executor cũ (owner là SparkApplication nên không bị GC) vẫn chiếm node `stream-exec` duy nhất | `make vm-stream-clean`: với `stream-detect` và `stream-bronze` đang chạy, xoá executor có `spark-app-selector` khác driver hiện tại và in ra đã xoá gì (`deploy/k3s/stream-clean.sh`); `vm-deploy` gọi nó ở cuối, `vm-status` chỉ báo bằng `--dry-run`. Cụm khác: `make vm-stream-clean VM_KUBECONFIG=<kubeconfig>` |
 | Webhook Spark Operator từ chối `stream-detect`: "node selector cannot be defined at both SparkApplication and Driver/Executor" | Vừa đặt `spec.nodeSelector` vừa `driver`/`executor.nodeSelector` | Đã sửa ở #81: stream ghim hết xuống driver và executor |
 | MongoDB `OOMKilled` ở limit 512Mi dù mongod chỉ khoảng 264Mi | Mỗi readiness/liveness probe sinh một `mongosh` (Node, khoảng 150 MB); node khựng thì probe dồn lại | Đã sửa ở #82: limit 768Mi |
@@ -689,7 +689,7 @@ make vm-deploy VM_PROFILE=lite VM1_SSH=... VM2_SSH=... VM3_SSH=... VM1_IP=... MO
 | VM2 (serving) | 4736 (có `mongod` 384) | 4736 − 384 + arbiter 128 = **4480** | 4900 |
 | VM3 (batch) | 3072 | 3072 + primary hoặc secondary 384 = **3456** | 4900 |
 
-Tất cả ≤ 4900 MiB request nên **không cần bỏ MinIO distributed hay MongoDB replica set để cân**, và bật cả hai cùng lúc được. Lý do chọn: VM2 (4 GB, 2 CPU) chỉ còn 164 MiB nếu giữ `mongod` ở đó; arbiter không giữ dữ liệu nên đặt ở đó là rẻ nhất, hai node dữ liệu sang VM1 và VM3 còn nhiều chỗ (còn 1892 và 1444 MiB). Ghim bằng `deploy/pin/mongodb-replicaset.yaml`: arbiter `bigd.role/mongo` + `bigd.role/serving`; node dữ liệu `bigd.role/mongo` và `nodeAffinity` loại node có nhãn `serving` (nếu không, scheduler có thể đặt node dữ liệu lên VM2 trước, arbiter không còn chỗ). Request CPU: VM1 1000m, VM2 1275m (trần 1300m của test, còn 25m), VM3 900m. Mất VM2 chỉ mất arbiter: còn hai node dữ liệu, vẫn đủ đa số; mất VM1 hoặc VM3 còn node dữ liệu + arbiter, đủ đa số nhưng ghi `majority` cần cả hai node dữ liệu nên bị chặn (xem phần PSA ở trên).
+Tất cả ≤ 4900 MiB request nên **không cần bỏ MinIO distributed hay MongoDB replica set để cân**, và bật cả hai cùng lúc được. Lý do chọn: VM2 (4 GB, 4 CPU) chỉ còn 164 MiB nếu giữ `mongod` ở đó; arbiter không giữ dữ liệu nên đặt ở đó là rẻ nhất, hai node dữ liệu sang VM1 và VM3 còn nhiều chỗ (còn 1892 và 1444 MiB). Ghim bằng `deploy/pin/mongodb-replicaset.yaml`: arbiter `bigd.role/mongo` + `bigd.role/serving`; node dữ liệu `bigd.role/mongo` và `nodeAffinity` loại node có nhãn `serving` (nếu không, scheduler có thể đặt node dữ liệu lên VM2 trước, arbiter không còn chỗ). Request CPU: VM1 1000m, VM2 1275m (trần 1300m của test, còn 25m), VM3 900m. Mất VM2 chỉ mất arbiter: còn hai node dữ liệu, vẫn đủ đa số; mất VM1 hoặc VM3 còn node dữ liệu + arbiter, đủ đa số nhưng ghi `majority` cần cả hai node dữ liệu nên bị chặn (xem phần PSA ở trên).
 Số liệu CPU và RAM ở đây là request tính từ manifest; khi `stream-detect` và batch cùng chạy hay khi p1 đổi thêm pod, cần tính lại bằng test trên.
 
 **Cảnh báo mạng.** Cụm hiện có 2 site nối qua relay chậm: ghi `majority` đồng bộ qua liên kết chậm làm tăng độ trễ ghi của `stream-detect`, và bầu cử có thể kích hoạt nhầm khi độ trễ vượt thời gian chờ heartbeat. **Chỉ bật đủ 3 node khi cả 3 VM cùng LAN**; nếu hai site, giữ standalone (hoặc đặt primary và secondary cùng site, arbiter khác site, chưa thử).

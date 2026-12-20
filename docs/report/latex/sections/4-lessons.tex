@@ -10,7 +10,7 @@ and~11). Second, replays and re-runs are normal operation, so every write path h
 idempotency logic has to be tested in the case where it would lose data silently (Lessons 2, 3, 4 and~11).
 Third, a configuration that renders and passes unit tests is not a measured result. The distributed MinIO and
 the MongoDB replica set are configured but not yet run on a cluster, the soft pod placement has no measured
-failover time, and the figures after scoring once (\#84) and adding executors (\#85) are still missing (Lessons 5, 8 and~11;
+failover time, and scoring once (\#84) with more executors (\#85) is measured only at one site with one executor (Lessons 5, 8 and~11;
 Sections~\ref{sec:ml} and~\ref{sec:env}). The next steps follow from this: measure the three-VM pipeline after these changes,
 run the failure tests that are still missing, and replace rule labels with independent labels before
 claiming any detection accuracy (Lessons 3, 10 and~11).

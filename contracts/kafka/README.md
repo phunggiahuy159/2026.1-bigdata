@@ -6,7 +6,7 @@ JSON Schema cho các topic Kafka: `ct.raw`, `ct.dlq` do P2 ghi, `ct.scored` và 
 | --- | --- | --- | --- | --- | --- |
 | `ct.raw` | sha256 (hex thường) | 6 | 48 giờ | zstd | `ct.raw.schema.json` |
 | `ct.dlq` | sha256 nếu có | theo mặc định | 7 ngày | zstd | `ct.dlq.schema.json` |
-| `ct.scored` | sha256 (như `ct.raw`) | 6 | 24 giờ | zstd | (P3 đặt khi đổi stream-detect) |
+| `ct.scored` | domain gốc (cột `domain`, `to_scored_records` trong `jobs/stream_detect/transform.py`) | 6 | 24 giờ | zstd | (P3 đặt khi đổi stream-detect) |
 | `alerts.v1` | domain gốc (eTLD+1, ASCII punycode) | 3 | 7 ngày | zstd | `alerts.v1.schema.json` |
 
 Quy ước: thời gian là UTC mili giây (các trường giây của CertStream được nhân 1000 khi parse). `ct.raw` là bản làm phẳng của định dạng lite
