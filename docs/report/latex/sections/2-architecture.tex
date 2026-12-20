@@ -47,7 +47,7 @@ Layer & Components & Where in the repository\\
 Source & CT logs read by \path{certstream-server-rust}; \path{collector} publishes to Kafka & \path{ingestion/}\\
 Transport & Kafka topics \path{ct.raw}, \path{ct.dlq}, \path{ct.scored}, \path{alerts.v1} & \path{ingestion/kafka/topics.yaml}, \path{contracts/kafka/}\\
 Speed & \path{stream_bronze} (raw to Iceberg), \path{stream_detect} (scoring, alerts) & \path{jobs/stream_bronze/}, \path{jobs/stream_detect/}\\
-Batch & \path{batch_silver}, \path{batch_features}, \path{batch_graph}, \path{batch_ml}, \path{batch_timeseries}, enrichment, Iceberg maintenance & \path{jobs/batch_*/}, \path{enrichment/}\\
+Batch & \path{batch_silver}, \path{batch_features}, \path{batch_graph}, \path{batch_ml}, \path{batch_timeseries}, Iceberg maintenance & \path{jobs/batch_*/}, \path{jobs/stream_bronze/maintenance.py}\\
 Storage & Iceberg on MinIO (catalog Lakekeeper), MongoDB, Redis & \path{deploy/}, \path{contracts/iceberg/}\\
 Serving & Streamlit application & \path{serving/}\\
 Operations & Spark Operator, Airflow, Prometheus, Grafana, continuous integration (CI) & \path{deploy/}, \path{docker/}, \path{.github/}\\
@@ -57,14 +57,14 @@ Operations & Spark Operator, Airflow, Prometheus, Grafana, continuous integratio
 
 \begin{table}[H]
 \centering\small
-\caption{Node roles of the three-VM demonstration cluster with \texttt{PROFILE=lite} (label \protect\path{bigd.role/*}; \protect\path{Makefile}, \protect\path{docs/deploy/multinode.md}). Requests are computed from the manifests, not measured, for the layout of the measurements of 19 December, with the collector (100\,m CPU, 128\,MiB) on the serving VM; since pull request \#94 it prefers the storage VM.}\label{tab:vmroles}
-\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}X@{}}
+\caption{Node roles of the three-VM demonstration cluster with \texttt{PROFILE=lite} in the measurements of 19 December (label \protect\path{bigd.role/*}; \protect\path{Makefile}, \protect\path{docs/deploy/multinode.md}).}\label{tab:vmroles}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-Node & Labels & Requests (CPU, RAM) & What runs there\\
+Node & Labels & What ran there\\
 \midrule
-Storage VM & storage, kafka & 900\,m, 2,752\,MiB & MinIO, Lakekeeper and PostgreSQL, \texttt{certstream-server}, the operators, one Kafka broker; the collector since \#94\\
-Batch VM & batch, streaming, stream-exec, kafka & 1,200\,m, 4,864\,MiB & Spark executors of the streaming jobs (two \path{stream_detect} executors of 2,048\,MiB each), the batch jobs, one Kafka broker\\
-Serving VM & streaming, serving, stream-exec, kafka & 1,250\,m, 4,480\,MiB & MongoDB, Redis, Streamlit, the \path{stream_detect} driver and one executor, one Kafka broker; the collector in the measurements of 19 December\\
+Storage VM & storage, kafka & MinIO, Lakekeeper and PostgreSQL, \texttt{certstream-server}, the Strimzi and Spark operators, the Kafka exporter, one Kafka broker; the collector from the evening of 19 December\\
+Batch VM & batch, streaming, stream-exec, kafka & the \path{stream_detect} executor (two cores), the batch jobs, one Kafka broker\\
+Serving VM & streaming, serving, kafka & MongoDB, Redis, Streamlit, the \path{stream_detect} driver, one Kafka broker; the collector in the afternoon of 19 December\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -151,8 +151,8 @@ Writer $\to$ reader & Interface & Contract and key\\
 collector $\to$ \path{stream_*} & Kafka \path{ct.raw}, 6 partitions & \path{contracts/kafka/ct.raw.schema.json}; key SHA-256; 48 h or 768 MiB per partition\\
 \path{stream_bronze} $\to$ DLQ & Kafka \path{ct.dlq}, 6 partitions & \path{ct.dlq.schema.json}; \texttt{error\_type} one of \texttt{invalid\_json}, \texttt{missing\_field}, \texttt{invalid\_field}, \texttt{other}; 7 days\\
 \path{stream_bronze} $\to$ batch & Iceberg \path{bronze.ct_certs} via REST catalog & \path{contracts/iceberg/bronze.ct_certs.sql}; append-only; UTC timestamps\\
-\path{stream_detect} (score query) $\to$ its alert, count and total queries & Kafka \path{ct.scored}, 6 partitions & key registered domain; scored names only; 24 h, zstd; no schema file yet\\
-\path{stream_detect} $\to$ enrichment, serving & Kafka \path{alerts.v1}, 3 partitions & \path{alerts.v1.schema.json}; key registered domain (eTLD+1); score 0--100 with \texttt{reasons[]}\\
+\path{stream_detect} (score query) $\to$ its alert, count and total queries & Kafka \path{ct.scored}, 6 partitions & key registered domain; scored names only; 24 h, zstd\\
+\path{stream_detect} $\to$ latency probe, Kafka exporter & Kafka \path{alerts.v1}, 3 partitions & \path{alerts.v1.schema.json}; key registered domain (eTLD+1); score 0--100 with \texttt{reasons[]}\\
 \path{stream_detect}, batch $\to$ Streamlit & MongoDB \path{domains}, \path{alerts}, \path{campaigns} & \path{contracts/mongodb/}; speed fields by \path{stream_detect}, batch fields by the batch layer\\
 \path{stream_detect} $\to$ Streamlit & Redis keys with a time to live (TTL) & counters and top-k; every key must carry a TTL because of \texttt{volatile-lru}\\
 Airflow $\to$ Spark Operator & Kubernetes API & DAG \path{scamradar_daily} creates one \texttt{SparkApplication} per step\\
@@ -164,6 +164,5 @@ Drivers, collector $\to$ Prometheus & HTTP \path{/metrics/prometheus}, \path{/me
 \paragraph{Measured limits of the design.} On test topics, the end-to-end latency from a certificate in
 \path{ct.lat} to its alert in \path{alerts.lat} had a median of 12~s (p95 17~s) at 10 certificates per second
 and 17~s (p95 27~s) at 30 per second. At 100 per second the job was overloaded, with a median of 67~s
-(\path{docs/benchmarks/streaming.md}, latency section). The goal of ``a few seconds'' is therefore not met,
-and the live job needs more executors than the single one it runs with today.
+(\path{docs/benchmarks/streaming.md}, latency section). The goal of ``a few seconds'' is therefore not met.
 \endgroup
