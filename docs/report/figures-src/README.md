@@ -11,6 +11,11 @@ quick viewing and slides.
 | `lakehouse.py` | `lakehouse` | Lakehouse layers and the Airflow DAG (Section 3) |
 | `topology.py` | `topology` | Three-VM k3s cluster (Section 3) |
 | `charts.py` | `chart-latency`, `chart-batch` | Speed-layer latency, batch step durations (Section 3) |
+| `dashboard.py` | `dash-feed`, `dash-campaign`, `dash-domain` | Streamlit dashboard screenshots (Section 3) |
+
+`dashboard.py` is not part of `build.sh`: it needs the Streamlit app running against MongoDB (see
+`serving/README.md`) and Playwright with Chromium. It loads only the app's own address and blocks every other
+request.
 
 `common.py` holds the shared style: one colour per layer, fonts, nodes with a logo, text boxes, Kafka topics.
 

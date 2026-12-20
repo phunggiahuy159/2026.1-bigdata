@@ -101,6 +101,23 @@ and URL, output uses \texttt{st.text}, and nothing links to a suspicious domain.
 client (retry; only \texttt{SOCIAL\_\allowbreak ENGINEERING} and \texttt{MALWARE} count as phishing), the model
 pipeline, the time series and every page (AppTest, checking that no raw domain or link is rendered).
 
+Figure~\ref{fig:dashboard} shows three pages on a snapshot of real data: the MongoDB database of the single-node
+cluster, with 8,424 alerts from the live feed of 12 December 2026 (06:42 to 08:47 UTC), 290,009 domain documents
+(282,254 with a batch block from the daily run, 8,419 with a speed block) and the 74 campaigns of that run. The
+snapshot was served by a temporary MongoDB on a copy of the data files, since the serving VM was offline.
+
+\begin{figure}[tbp]
+\centering
+{\setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.4pt}%
+\fbox{\includegraphics[width=\dimexpr\textwidth-0.8pt]{dash-feed.png}}\\[6pt]
+\fbox{\includegraphics[width=\dimexpr0.49\textwidth-0.8pt]{dash-campaign.png}}\hfill
+\fbox{\includegraphics[width=\dimexpr0.49\textwidth-0.8pt]{dash-domain.png}}}
+\caption{The Streamlit dashboard on real data from 12 December 2026 (page labels are in Vietnamese). Top: the alert
+feed with a minimum score of 50. Bottom left: campaigns of the latest batch run, largest first. Bottom right: one
+domain whose batch score (97) overrides its speed score (70). The application defangs every domain; an alert is a
+candidate for review, not a confirmed phishing site.}\label{fig:dashboard}
+\end{figure}
+
 \paragraph{MongoDB replica set (configuration only).}
 The default MongoDB is one node (chart \path{groundhog2k/mongodb} 0.8.4), a single point of failure for the
 dashboard. The mode \texttt{MONGO\_MODE=\allowbreak replicaset} (\#95) configures a primary--secondary--arbiter set \texttt{rs0}, one pod per
