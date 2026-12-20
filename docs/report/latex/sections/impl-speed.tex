@@ -69,17 +69,23 @@ counts per brand and minute & update & Only the (brand, minute) pairs that chang
   Redis \texttt{cnt:\{brand\}:\{minute\}} \\
 totals per brand and hour & complete & Small table, rewritten each batch. Complete keeps all groups in state forever
   (the watermark does not clean it), so it fits only a table whose number of groups is bounded. Enabled by
-  \texttt{ENABLE\_TOTALS=1}. & Top 10 printed to the driver log \\
+  \texttt{ENABLE\_TOTALS=1}, which the deployment manifest sets, with only events from the last 24 hours accepted. & Top 10 printed to the driver log \\
 \bottomrule
 \end{tabularx}
 \caption{Output mode of each streaming query (\protect\path{jobs/stream_detect/README.md}).}
 \label{tab:speed-modes}
 \end{table}
 
-The deployed job runs the first two queries. The third was exercised only in a local test
-(\path{tests/stream_detect/test_streaming.py}, \texttt{test\_totals\_complete\_mode\_rewrites\_whole\_table}); it is
-disabled by default to save memory and its result is not persisted anywhere, because the data contract has no
-storage for it yet.
+The deployed job runs all three queries: the manifest \path{deploy/spark/stream-detect.yaml} sets
+\texttt{ENABLE\_TOTALS=1}, and the totals query reads the small scored topic \texttt{ct.scored} rather than
+\texttt{ct.raw}. Its result is not persisted anywhere, because the data contract has no storage for it: the top 10
+rows go to the driver log. The complete mode keeps every group in state and the watermark cannot clean them. The
+number of groups is bounded by brands times hours, about 2{,}700 per day at most; we did not measure their size.
+\texttt{totals\_stream} drops events more than 24 hours old or one hour ahead (\texttt{TOTALS\_KEEP\_HOURS}), so a
+wrong \texttt{seen\_ts} cannot create groups without limit; this filter does not remove groups already in state, so
+over many days the state still grows, and the way to clear it is to delete the \path{totals} checkpoint. It was run
+only in local tests (\path{tests/stream_detect/test_streaming.py}, \texttt{test\_totals\_complete\_mode\_rewrites\_whole\_table}
+and \texttt{test\_totals\_keep\_hours\_drops\_events\_far\_from\_now}), not yet on the cluster.
 
 \subsection{Sinks and idempotence}
 \label{sec:speed-sinks}

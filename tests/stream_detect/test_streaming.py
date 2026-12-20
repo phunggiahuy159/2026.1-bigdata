@@ -110,3 +110,18 @@ def test_late_records_beyond_watermark_are_dropped(spark, tmp_path):
     ]
     (d / "b2.json").write_text("\n".join(json.dumps(r) for r in late))
     assert _alerts_from_dir(spark, tmp_path, d) == {"agribamk-update.xyz"}
+
+
+def test_totals_keep_hours_drops_events_far_from_now(spark, tmp_path):
+    import time
+
+    now = int(time.time() * 1000)
+    records = [
+        record("n1", ["momo-khuyenmai[.]top"], now - MIN),
+        record("o1", ["momo-xacthuc[.]top"], now - 3 * 24 * 60 * MIN),  # 3 ngày trước
+        record("f1", ["vietcombamk-login[.]xyz"], now + 5 * 24 * 60 * MIN),  # 5 ngày sau
+    ]
+    out = []
+    df = totals_stream(_scored(spark, tmp_path, records), keep_hours=24)
+    _run(df, tmp_path, "totals_keep", out, "complete")
+    assert {(r["brand_id"], r["count"]) for r in out} == {("momo", 1)}

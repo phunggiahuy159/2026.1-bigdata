@@ -197,3 +197,10 @@ started or what the job was doing before 06:44. These numbers say nothing about 
 OOMKilled history behind it in `docs/deploy/multinode.md`). `ct.raw` has 6 partitions, so two 1-core executors
 run two tasks at a time with three partitions each. We did not run it and did not measure the throughput of two
 executors: the figures above are for one core in local mode and for the one-executor cluster run only.
+
+**All three output modes run in the deployment.** `deploy/spark/stream-detect.yaml` sets `ENABLE_TOTALS=1`
+(an independent review pointed out that without it only append and update ran). The `totals` query (complete,
+brand x hour) reads `ct.scored`, so it adds little work. Its state cannot be cleaned by the watermark; groups are
+bounded by brands x hours (at most about 2,700 per day, size not measured). `totals_stream` accepts only events
+between 24 h old and 1 h ahead (`TOTALS_KEEP_HOURS`), which stops a wrong `seen_ts` from creating groups without
+limit but does not remove old groups; clear the `totals` checkpoint to reset. Not measured on the cluster.

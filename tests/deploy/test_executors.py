@@ -224,3 +224,16 @@ def test_dag_does_not_mix_node_selectors():
     text = (ROOT / "orchestration/dags/scamradar_daily.py").read_text()
     assert text.count('["nodeSelector"]') == 1 and '["spec"]["nodeSelector"]' in text
     assert '["driver"]["nodeSelector"]' not in text and '["executor"]["nodeSelector"]' not in text
+
+
+def test_detect_enables_totals_in_every_profile():
+    path = ROOT / "deploy/spark/stream-detect.yaml"
+    for variables in (
+        (),
+        ("PROFILE=demo",),
+        ("PROFILE=lite",),
+        ("PROFILE=demo", "STREAM_EXECUTORS=2"),
+    ):
+        spec = _spec(_apply(_sed_script("deploy-stream-detect", *variables), path))
+        env = {e["name"]: e["value"] for e in spec["driver"]["env"]}
+        assert env["ENABLE_TOTALS"] == "1", variables
