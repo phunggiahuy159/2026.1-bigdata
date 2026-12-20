@@ -3,7 +3,7 @@
 Measured on the `bigd` kind cluster, 12 December 2026, jobs `jobs/batch_ml/job.py` (label, train, score), Spark 3.5.9 with driver 1 g and one executor 1 g. Commands and raw `ML_REPORT` line are in the job log of `batch-ml-train`; the model itself is not committed (it lives in `s3a://models/domain_clf/v1`).
 
 ## Labels
-Source: `silver.domain_features` through the rules in `jobs/batch_ml/autolabel.py` (`labeling/RULES.md`). Almost every label is a **weak rule label**. Safe Browsing added 3,008 labels (11 positive), see the section "Safe Browsing labels" below; the hand-labelled CSV does not exist yet.
+Source: `silver.domain_features` through the rules in `jobs/batch_ml/autolabel.py` (`labeling/RULES.md`). Almost every label is a **weak rule label**. Safe Browsing added 3,008 labels (11 positive), see the section "Safe Browsing labels" below; a labelled sample of 200 alerted domains is evaluated in the section "Labelled alert sample" at the end.
 
 | `label_source` | `label` | Domains |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ Training set: 141,982 labelled domain-days; test set 35,559 (62 positives). **Sp
 - The near-perfect "full" rows show that the model reproduces the rules, **not** that it detects real phishing. With labels made from the same features, any model can score 1.0. We do not claim these figures as detection accuracy.
 - The "no rule signals" row is the more honest estimate of what structure alone gives against rule labels: it finds 13 of 62 positives (recall 0.21) at precision 0.93. It is weak, and it is still a rule-label result.
 - 62 test positives is a small test set: one more or fewer positive moves recall by 1.6 points.
-- Baseline of P3 (rule score in `scamradar_core`) on the same split is not measured yet. Real comparison needs more independent labels: Safe Browsing gave only 11 positives so far (see below), and hand labels are still planned (see `labeling/RULES.md`).
+- The rule score and the batch score are compared on a labelled sample of alerted domains in the section "Labelled alert sample" at the end (not on this split).
 
 ## Scoring run
 `batch_ml score` applies the saved model to the latest feature day, writes `gold.domain_scores` (score = round(probability x 100)) and the `batch` block of MongoDB `domains` by the merge rule in `contracts/mongodb/README.md`. 
@@ -62,4 +62,34 @@ Reading, without overclaiming:
 - **The leak is not fixed.** Safe Browsing added 11 positives to 292 rule positives and 2,997 weak negatives, so the combined training set is almost the rule-labelled one and the combined numbers look like the earlier ones (same split, same near-perfect scores).
 - **The one independent signal we have points the wrong way.** Measured against Google's labels, the rule-trained models found none of the 3 positives that have features. This is consistent with "the model reproduces the rules", but 3 positives cannot estimate recall or PR-AUC; no figure from this test should be quoted as detection accuracy.
 - In the combined run the SB-labelled part of the test set has 621 rows and **0 positives**, so it cannot discriminate either.
-- To get a usable independent test we need more flagged positives: re-query the same domains after a few days (Google lists lag behind new certificates) and add the hand-labelled CSV with a second annotator (`labeling/RULES.md`). Until then the honest statement is the one from the previous section: metrics measure agreement with rules.
+- To get a usable independent test we need more flagged positives: re-query the same domains after a few days (Google lists lag behind new certificates) and label alerted domains (section "Labelled alert sample" below). On this split the honest statement stays the one from the previous section: metrics measure agreement with rules.
+
+## Labelled alert sample (20 December 2026)
+
+Sample (`labeling/eval_alerts.py`, data in `data/labels/`): drawn with seed 20261220 from the MongoDB snapshot of the
+single-node cluster (alerts of 12 December 2026, 06:42 to 08:47 UTC).
+
+- Stratum S: 120 domains at random among the 8,419 domains with a speed alert, to estimate alert precision.
+- Stratum B: 80 domains at random among the 664 domains that have both a speed and a batch score, to compare the two.
+
+Labels follow `labeling/RULES.md` (`phishing`, `suspicious`, `clean`) and were assigned by an LLM (Claude Sonnet)
+from the domain name only, without the system's scores; no domain was opened or resolved. A team member reviewed all
+200 labels and changed none. There is no independent second annotator, so no agreement score is reported. Domains
+are stored defanged.
+
+| Measure | Result |
+| --- | --- |
+| Labels | 31 phishing, 34 suspicious, 135 clean |
+| Alert precision, S (phishing) | 25/120 = 0.21 (95% Wilson interval 0.15-0.29) |
+| Alert precision, S (phishing or suspicious) | 50/120 = 0.42 (0.33-0.51) |
+| S by speed score | <50: 17/90 phishing; 50-59: 8/24; 60+: 0/6 |
+| B: phishing share (= average precision of a random ranking) | 6/80 = 0.075 |
+| B: average precision of the speed score | 0.107 |
+| B: average precision of the batch score (`gbt-v1`) | 0.089 |
+
+Reading:
+- About one alert in five is a likely phishing name, and two in five are at least suspicious; most false alerts are
+  coincidental string matches (ordinary words or place names one edit away from a brand, shared platform hosts).
+- 24 of the 31 phishing labels are one series of Lotte look-alike names under `.ph`.
+- On stratum B neither score ranks phishing names much above random, and the batch score is not better than the
+  speed score; with 6 positives these AP values are rough.
