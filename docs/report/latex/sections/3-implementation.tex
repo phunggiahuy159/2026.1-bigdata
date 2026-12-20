@@ -189,8 +189,8 @@ be announced to the team.
 \end{table}
 
 Code reaches \texttt{main} through reviewed pull requests and CI (\texttt{lint-test}: locked \texttt{uv sync},
-\texttt{ruff}, \texttt{pytest}; and \texttt{gitleaks}, as the repository is public); pre-commit hooks run the same lint,
-a secret scan and a 1~MB file-size check. Resources are kept by switches: the collection CronJobs, the daily Iceberg
+\texttt{ruff}, \texttt{pytest}; and \texttt{gitleaks}, as the repository is public); pre-commit hooks run the same lint
+and a secret scan. Resources are kept by switches: the collection CronJobs, the daily Iceberg
 maintenance, the DAG's 8~GB memory guard, and Airflow, one pod (\texttt{airflow standalone}, SQLite) started by
 \texttt{make airflow-up} and allowed to manage only \texttt{SparkApplication} objects.
 
