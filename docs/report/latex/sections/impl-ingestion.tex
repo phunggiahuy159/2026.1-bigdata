@@ -3,36 +3,19 @@
 \subsubsection{Ingestion and bronze layer (P2)}
 \label{sec:ingestion}
 
-The ingestion layer turns the public CT feed into a durable stream in Kafka that can be deduplicated, and
-then into an append-only Iceberg table. Every number below comes from \path{docs/benchmarks/ingestion.md}
-and was measured on the \texttt{bigd} kind cluster in December 2026; extrapolations are marked as such.
-Certificate names taken from the stream are only counted and matched in memory, and are never opened,
-fetched or pinged.
+Numbers come from \path{docs/benchmarks/ingestion.md} (kind cluster \texttt{bigd}, December 2026) unless a three-VM
+run is named; extrapolations are marked, and certificate names are only counted and matched in memory, never opened.
 
-\paragraph{Source: a self-hosted CertStream server.}
-The first collector read the hosted CertStream.dev feed. A 60-second run on 24 October 2026 produced
-22,114 certificates (about 367 certificates/s, about 1,457 B per certificate as JSON lines), of which 20
-(0.09\%) had a \texttt{.vn} name. On 11 December the hosted feed answered \texttt{HTTP 401} and announced
-that it closes on 13 December 2026, so the pipeline now reads from \texttt{certstream-server-rust} running in
-the cluster. The container image is pinned by digest (\path{ingestion/k8s/certstream-server.yaml:52}), and
-the server speaks the same ``lite'' format, so the Kafka schema and the parser did not change. Measured over
-about 3.5 minutes (157 s), the server delivers about 320 certificates/s with 7\% of one core on average
-(peak 23\%) and 25--38~MiB of RAM. However, it downloads about 3 log entries for every certificate it
-delivers (1.24 million entries read, 407 thousand delivered), which costs 2.05~MB/s of inbound traffic,
-about 177~GB/day.
-
-\paragraph{Collector.}
-The collector (\path{ingestion/certstream/}) reads the WebSocket stream, normalises each message with a
-single parse function (\path{ingestion/certstream/parse.py:42}) and writes it to Kafka. The producer is
-idempotent, with \texttt{acks=all} and zstd compression (\path{ingestion/certstream/sinks.py:63-70}); the
-record key is the certificate SHA-256, so identical certificates always land in the same partition. A
-message that cannot be parsed is not dropped: \texttt{dlq\_record} wraps it
-(\path{ingestion/certstream/parse.py:104}) and sends it to \texttt{ct.dlq}. Reconnection uses exponential
-back-off with full jitter capped at 60~s (\path{ingestion/certstream/client.py:25}). Each record carries a
-\texttt{collector\_id}, and the collector exposes Prometheus metrics (\path{ingestion/certstream/metrics.py}),
-including \texttt{ct\_collector\_reconnects\_total}. Duplicates are accepted at the source on purpose: the
-same certificate appears in several CT logs, and deduplication by SHA-256 happens downstream.
-Table~\ref{tab:ingest-measured} summarises the measurements.
+\paragraph{Source and collector.}
+In a 60-second run of the hosted CertStream.dev feed on 24 October 2026, 20 of 22,114 certificates (0.09\%) had a
+\texttt{.vn} name. On 11 December that feed answered \texttt{HTTP 401} and announced its closure on 13 December 2026,
+so the pipeline reads from \texttt{certstream-server-rust} in the cluster (image pinned by digest,
+\path{ingestion/k8s/certstream-server.yaml:52}), which speaks the same ``lite'' format
+(Table~\ref{tab:ingest-measured}). The collector (\path{ingestion/certstream/}) parses each message with one function
+(\path{parse.py:42}) and writes it keyed by certificate SHA-256 with an idempotent producer, \texttt{acks=all} and
+zstd (\path{sinks.py:63-70}); unparsable messages go to \texttt{ct.dlq} (\path{parse.py:104}). Reconnection uses
+exponential back-off with full jitter capped at 60~s (\path{client.py:25}); duplicate certificates (one certificate in
+several CT logs) are removed downstream.
 
 \begin{table}[H]
 \centering
@@ -56,66 +39,39 @@ Reconnect after server pod deleted & about 20 s; \texttt{1001 going away} seen &
 \end{tabularx}
 \end{table}
 
-\paragraph{Collection schedule.}
-Because inbound traffic dominates the cost, collection runs only between 01:00 and 07:00 Vietnam time.
-Two CronJobs, \texttt{collect-on} (\texttt{0 1 * * *}) and \texttt{collect-off} (\texttt{0 7 * * *}) with
-\texttt{timeZone: Asia/Ho\_Chi\_Minh} (\path{ingestion/k8s/collect-schedule.yaml:48} and \texttt{:82}),
-scale the \texttt{certstream-server} and \texttt{collector} Deployments between 1 and 0. Their
-ServiceAccount may only read and scale those two Deployments, and the \texttt{kubectl} image is pinned by
-digest. \texttt{make collect-on} and \texttt{make collect-off} switch collection by hand. Six hours per day
-cut the inbound traffic from about 177 GB to about 44 GB per day (computed from 2.05 MB/s). The CronJobs have
-not yet been observed firing at the real 01:00 and 07:00 times.
+\paragraph{Collection schedule and topics.}
+CronJobs \texttt{collect-on} (\texttt{0 1 * * *}) and \texttt{collect-off} (\texttt{0 7 * * *},
+\texttt{Asia/Ho\_Chi\_Minh}; \path{ingestion/k8s/collect-schedule.yaml:48}, \texttt{:82}) scale both Deployments
+between 1 and 0, cutting inbound traffic from about 177 to about 44~GB/day (computed from 2.05~MB/s); they have not
+yet been observed firing at the real times. \texttt{ct.raw} has 6 partitions, 48 hours of retention, 768~MiB per
+partition and 128~MiB segments (\path{ingestion/kafka/topics.yaml}, lines 18--20), so it is capped at
+$6 \times (768 + 128)$~MiB = 5.25~GiB, about 17 hours at 90~KB/s: bytes, not time, decide retention. \texttt{ct.dlq}
+and \texttt{alerts.v1} keep 256~MiB per partition and 7 days, \texttt{ct.scored} (6 partitions) 24 hours with zstd;
+the replication factor is 1 on kind and 3 on the three VMs.
 
 \paragraph{Pod placement and the two-site incident (19 December 2026).}
-That evening the cluster ran on three VMs at two sites. The serving VM was far away and reached the others
-through a Tailscale relay of about 25~KiB/s. The collector had been pinned to the serving VM, while
-\texttt{certstream-server} ran on the storage VM, so the whole certificate stream (about 90~KB/s after
-compression at 320 certificates/s) had to cross the relay, and \texttt{ct.raw} fell from 602 to 48 records per
-second. We moved the collector to the storage VM by hand; \texttt{ct.raw} recovered and the backlog drained at
-about 1,977 records per second. A reviewer also pointed out that both pods have one replica and a hard pin,
-so a dead VM would leave them with nowhere to go.
-
-The manifests now use soft placement. The collector has a \emph{preferred} pod affinity (same hostname) to
-\texttt{certstream-server} (\path{ingestion/k8s/collector.yaml}), and the server has a \emph{preferred} node
-affinity for the storage VM instead of a node selector (\texttt{CERTSTREAM\_LITE\_SED} in the Makefile). Both
-pods tolerate the \texttt{not-ready} and \texttt{unreachable} node taints for 30~s instead of the default
-300~s, so they are rescheduled quickly. The server keeps its read position in an \texttt{emptyDir} and may
-already restart from the head of each log, so moving it loses nothing new. This is configuration plus a
-manifest test (\path{tests/ingestion/test_failover.py}); it has not been re-run on a multi-site cluster, so
-there is no measured failover time yet.
-
-\paragraph{Kafka topics.}
-The topics are declared in \path{ingestion/kafka/topics.yaml}. \texttt{ct.raw} has 6 partitions,
-\texttt{retention.ms} of 48 hours, \texttt{retention.bytes} of 768~MiB per partition and 128~MiB segments
-(lines 18--20), so the topic is capped at $6 \times (768 + 128)$ MiB = 5.25 GiB. At the measured 90 KB/s the
-cap fills in about 17 hours, so on the shared disk the byte limit, not the clock, decides retention.
-\texttt{ct.dlq} and \texttt{alerts.v1} are capped separately (256 MiB per partition, 7 days). On kind the
-cluster has one broker, so every topic has replication factor 1; the three-VM cluster runs three brokers
-with replication factor 3 (see Lesson~11).
+In the afternoon measurements on the three VMs (Section~\ref{sec:env}) the collector was pinned to the serving VM and
+\texttt{certstream-server} ran on the storage VM. That evening the serving VM was at another site behind a Tailscale
+relay of about 25~KiB/s, the certificate stream (about 90~KB/s) had to cross it, and \texttt{ct.raw} fell from about
+602 to 48 records/s; moving the collector to the storage VM by hand restored it, and the backlog drained at about
+1,977 records/s. Since pull request \#94 the collector prefers the node of \texttt{certstream-server} (pod affinity,
+\path{ingestion/k8s/collector.yaml}) and the server prefers the storage VM instead of a hard pin
+(\texttt{CERTSTREAM\_LITE\_SED} in the Makefile), so both normally run there; both tolerate the \texttt{not-ready} and
+\texttt{unreachable} taints for 30~s instead of 300~s. This is configuration with a manifest test
+(\path{tests/ingestion/test_failover.py}); no failover time is measured.
 
 \paragraph{stream\_bronze and exactly-once.}
-\texttt{stream\_bronze} (\path{jobs/stream_bronze/job.py}) reads \texttt{ct.raw} with Spark Structured
-Streaming, validates each record and appends the valid rows to the Iceberg table
-\texttt{bronze.ct\_certs}, partitioned by \texttt{days(seen\_ts)} (\path{jobs/stream_bronze/ddl.py:39});
-invalid rows go to \texttt{ct.dlq}. The write happens inside \texttt{foreachBatch}, so a restart can replay
-the last micro-batch. To make the Iceberg write idempotent, each append stores \texttt{bronze.job},
-\texttt{bronze.query\_id} and \texttt{bronze.batch\_id} in the snapshot summary
-(\path{jobs/stream_bronze/sink.py:63-65}), and before writing, the sink skips a batch whose triple already
-exists. The query identifier comes from the checkpoint (\path{jobs/stream_bronze/job.py:29,59}), so a new
-checkpoint cannot be mistaken for a replay. The daily maintenance job keeps at least 50 snapshots
-(\path{jobs/stream_bronze/maintenance.py:19}) so that this evidence is not expired. The DLQ path is only
-at-least-once.
-
-We tested the guarantee by killing the driver. A test application
-(\path{jobs/stream_bronze/k8s/eos-test.yaml}) ran the same \path{job.py} against a fixed range of 240,000
-records in \texttt{ct.raw} (40,000 per partition). It wrote to a separate table
-\texttt{bronze\_test.ct\_certs\_eos} with its own checkpoint, so the real bronze table was not touched. The
-script \path{jobs/stream_bronze/eos_kill.sh} deleted the driver pod with \texttt{-{}-grace-period=0 -{}-force}
-four times, each immediately after the log line of an Iceberg commit, that is, in the window between the
-Iceberg commit and the checkpoint commit. After each kill the operator restarted the driver from the same
-checkpoint, and the sink logged that the replayed batch was skipped. \path{jobs/stream_bronze/eos_check.py}
-then compared the table with Kafka over the same offset range. Table~\ref{tab:eos} shows the result:
-nothing lost and nothing written twice.
+\texttt{stream\_bronze} (\path{jobs/stream_bronze/job.py}) validates each \texttt{ct.raw} record and, in
+\texttt{foreachBatch}, appends valid rows to \texttt{bronze.ct\_certs} and sends invalid ones to \texttt{ct.dlq}
+(at-least-once). As a restart can replay the last micro-batch, each append stores the job, the query identifier from
+the checkpoint and the batch identifier in the snapshot summary (\path{sink.py:63-65}), and the sink skips a batch
+whose triple exists; the daily maintenance keeps at least 50 snapshots (\path{maintenance.py:19}). In the test, a
+separate application (\path{k8s/eos-test.yaml}) ran the same job, with at most 10,000 offsets per batch, over a fixed
+range of 240,000 records (40,000 per partition) into its own table and checkpoint; \path{eos_kill.sh} force-deleted
+the driver four times, each between an Iceberg commit and the checkpoint commit, and \path{eos_check.py} found nothing
+lost and nothing written twice (Table~\ref{tab:eos}; the 513 fewer distinct SHA-256 values are duplicates already in
+\texttt{ct.raw}). This is one run with four kills on static data; killing an executor, the broker or MinIO, or the
+driver while the collector writes, was not tested.
 
 \begin{table}[H]
 \centering
@@ -126,8 +82,7 @@ nothing lost and nothing written twice.
 \toprule
 Quantity & Test table & Kafka (same offsets)\\
 \midrule
-Rows & 240,000 & 240,000\\
-Distinct (partition, offset) & 240,000 & 240,000\\
+Rows; distinct (partition, offset) & 240,000; 240,000 & 240,000; 240,000\\
 Distinct SHA-256 & 239,487 & 239,487\\
 SHA-256 missing / extra & 0 / 0 & \\
 (query id, batch id) committed twice & 0 & \\
@@ -136,44 +91,23 @@ Snapshots, distinct query ids & 25, 1 & \\
 \end{tabular}
 \end{table}
 
-The 513 certificates by which distinct SHA-256 values are fewer than rows are duplicates already present in
-\texttt{ct.raw}; the number of distinct offsets equals the number of rows, so the sink wrote none of them
-twice. The experiment covers one run with four kills on static data. Killing an executor, the broker or
-MinIO, or killing the driver while the collector is writing, was not tested.
+\paragraph{Driver memory, bronze size and invalid records.}
+With 768~MiB of heap and 256~MiB of overhead the OOM killer first stopped the driver about every 15 minutes
+(23 execution attempts, about 25 completed executor pods left; cgroup memory rose from 0.93 to about 1.07~GB).
+Querying the snapshot table only for the first batch of each query (\path{sink.py:40-48}), limiting UI and progress
+retention, a 60-second trigger and deleting executors on termination kept it flat at about 0.82~GB for 38 minutes
+(Lesson~11). The daily maintenance drops day partitions older than 3 days, compacts files and expires snapshots. The
+first 437 thousand rows took 55.3~MB (about 126 B per row, about 3.5~GB/day at full rate, extrapolated); in the
+first three micro-batches 1,016 of 89,990 records went to the DLQ for lack of names and are now kept with an empty
+\texttt{all\_domains}.
 
-\paragraph{Operating the driver in 1 GiB.}
-The driver is limited to 768~MiB of heap and 256~MiB of overhead. At first the out-of-memory (OOM) killer
-stopped it about every 15 minutes (23 restarts, about 25 completed executor pods), with the cgroup memory
-climbing from 0.93 to about 1.07~GB. Four changes fixed this: querying the snapshot table only for the first
-batch of each query (\path{jobs/stream_bronze/sink.py:40-48}), limiting UI and progress retention, a
-60-second trigger, and deleting executors on termination
-(\path{jobs/stream_bronze/k8s/stream-bronze.yaml:37-44,66}). Afterwards the driver stayed flat at about
-0.82~GB for 38 minutes, with no restart and no increase in memory.
+\paragraph{Enrichment (merged, not deployed).}
+\path{enrichment/} looks up DNS (A, AAAA, NS, MX) and the autonomous system of alerted domains through a fixed
+resolver (at most 20 queries/s, 2-second timeout, one retry), never opens an HTTP connection to a domain or IP and logs
+only defanged names. ASNs come from a local iptoasn table (\texttt{ip2asn-combined} of 1 November 2026: 719,149 rows,
+579,453 with an ASN; pinned in \path{asn-version.txt}) that loads in 3.4 s with 56~MB of peak RAM. An IANA example
+domain (4 queries) took 0.18~s; at 20 queries/s, 2,000 domains take at most about 400~s. The Spark image lacks
+\path{enrichment/} and the ASN file has no cluster location, so \texttt{silver.enrichment} is empty and the campaign
+graph uses its fallback (Section~\ref{sec:batch}).
 
-\paragraph{Bronze size and invalid records.}
-A daily maintenance job (\path{jobs/stream_bronze/maintenance.py}) keeps bronze small: it drops day
-partitions older than 3 days, compacts small files, expires snapshots and removes orphan files. The first
-437 thousand rows took 55.3~MB (about 126 B per row, about 3.5~GB/day at full rate, extrapolated), twice the
-initial estimate of 57 B per certificate. In the first three micro-batches 1,016 of 89,990 records
-(0.9--1.2\%) went to the DLQ because the certificates had no names. Such certificates are now stored with an
-empty \texttt{all\_domains} (\path{jobs/stream_bronze/transform.py:117}), and batches 7--27 had no bad
-records.
-
-\paragraph{Enrichment.}
-The enrichment job (\path{enrichment/}) looks up DNS records and the autonomous system for domains that
-raised an alert. It sends only DNS queries (A, AAAA, NS, MX) to a fixed resolver through a standard-library
-client (\path{enrichment/dnsclient.py}), limited to 20 queries/s with a 2-second timeout and one retry. It
-never opens an HTTP connection to a domain or an IP address, and logs only defanged names such as
-\texttt{abc[.]com}. IP addresses are mapped to autonomous systems with a local iptoasn table
-(\texttt{ip2asn-combined}, version of 1 November 2026, 719,149 rows of which 579,453 have an ASN), downloaded
-once and pinned by date and SHA-256 (\path{enrichment/asn-version.txt}); it loads in 3.4 s with 56~MB of peak
-RAM. Results are written to \texttt{silver.enrichment} with \texttt{MERGE INTO} on
-(\texttt{registered\_domain}, \texttt{lookup\_ts}), so re-running a batch does not create duplicates.
-
-A local test lookup of an IANA example domain (4 queries) took 0.18~s and mapped both addresses to the
-expected provider; at 20 queries/s a batch of 2,000 domains takes at most about 400~s. The job is merged but
-not yet deployed: the Spark image does not yet contain \path{enrichment/}, the ASN file has no location in
-the cluster, and \texttt{silver.enrichment} is therefore empty, so the campaign graph uses its fallback source
-(Section~\ref{sec:batch}). A backward-compatible contract change adding an optional column
-\texttt{mx\_records} is proposed but not applied.
 \endgroup

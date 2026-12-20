@@ -9,7 +9,17 @@ within seconds or minutes of a suspicious certificate appearing; this is the \em
 must keep every certificate and recompute, for each registered domain, features, campaign graphs and a model
 score over a history that a streaming job cannot hold in state; this is the \emph{batch layer}. A
 \emph{serving layer} (MongoDB, Redis and a Streamlit application) merges the two views, and once a batch
-score exists for a domain it overrides the speed score.
+score exists for a domain it overrides the speed score. Figure~\ref{fig:lambda} shows the three layers and
+where their outputs meet.
+
+\begin{figure}[tb]
+\centering
+\input{figures/lambda}
+\caption{Lambda overview. Kafka feeds both layers. The speed layer writes the speed block of each domain
+document in MongoDB and counters in Redis; the daily batch layer writes the batch block of the same
+document. The dashboard shows the batch score once it exists and the speed score until then
+(\protect\path{contracts/mongodb/README.md}).}\label{fig:lambda}
+\end{figure}
 
 We did not choose a pure Kappa design (one streaming job, with replay from Kafka), for three reasons that
 come from the measurements in this project. First, Kafka keeps \path{ct.raw} for at most 48 hours and at
@@ -47,14 +57,14 @@ Operations & Spark Operator, Airflow, Prometheus, Grafana, continuous integratio
 
 \begin{table}[H]
 \centering\small
-\caption{Node roles of the three-VM demonstration cluster (label \protect\path{bigd.role/*}; \protect\path{docs/deploy/multinode.md}).}\label{tab:vmroles}
-\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X@{}}
+\caption{Node roles of the three-VM demonstration cluster with \texttt{PROFILE=lite} (label \protect\path{bigd.role/*}; \protect\path{Makefile}, \protect\path{docs/deploy/multinode.md}). Requests are computed from the manifests, not measured, for the layout of the measurements of 19 December, with the collector (100\,m CPU, 128\,MiB) on the serving VM; since pull request \#94 it prefers the storage VM.}\label{tab:vmroles}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-Node & Labels & What runs there\\
+Node & Labels & Requests (CPU, RAM) & What runs there\\
 \midrule
-Storage VM & storage, kafka & MinIO, Lakekeeper and PostgreSQL, \texttt{certstream-server}, the operators, one Kafka broker\\
-Batch VM & batch, streaming, stream-exec, kafka & Spark executors of the streaming jobs, the batch jobs, one Kafka broker\\
-Serving VM & streaming, serving, kafka & MongoDB, Redis, Streamlit, the collector, the \path{stream_detect} driver, one Kafka broker\\
+Storage VM & storage, kafka & 900\,m, 2,752\,MiB & MinIO, Lakekeeper and PostgreSQL, \texttt{certstream-server}, the operators, one Kafka broker; the collector since \#94\\
+Batch VM & batch, streaming, stream-exec, kafka & 1,200\,m, 4,864\,MiB & Spark executors of the streaming jobs (two \path{stream_detect} executors of 2,048\,MiB each), the batch jobs, one Kafka broker\\
+Serving VM & streaming, serving, stream-exec, kafka & 1,250\,m, 4,480\,MiB & MongoDB, Redis, Streamlit, the \path{stream_detect} driver and one executor, one Kafka broker; the collector in the measurements of 19 December\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -67,6 +77,8 @@ the single source for the resource figures below. A test (\path{tests/deploy/tes
 version is floating, when requests exceed limits, or when the total requests exceed the budget of 26~GiB
 (30~GiB minus 4~GiB reserved for the operating system and kind). Table~\ref{tab:components} lists the
 platform services, their roles, and the requests and limits declared in that file.
+Figure~\ref{fig:techstack} places every technology in its layer, with a version only where the repository
+pins one.
 
 \begin{table}[H]
 \centering\small
@@ -88,6 +100,14 @@ Prometheus + Grafana & Metrics and the operations dashboard & v3.17.0, 13.2.8 & 
 \end{tabularx}
 \end{table}
 
+\begin{figure}[tb]
+\centering
+\input{figures/techstack}
+\caption{Technology stack by layer. The middle column is the data path from the CT logs to the dashboard;
+orchestration and monitoring span it, and everything runs on Kubernetes. Versions come from
+\protect\path{deploy/services.yaml}, \protect\path{docker/spark/} and \protect\path{uv.lock}.}\label{fig:techstack}
+\end{figure}
+
 The application components run as Spark jobs or plain pods on top of these services. The \path{collector}
 (about 37~MiB and 1--7\% of one core, \path{docs/benchmarks/ingestion.md}) and
 \path{certstream-server-rust} (25--38~MiB) form the ingestion path. \path{stream_bronze} validates each Kafka
@@ -105,7 +125,7 @@ Section~\ref{sec:env} gives the sizes of the Spark pods.
 Figure~\ref{fig:dataflow} shows how data moves between the components, and Table~\ref{tab:interactions}
 gives, for each arrow, the interface and the contract that both sides rely on.
 
-\begin{figure}[H]
+\begin{figure}[tb]
 \centering
 \input{figures/dataflow}
 \caption{Data flow of ScamRadar VN. Arrows are data movement; every Spark job is a \texttt{SparkApplication} created by the Spark Operator. Airflow starts the batch jobs; Prometheus scrapes the collector, the Spark drivers and the Kafka exporter.}\label{fig:dataflow}
@@ -131,6 +151,7 @@ Writer $\to$ reader & Interface & Contract and key\\
 collector $\to$ \path{stream_*} & Kafka \path{ct.raw}, 6 partitions & \path{contracts/kafka/ct.raw.schema.json}; key SHA-256; 48 h or 768 MiB per partition\\
 \path{stream_bronze} $\to$ DLQ & Kafka \path{ct.dlq}, 6 partitions & \path{ct.dlq.schema.json}; \texttt{error\_type} one of \texttt{invalid\_json}, \texttt{missing\_field}, \texttt{invalid\_field}, \texttt{other}; 7 days\\
 \path{stream_bronze} $\to$ batch & Iceberg \path{bronze.ct_certs} via REST catalog & \path{contracts/iceberg/bronze.ct_certs.sql}; append-only; UTC timestamps\\
+\path{stream_detect} (score query) $\to$ its alert, count and total queries & Kafka \path{ct.scored}, 6 partitions & key registered domain; scored names only; 24 h, zstd; no schema file yet\\
 \path{stream_detect} $\to$ enrichment, serving & Kafka \path{alerts.v1}, 3 partitions & \path{alerts.v1.schema.json}; key registered domain (eTLD+1); score 0--100 with \texttt{reasons[]}\\
 \path{stream_detect}, batch $\to$ Streamlit & MongoDB \path{domains}, \path{alerts}, \path{campaigns} & \path{contracts/mongodb/}; speed fields by \path{stream_detect}, batch fields by the batch layer\\
 \path{stream_detect} $\to$ Streamlit & Redis keys with a time to live (TTL) & counters and top-k; every key must carry a TTL because of \texttt{volatile-lru}\\

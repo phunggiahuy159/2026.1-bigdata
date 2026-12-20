@@ -1,0 +1,36 @@
+% Technology stack by layer (picture environment). Versions only where the repository pins them:
+% deploy/services.yaml (charts, images), docker/spark/jars.txt and Dockerfile, uv.lock, ingestion/Dockerfile.
+\setlength{\unitlength}{1mm}
+\begin{picture}(160,87)
+% orchestration (left) and monitoring (right) span the data path
+\figbox{0}{15}{27}{72}{lyOrch}{\textbf{Orchestration}\\[4pt]
+  Airflow 3.2.2\\ DAG \texttt{scamradar\_daily}\\[4pt]
+  Spark Operator 2.5.2\\ SparkApplication,\\ Scheduled-\\SparkApplication\\[4pt]
+  CronJobs\\ (collection on/off)}
+\figbox{133}{15}{27}{72}{lyMon}{\textbf{Monitoring}\\[4pt]
+  Prometheus v3.17.0\\ (one server, 2-day retention)\\[4pt]
+  Grafana 13.2.8\\ (one dashboard)\\[4pt]
+  Kafka exporter\\[4pt]
+  Spark driver and collector metrics}
+% data path, top to bottom
+\figbox{30}{73}{48}{14}{lySource}{\textbf{Sources}\quad public CT logs\\
+  read by \texttt{certstream-server-rust}\\ (image pinned by digest)}
+\figbox{82}{73}{48}{14}{lyIngest}{\textbf{Ingestion}\quad \texttt{collector}\\ Python 3.11, websockets 17.3,\\
+  confluent-kafka 2.16.0}
+\figbox{30}{61}{100}{10}{lyKafka}{\textbf{Messaging}\quad Apache Kafka 4.2.2 (KRaft), run by Strimzi 1.3.0\\
+  topics \texttt{ct.raw}, \texttt{ct.scored}, \texttt{ct.dlq}, \texttt{alerts.v1}}
+\figbox{30}{47}{48}{12}{lySpeed}{\textbf{Stream processing}\\ Spark 3.5.9 Structured Streaming\\
+  \texttt{stream\_bronze}, \texttt{stream\_detect}}
+\figbox{82}{47}{48}{12}{lyBatch}{\textbf{Batch processing}\\ Spark 3.5.9 SQL, MLlib,\\ GraphFrames 0.12.3}
+\figbox{30}{27}{50}{18}{lyStore}{\textbf{Lakehouse}\\ Apache Iceberg 1.10.1 tables\\ on MinIO (chart 5.4.0, S3 API)\\
+  Lakekeeper 0.13.3 catalog,\\ PostgreSQL 18.6}
+\figbox{83}{27}{22}{18}{lyStore}{\textbf{NoSQL}\\ MongoDB\\ 8.3.18}
+\figbox{108}{27}{22}{18}{lyStore}{\textbf{Cache}\\ Redis\\ 8.10.2}
+\figbox{30}{15}{100}{10}{lyServe}{\textbf{Query and serving}\quad Streamlit 1.66.1, reads MongoDB and Redis only\\
+  {\color{lyNote}Trino 484 is listed in \texttt{deploy/services.yaml} as an estimate; not deployed}}
+% platform band
+\figboxl{0}{0}{160}{12}{lyPlat}{\textbf{Platform: Kubernetes}, charts and images pinned in \texttt{deploy/services.yaml}.
+  \textbf{Development:} kind, one node (cluster \texttt{bigd}) on a shared server.
+  \textbf{Demonstration:} k3s on three VMs on two laptops, nodes joined by Tailscale.
+  \textbf{Images and CI:} one Spark image \texttt{bigd/spark:3.5.9-2}; GitHub Actions (ruff, pytest, gitleaks).}
+\end{picture}

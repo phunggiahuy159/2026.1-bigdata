@@ -4,78 +4,70 @@
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} \texttt{stream\_bronze} appends each micro-batch of \texttt{ct.raw} to an
-Iceberg table inside \texttt{foreachBatch}. After a failure, Spark may replay the last micro-batch, because
-the write to Iceberg and the commit of the offsets to the checkpoint are two separate steps. The goal is a
-bronze table with no lost and no duplicated certificates, first on a single-node (kind) cluster whose RAM is
-shared with another important project, later on a three-VM cluster.
+Iceberg table inside \texttt{foreachBatch}. The Iceberg write and the commit of the offsets to the checkpoint
+are two separate steps, so after a failure Spark may replay the last micro-batch. The goal is a bronze table
+with no lost and no duplicated certificates, first on the single-node (kind) cluster, whose RAM is shared
+with another important project, later on three VMs.
 
 \textbf{Challenges encountered.} (1) Idempotent writes. The first design identified a batch by
 \texttt{(job, batch\_id)}. Code review found that a new checkpoint restarts \texttt{batch\_id} at 0, so every
 batch of the new run looked ``already committed'' and was skipped: silent data loss, with no error. (2) The
-driver pod was killed by the out-of-memory killer about every 15 minutes (23 executions, about 25 completed
-executor pods left behind), with the cgroup memory climbing from 0.93 to about 1.07~GB against a 1~GiB limit
-(768~MiB heap and 256~MiB overhead). Raising memory was not allowed. (3) The cluster has one Kafka broker,
-one MinIO and one MongoDB, so most components have no replica to fail over to.
+out-of-memory killer stopped the driver about every 15 minutes (Section~\ref{sec:ingestion}), and raising its
+memory was not allowed. (3) The cluster has one Kafka broker, one MinIO and one MongoDB, so most components
+have no replica to fail over to.
 
-\textbf{System impact.} A wrong idempotency key loses data without any signal, and a driver that restarts
-every 15 minutes wastes the micro-batch in flight each time and leaves dozens of stale pods. Any loss of the
-single broker or the MinIO disk would stop ingestion and could lose the data in them.
+\textbf{System impact.} A wrong idempotency key loses data without any signal. A driver that restarts every
+15 minutes wastes the micro-batch in flight each time and leaves dozens of stale pods. Losing the single
+broker or the MinIO disk would stop ingestion and could lose the data in them.
 
 \lessonpart{Approaches Tried}
-\textbf{Approach 1: key the replay check on \texttt{(job, batch\_id)}.} Simple, and it needs no extra
-storage.\\
+\textbf{Approach 1: key the replay check on \texttt{(job, batch\_id)}.} Simple, with no extra storage.\\
 \emph{Trade-offs:} wrong after a new checkpoint, as described above; rejected in review.
 
-\textbf{Approach 2: store the offsets in the table and compare.} More columns, and a read of the table on every
-batch.\\
-\emph{Trade-offs:} correct, but more expensive and more code on the hot path.
+\textbf{Approach 2: store the offsets in the table and compare.}\\
+\emph{Trade-offs:} correct, but more columns, a read of the table on every batch and more code on the hot path.
 
 \textbf{Approach 3: delete old snapshots when a new checkpoint is created.}\\
 \emph{Trade-offs:} manual and error-prone; one forgotten step loses data.
 
-\textbf{Approach 4: add the streaming query identifier to the key.} The identifier lives in the checkpoint
-metadata, so it is stable across restarts of the same checkpoint and changes with a new one.\\
+\textbf{Approach 4: add the streaming query identifier to the key.} It lives in the checkpoint metadata, so it
+is stable across restarts of one checkpoint and changes with a new one.\\
 \emph{Trade-offs:} one extra snapshot property and a dependency on the local property
 \texttt{sql.streaming.queryId}; the job fails if it is missing.
 
-\textbf{Approach 5 (driver memory): cap what the driver remembers.} UI and progress retention limits and
+\textbf{Approach 5 (driver memory): cap what the driver remembers} with UI and progress retention limits and
 \texttt{MALLOC\_ARENA\_MAX=2}.\\
-\emph{Trade-offs:} free, but alone it was not enough: memory still rose from 0.93 to 0.98~GB in 7 minutes.
+\emph{Trade-offs:} free, but not enough alone: memory still rose from 0.93 to 0.98~GB in 7 minutes.
 
-\textbf{Approach 6: stop doing per-batch work that grows with history.} \texttt{IcebergSink.committed()}
-scanned the \texttt{.snapshots} metadata table on every batch. A replay can only affect the first batch after
-a (re)start, so later batches need no query. A 60-second trigger instead of 30 seconds halves the number of
+\textbf{Approach 6: stop per-batch work that grows with history.} \texttt{IcebergSink.committed()} scanned the
+\texttt{.snapshots} metadata table on every batch, but a replay can only affect the first batch after a
+(re)start, so later batches need no query. A 60-second trigger instead of 30 seconds halves the number of
 snapshots.\\
-\emph{Trade-offs:} the check is skipped for later batches (it is repeated if \texttt{batch\_id} goes
-backwards), and a longer trigger adds latency. Fixes 5 and 6 were applied together, so the contribution of each
-cannot be separated. Re-splitting memory to 640~MiB and 384~MiB was proposed but not needed.
+\emph{Trade-offs:} later batches skip the check (it is repeated if \texttt{batch\_id} goes backwards), and a
+longer trigger adds latency. Fixes 5 and 6 were applied together, so the contribution of each cannot be
+separated. Re-splitting memory to 640~MiB and 384~MiB was proposed but not needed.
 
 \lessonpart{Final Solution}
 \textbf{Solution.} Make the Iceberg append idempotent with a key scoped to the checkpoint, let the operator
 restart the driver from the checkpoint, keep the driver inside the same RAM by removing the growing per-batch
 work, and prove the result by killing the driver.
 
-\textbf{Implementation.} Each append writes the snapshot properties \texttt{bronze.job},
-\texttt{bronze.query\_id} and \texttt{bronze.batch\_id} (\path{jobs/stream_bronze/sink.py:63-65}); the query
-identifier is read from \texttt{sql.streaming.queryId} (\path{jobs/stream_bronze/job.py:29,59}).
-\texttt{test\_new\_checkpoint\_does\_not\_skip\_batches}
+\textbf{Implementation.} Section~\ref{sec:ingestion} describes the snapshot key, the snapshot retention and
+the kill experiment. The test \texttt{test\_new\_checkpoint\_does\_not\_skip\_batches}
 (\path{tests/stream_bronze/test_stream_bronze.py:149}) replays batch 0 under a new query identifier and
-requires the data to land. The maintenance job never expires the newest snapshots
-(\texttt{retain\_last => 50}, \path{jobs/stream_bronze/maintenance.py:19}). The SparkApplication restarts the
-driver with \texttt{restartPolicy: Always} and keeps the offsets in a checkpoint on MinIO
-(\path{jobs/stream_bronze/k8s/stream-bronze.yaml:50-53}); executors are deleted when they finish and dynamic
-allocation is off (\texttt{:37-44,66}). The collector tolerates the loss of its server with reconnect and
-back-off (\path{ingestion/certstream/client.py:25}) and exposes a liveness probe
-(\path{ingestion/k8s/collector.yaml}, \texttt{/healthz}). The recovery experiment
-(\path{jobs/stream_bronze/eos_kill.sh}, \path{jobs/stream_bronze/eos_check.py},
-\path{jobs/stream_bronze/k8s/eos-test.yaml}) read a fixed range of 240,000 records from \texttt{ct.raw} into a
-separate test table \texttt{bronze\_test.ct\_certs\_eos} with its own checkpoint, deleted the driver pod with
-\texttt{-{}-grace-period=0 -{}-force} right after an Iceberg commit four times, and compared the table with Kafka
-over the same offsets. The test table and checkpoint were then dropped.
+requires the data to land. The SparkApplication restarts the driver with \texttt{restartPolicy: Always} and
+keeps the offsets in a checkpoint on MinIO (\path{jobs/stream_bronze/k8s/stream-bronze.yaml:50-53}). The
+collector survives the loss of its server through reconnect with back-off, and exposes a liveness probe
+(\path{ingestion/k8s/collector.yaml}, \texttt{/healthz}). The kill experiment used a separate test table and
+checkpoint, which were dropped afterwards.
 
-\textbf{Metrics and results.} Table~\ref{tab:l11-kills} lists the four kills; in each one a batch had been
-committed to Iceberg but not to the checkpoint, so it was replayed, and the key found the existing snapshot and
-skipped it. Without the key, each kill would have written up to 10,000 rows twice.
+\textbf{Metrics and results.} In each of the four kills (Table~\ref{tab:l11-kills}) a batch had been committed
+to Iceberg but not to the checkpoint, so it was replayed, and the key found the existing snapshot and skipped
+it. Without the key, each kill would have written up to 10,000 rows twice. The comparison with Kafka found
+nothing lost and nothing written twice (Table~\ref{tab:eos}). After the memory fix the driver stayed flat at
+about 0.82~GB for 38 minutes with the same 768~MiB and 256~MiB, and before the experiment the real
+\texttt{stream-bronze} application ran 4 hours 25 minutes without a restart. Table~\ref{tab:l11-cover} states
+what is and is not protected.
 
 \begin{table}[H]
 \centering
@@ -96,29 +88,6 @@ Kill & Time & Killed after Iceberg commit no. & Next run\\
 
 \begin{table}[H]
 \centering
-\caption{Comparison of the table with Kafka after the fifth run: result PASS.}
-\label{tab:l11-eos}
-\small
-\begin{tabular}{@{}lrr@{}}
-\toprule
-Quantity & Test table & Kafka\\
-\midrule
-Rows & 240,000 & 240,000\\
-Distinct (partition, offset) & 240,000 & 240,000\\
-Distinct SHA-256 & 239,487 & 239,487\\
-SHA-256 missing / extra & 0 / 0 & \\
-(query id, batch id) committed twice & 0 & \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-For the driver memory, the curve before the fix was 0.93 to 1.07~GB with a kill every 15 minutes; after the
-fix \texttt{memory.current} stayed flat at about 0.82~GB and the driver ran 38 minutes with no restart, with
-the same 768~MiB and 256~MiB. Before the experiment the real \texttt{stream-bronze} application ran 4 hours
-25 minutes without a restart. Table~\ref{tab:l11-cover} states what is and is not protected.
-
-\begin{table}[H]
-\centering
 \caption{Fault-tolerance coverage (measured or from the manifests; not a claim beyond this).}
 \label{tab:l11-cover}
 \small
@@ -126,7 +95,7 @@ the same 768~MiB and 256~MiB. Before the experiment the real \texttt{stream-bron
 \toprule
 Topic & State in this project & Evidence\\
 \midrule
-Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. Pods can leave a dead node after 30 s (configured, not yet measured). & Table~\ref{tab:l11-eos}; \path{ingestion/certstream/client.py:25}\\
+Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. Pods can leave a dead node after 30 s (configured, not yet measured). & Table~\ref{tab:eos}; \path{ingestion/certstream/client.py:25}\\
 Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL still have one copy each and are single points of failure. On kind (earlier state): one broker, replication factor 1 on every topic. & \path{ingestion/kafka/topics.yaml:16,33,50}\\
 Backup & None. No backup of MinIO, the checkpoint or MongoDB. Kafka keeps at most 48 h and 5.25 GiB of \texttt{ct.raw}, which bounds how far a failed job can replay. & \path{ingestion/kafka/topics.yaml:18-20}\\
 Disaster recovery & Not designed or tested. The bronze table cannot be rebuilt from \texttt{ct.raw} beyond that window, and the historical backfill is not built. & ---\\
@@ -134,14 +103,12 @@ Disaster recovery & Not designed or tested. The bronze table cannot be rebuilt f
 \end{tabularx}
 \end{table}
 
-\textbf{Placement after the two-site incident.} On 19 December the collector, pinned to a VM behind a relay of
-about 25~KiB/s, pulled the whole stream across it and \texttt{ct.raw} dropped from 602 to 48 records per second;
-moving the collector next to \texttt{certstream-server} by hand restored it and the backlog drained at about
-1,977 records per second. The same hard pins would also have kept a pod on a dead VM. Both
-pods now use preferred affinities instead of node selectors and tolerate the \texttt{not-ready} and
-\texttt{unreachable} taints for 30~s instead of 300~s (\path{ingestion/k8s/collector.yaml},
+\textbf{Placement after the two-site incident.} The hard pins of the collector and \texttt{certstream-server}
+were replaced by preferred affinities and 30-second taint tolerations (Section~\ref{sec:ingestion}, also
 \path{ingestion/k8s/certstream-server.yaml}). This is configuration with a manifest test; it has not been
 re-run on a multi-site cluster, and no failover time has been measured.
+
+\textbf{Losing a whole VM.} When the serving VM dropped out on 19 December (\texttt{NotReady} from 20:15 UTC), Kafka stayed writable with 2 of 3 brokers (every \texttt{ct.raw} partition led by the other two, 2 in-sync replicas = \texttt{min.insync.replicas}) and \texttt{ct.raw} kept flowing at about 1,050 records/s. MongoDB, Redis and Streamlit stayed down, because their single copies have node-local volumes on that VM; the replica set (\#95) and distributed MinIO (\#92) address this but were not run (Section~\ref{sec:vmloss}).
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} A dedup key must be scoped to the thing that owns the counter: a counter that
@@ -149,21 +116,20 @@ restarts needs the identity of the run in the key. The dangerous failure of an i
 ``already done'', which loses data without an error, so the case ``new run, same numbers'' must be tested
 explicitly. ``Completed executors'' pointed at the wrong component; the cause was an out-of-memory driver one
 level above. Per-batch work that grows with history, such as a metadata scan, is a slow leak in a job that
-never restarts. Not every path is exactly-once: the DLQ sink is a Kafka producer that is idempotent but
-at-least-once, so a replayed batch can duplicate DLQ rows.
+never restarts. Not every path is exactly-once: the DLQ producer is idempotent but at-least-once, so a
+replayed batch can duplicate DLQ rows.
 
-\textbf{Best practices.} Kill the component on purpose, in the window where the failure is most dangerous
-(after the sink commit and before the checkpoint), and compare the result with the source by offsets, not by
-eyeballing counts. Run the experiment on a separate table and checkpoint so the real table is never at risk.
-When a process dies with no error, sample the cgroup and the per-process memory before changing configuration,
-and under a hard RAM budget remove work before adding memory.
+\textbf{Best practices.} Kill the component on purpose in the window where failure is most dangerous (after
+the sink commit, before the checkpoint), on a separate table and checkpoint, and compare the result with the
+source by offsets, not by eyeballing counts. When a process dies with no error, sample the cgroup and the
+per-process memory before changing configuration, and under a hard RAM budget remove work before adding
+memory.
 
-\enlargethispage{\baselineskip}% keep the last line of this lesson off the appendix page
 \textbf{Recommendations.} Hard-pin a pod only when its data is on that node; otherwise use soft affinity
 to the pod it talks to and short taint tolerations. Re-run the failover on the multi-site cluster and record
 the time to reschedule. Extend the experiment to killing an executor, the Kafka broker or MinIO, and the
 driver while the collector writes; one run with four kills on static data is not evidence for these cases.
-On kind, add a second broker (the three-VM cluster already runs three with replication factor 3); everywhere, add a periodic copy of the warehouse and checkpoint
-buckets, and test a restore before calling the system disaster-tolerant. Watch the driver for longer than
-38 minutes, and observe the CronJobs at their real 01:00 and 07:00 firings.
+On kind, add a second broker (the three VMs already run three); everywhere, add a periodic copy of the
+warehouse and checkpoint buckets, and test a restore before calling the system disaster-tolerant. Watch the
+driver for longer than 38 minutes, and observe the CronJobs at their real 01:00 and 07:00 firings.
 \endgroup

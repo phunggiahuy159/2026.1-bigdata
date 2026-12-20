@@ -3,130 +3,60 @@
 \subsubsection{Speed layer (P3)}
 \label{sec:speed}
 
-The speed layer is the Spark Structured Streaming job \path{jobs/stream_detect/}. It reads the Kafka topic
-\texttt{ct.raw}, scores every certificate name with the shared library \path{libs/scamradar_core/}, and
-publishes an alert when a registered domain is new or when its score rises. Alerts go to the Kafka topic
-\texttt{alerts.v1}, to MongoDB (collections \texttt{alerts} and \texttt{domains}, the latter in its
-\texttt{speed} block) and to Redis; per-brand certificate counts go to Redis as well. The job runs on the
-\texttt{bigd} cluster as a \texttt{SparkApplication} (\path{deploy/spark/stream-detect.yaml}) with one
-executor of one core, 1~GB heap and 1~GB memory overhead (lines 70--71 of that file).
+\path{jobs/stream_detect/} scores every certificate name from \texttt{ct.raw} with \path{libs/scamradar_core/} and
+alerts when a registered domain is new or its score rises, to Kafka \texttt{alerts.v1}, MongoDB (\texttt{alerts} and
+the \texttt{speed} block of \texttt{domains}) and Redis, which also gets per-brand counts. The base manifest
+(\path{deploy/spark/stream-detect.yaml}, lines 70--71) has one executor of one core.
 
 \paragraph{Pipeline.}
 \label{sec:speed-pipeline}
-The pipeline is a chain of functions that take and return DataFrames, so that each step can be tested with
-a local SparkSession (\path{jobs/stream_detect/transform.py}):
-\begin{enumerate}
-  \item \texttt{parse\_ct\_raw} (line 50) parses the Kafka value with an explicit schema and derives an
-        event time from \texttt{seen\_ts} (UTC milliseconds). It drops records that are not valid JSON, lack a
-        field, have a malformed \texttt{sha256} or have no names; the bronze job already routes them to
-        \texttt{ct.dlq}.
-  \item \texttt{dedupe\_certs} (line 66) calls \texttt{withWatermark} on the event time and then
-        \texttt{dropDuplicates\allowbreak WithinWatermark} on \texttt{sha256}. The watermark comes \emph{before} the
-        deduplication, so the deduplication state only keeps keys inside the watermark window. This step
-        merges a precertificate with its final certificate, and also removes duplicates sent by two
-        collectors.
-  \item \texttt{explode\_names} (line 74) yields one row per name, in lower case, with the trailing dot and a
-        leading wildcard label removed; it discards IPv4 literals and names that are not host names.
-  \item \texttt{score\_names} (line 95) applies a Python user-defined function (UDF) that calls
-        \path{Scorer.score} from \texttt{scamradar\_core}, and keeps rows whose score is at least
-        \texttt{MIN\_SCORE} (40 in the deployed manifest).
-\end{enumerate}
-
-\paragraph{UDF and broadcast.}
-The driver reads the brand catalog \path{data/reference/brands.yaml} once and broadcasts it as
-\emph{text} (\path{jobs/stream_detect/job.py}, line 117). Each Python worker builds its \texttt{Scorer} from
-that text on first use and caches it for the life of the process (\texttt{\_scorer}, \path{transform.py}
-line 85). The catalog is therefore shipped once per executor, and tasks never read it from disk; the
-library function \texttt{load\_brands\_text} was added to \path{libs/scamradar_core/brands.py} for this
-purpose. The UDF is a row-at-a-time Python UDF, which is the main cost of the job
-(see the latency experiment below).
+Each step is a DataFrame-to-DataFrame function in \path{jobs/stream_detect/transform.py}, tested on a local
+SparkSession: \texttt{parse\_ct\_raw} parses with an explicit schema and takes the event time from \texttt{seen\_ts};
+\texttt{dedupe\_certs} calls \texttt{withWatermark} \emph{before} \texttt{dropDuplicates\allowbreak WithinWatermark}
+on \texttt{sha256}, so state keeps only keys inside the window; \texttt{explode\_names} yields one cleaned host name per
+row; \texttt{score\_names} applies a Python UDF calling \path{Scorer.score} and keeps scores of at least
+\texttt{MIN\_SCORE} (40 in the manifest). Since pull request \#84 this query runs once and writes to
+\texttt{ct.scored}, which the three queries below read. The driver broadcasts \path{data/reference/brands.yaml} as
+\emph{text} and each Python worker builds its \texttt{Scorer} once; the row-at-a-time UDF is the main cost of the job.
 
 \paragraph{State per registered domain.}
 \label{sec:speed-state}
-Scores are aggregated per registered domain (eTLD+1) with \texttt{applyInPandasWithState}
-(\path{jobs/stream_detect/state.py}, \texttt{track\_domains}, line 84). The state of one domain is a triple
-\texttt{(first\_seen\_ts, cert\_count, last\_alert\_score)}. For each group the function \texttt{detect}
-(line 32) sorts the new rows by \texttt{seen\_ts}, adds the number of distinct certificates, and picks the
-row with the highest score. It emits an alert of type \texttt{new\_domain} if the domain has no state, and
-of type \texttt{score\_increase} if the best score is strictly higher than the score of the last alert;
-otherwise it emits nothing. The alert timestamp is the \texttt{seen\_ts} of the certificate that caused the
-alert, not the wall clock, so replaying a batch produces the same alert with the same identifier.
-
-State has an event-time timeout of 24 hours (\texttt{STATE\_TTL\_HOURS}), after which it is removed. The
-\texttt{detect} function receives the group state as an argument, so it is unit tested with a fake state
-object (\path{tests/stream_detect/test_state.py}), without Spark.
+The stateful step (\texttt{applyInPandas\allowbreak WithState} in \path{state.py}) keeps \texttt{(first\_seen\_ts, cert\_count, last\_alert\_score)}
+per registered domain and emits \texttt{new\_domain} for a domain without state, or \texttt{score\_increase} if the best
+new score beats that of the last alert. The alert timestamp is the \texttt{seen\_ts} of the triggering certificate, so
+a replay yields the same alert and identifier; state times out after 24 hours of event time
+(\texttt{STATE\_TTL\_HOURS}).
 
 \paragraph{Three output modes.}
 \label{sec:speed-modes}
-Spark rejects an invalid combination of operator and output mode only when a query starts, so we chose a
-mode per sink on purpose. Table~\ref{tab:speed-modes} summarises the choice; every query has its own
-checkpoint under \path{s3a://checkpoints/stream_detect/} (\path{job.py}, lines 129, 141, 151).
-
-\begin{table}[H]
-\centering
-\small
-\caption{Output mode of each streaming query (\protect\path{jobs/stream_detect/README.md}).}
-\label{tab:speed-modes}
-\begin{tabularx}{\linewidth}{@{}llXX@{}}
-\toprule
-Query & Mode & Reason & Sink \\
-\midrule
-alerts & append & Each emitted row is a final alert and is never revised. &
-  Kafka \texttt{alerts.v1}, MongoDB, Redis (\texttt{foreachBatch}) \\
-counts per brand and minute & update & Only the (brand, minute) pairs that changed are written, as an absolute value.
-  Append would wait for the watermark to pass; complete would rewrite every pair. &
-  Redis \texttt{cnt:\{brand\}:\{minute\}} \\
-totals per brand and hour & complete & Small table, rewritten each batch. Complete keeps all groups in state forever
-  (the watermark does not clean it), so it fits only a table whose number of groups is bounded. Enabled by
-  \texttt{ENABLE\_TOTALS=1}, which the deployment manifest sets, with only events from the last 24 hours accepted. & Top 10 printed to the driver log \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-The deployment manifest enables all three queries: the manifest \path{deploy/spark/stream-detect.yaml} sets
-\texttt{ENABLE\_TOTALS=1}, and the totals query reads the small scored topic \texttt{ct.scored} rather than
-\texttt{ct.raw}. Its result is not persisted anywhere, because the data contract has no storage for it; the
-top 10 rows go to the driver log. In complete mode every group stays in state and the watermark cannot clean
-them. The number of groups is bounded by brands times hours, about 2{,}700 per day at most; we did not
-measure their size. \texttt{totals\_stream} drops events more than 24 hours old or one hour ahead
-(\texttt{TOTALS\_KEEP\_HOURS}), so a wrong \texttt{seen\_ts} cannot create groups without limit. This filter
-does not remove groups already in state, so over many days the state still grows, and the way to clear it is
-to delete the \path{totals} checkpoint. The totals query was run only in local tests
-(\path{tests/stream_detect/test_streaming.py}, \path{test_totals_complete_mode_rewrites_whole_table}
-and \path{test_totals_keep_hours_drops_events_far_from_now}), not yet on the cluster.
+Each query has its own checkpoint (\path{s3a://checkpoints/stream_detect/}) and mode (Lesson~3): \emph{alerts} append
+to \texttt{alerts.v1}, MongoDB and Redis (\texttt{foreachBatch}); \emph{counts per brand and minute} update Redis
+\texttt{cnt:\{brand\}:\{minute\}} with absolute values; \emph{totals per brand and hour} (complete mode,
+\texttt{ENABLE\_TOTALS=1}) print the top 10 to the driver log, as the contract has no storage for them. Totals hold
+about 2{,}700 groups per day (brands times hours; size not measured); events more than 24 hours old or one hour ahead
+are dropped, but groups already in state stay until the checkpoint is deleted. Apart from the one-site run
+(Section~\ref{sec:onesite}) the totals query has run only in local tests.
 
 \paragraph{Sinks and idempotence.}
 \label{sec:speed-sinks}
-\texttt{process\_alerts\_batch} (\path{sink.py}, line 145) writes each micro-batch of alerts inside
-\texttt{foreachBatch}. A batch can be replayed after a failure, so every write is idempotent:
-\begin{itemize}
-  \item \emph{Kafka.} The batch is written to \texttt{alerts.v1} with the registered domain as key and a JSON
-        value that follows \path{contracts/kafka/alerts.v1.schema.json}. Delivery is at-least-once; the
-        contract tells readers to deduplicate on \texttt{(domain, alert\_ts)}.
-  \item \emph{MongoDB.} \texttt{alerts} uses \texttt{replace\_one} with \texttt{upsert=True} and an
-        \texttt{\_id} built from the domain and the alert time, so a replay writes the same document.
-        \texttt{domains} uses an update pipeline whose filter is only \texttt{\{\_id: domain\}}; the pipeline
-        replaces the \texttt{speed} block only if the new \texttt{updated\_ts} is not older than the stored
-        one (\texttt{speed\_update}, line 80), so an old replay cannot overwrite a newer value. The condition
-        sits inside the pipeline, not in the filter, to avoid a duplicate-key error on upsert. The alert
-        creation time is stored as a BSON date because the 30-day TTL index ignores other types.
-  \item \emph{Redis.} Counts use \texttt{SET key value EX 172800} with the absolute value, never
-        \texttt{INCR}. The suspicious ranking uses \texttt{ZADD ... GT} (so a replay cannot lower a score),
-        a companion hash with the alert time, and a 2-hour TTL; after each batch, domains older than one hour
-        relative to the newest alert are removed (\texttt{trim\_top}, line 117).
-\end{itemize}
-The writes to MongoDB and Redis run inside \texttt{foreachPartition} on the executors with \texttt{pymongo}
-and \texttt{redis}, so no data is collected to the driver.
+\texttt{process\_alerts\_batch} (\path{sink.py}) makes every write of a replayed batch harmless. \texttt{alerts.v1} is
+keyed by registered domain (at-least-once; readers deduplicate on \texttt{(domain, alert\_ts)}). MongoDB
+\texttt{alerts} uses \texttt{replace\_one} with \texttt{upsert=True} and an \texttt{\_id} from domain and alert time;
+\texttt{domains} uses an update pipeline that replaces the \texttt{speed} block only if the new \texttt{updated\_ts} is
+not older, with a BSON creation date for the 30-day TTL index. Redis counts use \texttt{SET key value EX 172800}, never
+\texttt{INCR}; the suspicious ranking uses \texttt{ZADD ... GT} and a hash with a 2-hour TTL. Both stores are written
+in \texttt{foreachPartition} on the executors.
 
 \paragraph{Experiment: watermark of 1, 5 and 15 minutes.}
 \label{sec:speed-watermark}
-We measured how the watermark delay changes what is lost, when a window closes and how much state is held
-(\path{docs/benchmarks/streaming.md}; code in \path{jobs/stream_detect/bench/watermark.py}). The input was the
-first 1{,}300{,}000 records of \texttt{ct.raw} retained on the cluster, which span 23.7 minutes of event
-time. Lateness was \emph{injected}: 5\% of the records (fixed random seed) were delayed by a uniform 0--20
-minutes, and the rest arrive in order. The query ran locally with two cores, 651 micro-batches of 2{,}000
-records, the deduplication above and a one-minute window count in append mode. The figures come from
-\texttt{StreamingQueryProgress} (Table~\ref{tab:speed-watermark}).
+\path{jobs/stream_detect/bench/watermark.py} replayed the first 1{,}300{,}000 records of \texttt{ct.raw} (23.7 minutes
+of event time) locally on two cores, in 651 micro-batches of 2{,}000 records, through the deduplication and a
+one-minute window count in append mode, with lateness \emph{injected}: 5\% of the records (fixed seed) delayed by a
+uniform 0--20 minutes (Table~\ref{tab:speed-watermark}, from \texttt{StreamingQueryProgress}; the emit lag is accurate
+to about one batch). Without injection the lateness of a 30{,}000-record sample was at most about two minutes, so the
+deployed five minutes is a middle choice, not a tuned optimum. A unit test confirms that with a five-minute delay and
+the watermark at 25 minutes a record 20 minutes late gives no alert and one two minutes late does; dropped records are
+not written to \texttt{ct.dlq}.
 
 \begin{table}[H]
 \centering
@@ -144,26 +74,16 @@ WM & Dropped & \% & Windows & Lag p50/p95 (s) & State rows & State MB \\
 \end{tabular}
 \end{table}
 
-A longer watermark loses fewer late records, but a window closes later by exactly the delay, and the state
-is about 4.3 times larger at 15 minutes than at 1 minute. In the real replay order, without the injected
-delay, the observed lateness of a 30{,}000-record sample was at most about two minutes, so the deployed
-value of five minutes is a middle choice rather than a tuned optimum. The emit lag is the event-time
-distance between the newest record seen and the end of the window when it was emitted; it was sampled from
-progress reports and is accurate to about one batch. A smaller test checks the same mechanism with three
-records (\path{tests/stream_detect/test_streaming.py},
-\path{test_late_records_beyond_watermark_are_dropped}): with a five-minute delay and the watermark at
-25 minutes after the start, a record 20 minutes late produced no alert and a record two minutes late did.
-Nothing is written to \texttt{ct.dlq} for a dropped late record.
-
 \paragraph{Experiment: end-to-end latency.}
 \label{sec:speed-latency}
-We measured the time from a certificate entering a test topic to its alert entering another test topic
-(\path{jobs/stream_detect/bench/latency.py}). The production job was paused for the test and restored
-afterwards. The test used its own topics (\texttt{ct.lat}, \texttt{alerts.lat}), its own MongoDB collections
-and a separate Redis database, so no production data was written. The input was real \texttt{ct.raw} records
-replayed at a fixed rate, and \texttt{MIN\_SCORE} was set to 0 so that every new domain produces an alert and
-thousands of samples are available. Latency is the difference of the Kafka timestamps of the alert and of
-the certificate, joined on \texttt{sha256} (Table~\ref{tab:speed-latency}).
+\path{jobs/stream_detect/bench/latency.py} replayed real \texttt{ct.raw} records at a fixed rate into a test topic with
+\texttt{MIN\_SCORE} 0, so every new domain alerts, with the production job paused and separate MongoDB collections and
+Redis database; latency is the difference of the Kafka timestamps of certificate and alert, joined on \texttt{sha256}
+(Table~\ref{tab:speed-latency}, Figure~\ref{fig:latency}). Run C, the best case, is close to the 10-second trigger plus
+a batch of about seven seconds; why Run D was \emph{worse} was not found and it was not repeated, so it is unexplained,
+not a result. MongoDB and Redis writes took a median of 0.72 s after the Kafka write (per batch; maximum 3.05 s over
+40 batches). The few-second goal is not met: one core sustains roughly 10--30 certificates/s against about 320 on the live feed, and every name was
+scored twice (alert and count queries); Section~\ref{sec:onesite} gives the only run after \#84 and \#85.
 
 \begin{table}[H]
 \centering
@@ -182,27 +102,20 @@ D & 10  & 2  & 1{,}579 & 24.6 & 86.1 & 94.2 & 95.7 \\
 \end{tabular}
 \end{table}
 
-Run A is overloaded: batches take longer than the trigger and a backlog builds, so the figure measures
-queueing. Run C is the best case we measured, about 12 seconds at median, close to the 10-second trigger
-plus a batch of about seven seconds. Run D, with a two-second trigger, was \emph{worse}; we did not find out
-why and did not repeat it, so it should be read as unexplained, not as a result. After the Kafka write, the
-MongoDB and Redis writes of a batch took a median of 0.72 s (maximum 3.05 s over 40 batches), so an alert
-reaches MongoDB roughly one second after Kafka. This is a per-batch figure, because the data contracts have
-no field for the write time of a document.
-
-The goal of a few seconds is therefore not met. One core sustains roughly 10--30 certificates per second
-with this job, while the collector measured about 320 certificates per second on the live feed
-(\path{docs/report/data-source.md}). In that measurement the job scored every name twice, once in the alert query and once
-in the counting query. Scoring once into \path{ct.scored} (\#84) and more executors (\#85) are now merged; their effect is not measured yet.
+\begin{figure}[tb]
+\centering
+\input{figures/chart-latency}
+\caption{Latency percentiles from Table~\ref{tab:speed-latency} (one executor core). From Run C to Run A latency
+grows with the input rate; at 100 certificates/s batches outlast the trigger, so Run A measures queueing. Run D
+(2-second trigger) is slower than Run C at the same rate, for a reason not found.}\label{fig:latency}
+\end{figure}
 
 \paragraph{Testing and what is not yet verified.}
 \label{sec:speed-tests}
-\path{tests/stream_detect/} holds 19 tests: transform tests on a local SparkSession, the state function with
-a fake state object, the sinks with fake MongoDB and Redis clients, whole streaming queries over a file
-source with \texttt{availableNow} triggers, and checks that the manifest and image agree. The scoring
-library has 126 tests in \path{tests/scamradar_core/}. Three things are not verified. First, the
-kill-the-driver recovery experiment was not run, so the recovery behaviour described in Lesson~3 is design
-and unit-tested idempotence, not a measured result. Second, the three-mode design was not run against Kafka
-and MongoDB together in continuous integration. Third, the latency figures come from one executor core and
-test topics, not from the live feed.
+\path{tests/stream_detect/} holds 19 tests (transforms, state with a fake state, sinks with fake clients, whole queries
+over a file source with \texttt{availableNow}, manifest--image agreement); the scoring library has 126 in
+\path{tests/scamradar_core/}. Not verified: kill-the-driver recovery of this job (so the recovery in Lesson~3 is design
+and unit-tested idempotence), the three modes against Kafka and MongoDB together in CI, and latency on the live feed
+with the default three-VM layout.
+
 \endgroup

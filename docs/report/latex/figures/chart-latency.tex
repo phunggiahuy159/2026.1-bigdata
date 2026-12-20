@@ -1,0 +1,53 @@
+% End-to-end latency percentiles p50/p95/p99 per run, from Table tab:speed-latency (docs/benchmarks/streaming.md).
+% Generated from the table values. Bar height = seconds x 0.27 mm. Runs ordered C, B, A by input rate, then D.
+\setlength{\unitlength}{1mm}
+\begin{picture}(160,45.0)
+\put(16,14){\line(1,0){130}}
+\put(16,14){\line(0,1){27.0}}
+\put(15,14.00){\line(1,0){1}}
+\put(14,14.00){\makebox(0,0)[r]{\scriptsize 0}}
+\put(15,19.40){\line(1,0){1}}
+\put(14,19.40){\makebox(0,0)[r]{\scriptsize 20}}
+\put(15,24.80){\line(1,0){1}}
+\put(14,24.80){\makebox(0,0)[r]{\scriptsize 40}}
+\put(15,30.20){\line(1,0){1}}
+\put(14,30.20){\makebox(0,0)[r]{\scriptsize 60}}
+\put(15,35.60){\line(1,0){1}}
+\put(14,35.60){\makebox(0,0)[r]{\scriptsize 80}}
+\put(15,41.00){\line(1,0){1}}
+\put(14,41.00){\makebox(0,0)[r]{\scriptsize 100 s}}
+\figfill{22.00}{14}{7}{3.24}{chLo}
+\put(25.50,17.94){\makebox(0,0)[b]{\scriptsize 12.0}}
+\figfill{29.70}{14}{7}{4.56}{chA}
+\put(33.20,19.26){\makebox(0,0)[b]{\scriptsize 16.9}}
+\figfill{37.40}{14}{7}{4.81}{chHi}
+\put(40.90,19.51){\makebox(0,0)[b]{\scriptsize 17.8}}
+\put(33.20,12.8){\makebox(0,0)[t]{\scriptsize\shortstack{\textbf{Run C}\\ 10 certificates/s\\ trigger 10 s}}}
+\figfill{53.40}{14}{7}{4.59}{chLo}
+\put(56.90,19.29){\makebox(0,0)[b]{\scriptsize 17.0}}
+\figfill{61.10}{14}{7}{7.21}{chA}
+\put(64.60,21.91){\makebox(0,0)[b]{\scriptsize 26.7}}
+\figfill{68.80}{14}{7}{7.94}{chHi}
+\put(72.30,22.64){\makebox(0,0)[b]{\scriptsize 29.4}}
+\put(64.60,12.8){\makebox(0,0)[t]{\scriptsize\shortstack{\textbf{Run B}\\ 30 certificates/s\\ trigger 10 s}}}
+\figfill{84.80}{14}{7}{18.04}{chLo}
+\put(88.30,32.74){\makebox(0,0)[b]{\scriptsize 66.8}}
+\figfill{92.50}{14}{7}{25.54}{chA}
+\put(96.00,40.24){\makebox(0,0)[b]{\scriptsize 94.6}}
+\figfill{100.20}{14}{7}{26.92}{chHi}
+\put(103.70,41.62){\makebox(0,0)[b]{\scriptsize 99.7}}
+\put(96.00,12.8){\makebox(0,0)[t]{\scriptsize\shortstack{\textbf{Run A}\\ 100 certificates/s\\ trigger 10 s}}}
+\figfill{121.20}{14}{7}{6.64}{chLo}
+\put(124.70,21.34){\makebox(0,0)[b]{\scriptsize 24.6}}
+\figfill{128.90}{14}{7}{23.25}{chA}
+\put(132.40,37.95){\makebox(0,0)[b]{\scriptsize 86.1}}
+\figfill{136.60}{14}{7}{25.43}{chHi}
+\put(140.10,40.13){\makebox(0,0)[b]{\scriptsize 94.2}}
+\put(132.40,12.8){\makebox(0,0)[t]{\scriptsize\shortstack{\textbf{Run D}\\ 10 certificates/s\\ trigger 2 s}}}
+\figfill{22}{38}{3.6}{2.6}{chLo}
+\put(27,39.3){\makebox(0,0)[l]{\scriptsize p50 (median)}}
+\figfill{48}{38}{3.6}{2.6}{chA}
+\put(53,39.3){\makebox(0,0)[l]{\scriptsize p95}}
+\figfill{64}{38}{3.6}{2.6}{chHi}
+\put(69,39.3){\makebox(0,0)[l]{\scriptsize p99}}
+\end{picture}

@@ -1,20 +1,18 @@
 \lesson{4}{Data Storage: choosing the Iceberg write path from the table layout}
 
 \lessonpart{Problem Description}
-\textbf{Context and background.} The group stores bronze, silver and gold data as Apache Iceberg v2 tables on
-MinIO behind a Lakekeeper REST catalog (eleven tables in \path{contracts/iceberg/}). The tables use three
-different layouts: partitioned by day, partitioned by day and bucket, and bucketed only. All Parquet files are
-compressed with zstd (\texttt{write.parquet.compression-codec}, for example
-\path{jobs/batch_silver/ddl.py:36}).
+\textbf{Context and background.} Bronze, silver and gold data are Apache Iceberg v2 tables on MinIO behind a
+Lakekeeper REST catalog (eleven tables in \path{contracts/iceberg/}). They use three layouts: partitioned by
+day, by day and bucket, and by bucket only. All Parquet files use zstd
+(\texttt{write.parquet.compression-codec}, e.g., \path{jobs/batch_silver/ddl.py:36}).
 
 \textbf{Challenges encountered.} No single write method is correct for all tables. A table partitioned only by
 \texttt{bucket(32, registered\_domain)} holds all days in each bucket, so writing one day with
-\texttt{overwritePartitions()} would delete the data of the other days. In addition, the Spark image does not contain the \path{contracts/}
-directory, yet every job must create its tables according to the contract, and two copies of a table
-definition (DDL) drift apart.
+\texttt{overwritePartitions()} would delete the other days. Also, the image lacks \path{contracts/}, yet each
+job must create its tables as the contract says, and two copies of a table definition (DDL) drift apart.
 
-\textbf{System impact.} A wrong write path either duplicates rows when a job is re-run or silently deletes
-history; a drifting DDL breaks readers (serving, ML) that rely on the contract.
+\textbf{System impact.} A wrong write path either duplicates rows on a re-run or silently deletes history; a
+drifting DDL breaks readers (serving, ML) that rely on the contract.
 
 \lessonpart{Approaches Tried}
 \textbf{Approach 1: \texttt{overwritePartitions()} for every table.}\\
@@ -24,46 +22,36 @@ history; a drifting DDL breaks readers (serving, ML) that rely on the contract.
 \emph{Trade-offs:} always correct, but slower and unnecessary where the grain never leaves one day.
 
 \textbf{Approach 3: read the contract file at run time for the DDL.}\\
-\emph{Trade-offs:} the file is not in the image; copying it would change the image of the platform owner.
+\emph{Trade-offs:} the file is not in the image, and adding it would change the platform owner's image.
 
 \textbf{Approach 4: embed the DDL in each job and test it against the contract.}\\
 \emph{Trade-offs:} two copies exist, but a test keeps them equal.
 
 \lessonpart{Final Solution}
 \textbf{Solution.} The write rule is documented next to the DDL (\path{contracts/iceberg/README.md}).
-Day-partitioned tables whose grain is inside a day (\path{silver.domain_features}, \path{gold.brand_daily},
+Day-partitioned tables whose grain stays inside a day (\path{silver.domain_features}, \path{gold.brand_daily},
 \path{gold.vn_daily}, \path{gold.campaigns}) use \texttt{overwritePartitions()}; bucket-only tables
-(\path{gold.domain_history}, \path{silver.enrichment}, \path{silver.labels}) and \path{silver.cert_domains}
-use \texttt{MERGE INTO} on the grain key. The cumulative counts of \path{gold.domain_history} are computed
-from rows with a history date before the run day, so re-running a day never counts it twice.
+(\path{gold.domain_history}, \path{silver.enrichment}, \path{silver.labels}) and \path{silver.cert_domains} use
+\texttt{MERGE INTO} on the grain key.
 
-\textbf{Implementation.} Each job embeds the \texttt{CREATE TABLE} statement (\path{jobs/batch_silver/ddl.py},
-\path{jobs/batch_features/ddl_gold.py}); a test compares every statement with the file in
-\path{contracts/iceberg/} after removing leading comments and normalising white space. New columns of
-\path{silver.domain_features} were added as optional columns (backward-compatible), and
-\texttt{gold.campaigns.asns} was widened from \texttt{ARRAY<INT>} to \texttt{ARRAY<BIGINT>} because a 32-bit
-unsigned ASN can exceed \texttt{INT}. A test against a local Iceberg catalog checks that re-running a day does not
-double the rows and leaves other days unchanged.
+\textbf{Implementation.} Each job embeds its \texttt{CREATE TABLE} statement (\path{jobs/batch_silver/ddl.py},
+\path{jobs/batch_features/ddl_gold.py}), and a test compares it with the file in \path{contracts/iceberg/} after
+removing leading comments and normalising white space. New columns of \path{silver.domain_features} were added
+as optional (backward-compatible), and \texttt{gold.campaigns.asns} was widened from \texttt{ARRAY<INT>} to
+\texttt{ARRAY<BIGINT>}, because a 32-bit unsigned ASN can exceed \texttt{INT}. A local catalog test checks
+that a re-run neither doubles rows nor changes other days.
 
-\textbf{Metrics and results.} Storage formats and sizes measured on the real data: Iceberg Parquet with zstd
-takes about 126 bytes per bronze row, compared with about 1,457 bytes of raw JSON and about 287 bytes per
-certificate in Kafka with zstd (\path{docs/benchmarks/ingestion.md}). Partition pruning on a table partitioned by
-\texttt{days(cert\_ts)} read 1 of 14 files against 32 of 32, and a bucketed join removed the shuffle (0.1\,MB
-against 12.1\,MB) (\path{docs/benchmarks/batch.md}).
+\textbf{Metrics and results.} Bronze takes about 126 bytes per row in Parquet with zstd, against about 1,457
+bytes of raw JSON and about 287 bytes in Kafka with zstd (Section~\ref{sec:ingestion}).
 
 \lessonpart{Key Takeaways}
-\textbf{Technical insights.} \emph{Storage format and partitioning:} the safe write method is a property of the table
-layout, and the grain of the table decides between \texttt{MERGE} and overwrite. Bucketing the keys that are
-joined (\texttt{registered\_domain}) pays off twice: it lets the merge stay local and enables storage-partitioned
-joins. \emph{Compression:} we used zstd everywhere and did not compare codecs, so we cannot claim it is the best
-choice, only that the numbers above are with zstd. \emph{Hot and cold data:} we did not implement a tiering policy.
-The only lifecycle step is the bronze maintenance job (file compaction and snapshot expiry that keeps the latest
-snapshots, \path{jobs/stream_bronze/maintenance.py}); silver and gold are small enough (hundreds of thousands of rows)
-that we did not need to separate hot from cold data.
+\textbf{Technical insights.} The safe write method is a property of the table layout: the grain decides between
+\texttt{MERGE} and overwrite. Bucketing the join key (\texttt{registered\_domain}) keeps the merge local and
+enables storage-partitioned joins (Table~\ref{tab:batch-bench}). We compared no codecs, so zstd is not shown to be the best. No hot/cold tiering exists beyond bronze maintenance (\path{jobs/stream_bronze/maintenance.py}); silver and
+gold (hundreds of thousands of rows) did not need it.
 
-\textbf{Best practices.} Record the write rule beside the DDL in the contract. When two sources of truth cannot be
-avoided, add a test that forces them to be equal. Compute cumulative values from the past, not from the row being
-written.
+\textbf{Best practices.} When two sources of truth cannot be avoided, add a test that forces them to be equal.
+Compute cumulative values from the past, not from the row being written (Section~\ref{sec:batch}).
 
-\textbf{Recommendations.} Add only optional columns when changing a contract. When data covers several days, compare
-the codecs and define retention for silver and gold, which we could not do with half an hour of bronze.
+\textbf{Recommendations.} Add only optional columns to a contract. Once data cover several days, compare codecs
+and define retention for silver and gold (half an hour of bronze was too little).
