@@ -108,6 +108,8 @@ were replaced by preferred affinities and 30-second taint tolerations (Section~\
 \path{ingestion/k8s/certstream-server.yaml}). This is configuration with a manifest test; it has not been
 re-run on a multi-site cluster, and no failover time has been measured.
 
+\textbf{Losing a whole VM.} When the serving VM dropped out on 19 December (\texttt{NotReady} from 20:15 UTC), Kafka stayed writable with 2 of 3 brokers (every \texttt{ct.raw} partition led by the other two, 2 in-sync replicas = \texttt{min.insync.replicas}) and \texttt{ct.raw} kept flowing at about 1,050 records/s. MongoDB, Redis and Streamlit stayed down, because their single copies have node-local volumes on that VM; the replica set (\#95) and distributed MinIO (\#92) address this but were not run (Section~\ref{sec:vmloss}).
+
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} A dedup key must be scoped to the thing that owns the counter: a counter that
 restarts needs the identity of the run in the key. The dangerous failure of an idempotency check is a false

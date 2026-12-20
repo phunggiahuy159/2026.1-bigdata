@@ -1,11 +1,10 @@
 \subsection{Source code with documentation}
 \label{sec:source}
-All code is in the public repository named on the title page (layers and directories in
-Table~\ref{tab:layers}): eight Spark jobs under \path{jobs/} (\path{stream_bronze}, \path{stream_detect} and six
-batch jobs), the scoring library \path{libs/scamradar_core/} shared by the speed and batch layers, the data
-contracts with a README each in \path{contracts/}, tests under \path{tests/} with the same directory names,
-deployment files in \path{deploy/} and measurements in \path{docs/benchmarks/}. The four parts below follow the
-roles P2 to P5; the platform work of P1 is in Sections~\ref{sec:env} and~\ref{sec:deploy}.
+All code is in the public repository named on the title page (Table~\ref{tab:layers}): eight Spark jobs under
+\path{jobs/} (\path{stream_bronze}, \path{stream_detect} and six batch jobs), the scoring library
+\path{libs/scamradar_core/} shared by the speed and batch layers, data contracts with a README each in
+\path{contracts/}, tests under \path{tests/}, deployment in \path{deploy/} and measurements in \path{docs/benchmarks/}.
+The parts below follow roles P2 to P5; the platform work of P1 is in Sections~\ref{sec:env} and~\ref{sec:deploy}.
 
 \input{sections/impl-ingestion}
 \input{sections/impl-speed}
@@ -22,48 +21,35 @@ unrelated project, so the team reserves 4~GiB for the operating system and kind 
 (Table~\ref{tab:budget}). The host kernel matters: MongoDB 8.3.13 refuses to start on kernels 6.19 and newer
 (MongoDB ticket SERVER-121912), so the cluster runs 8.3.18 (\path{deploy/mongodb/values.yaml}).
 
-\paragraph{Namespaces and storage.} Each service has its own namespace (\path{deploy/namespaces.yaml}) with nominal
-volume sizes that are upper bounds, not reservations: \texttt{kafka} 60~GiB, \texttt{minio} 150~GiB (buckets
-\texttt{warehouse}, \texttt{checkpoints}, \texttt{models}), \texttt{iceberg} (Lakekeeper, PostgreSQL) 5~GiB,
-\texttt{data} 20~GiB for MongoDB and 2~GiB for Redis, and \texttt{monitoring} an \texttt{emptyDir} of 2~GiB and
-256~MiB; \texttt{spark} (S3 only), \texttt{ingestion}, \texttt{serving} and \texttt{orchestration} (Airflow, replicas
-0 by default) have none. \path{~/bigd/data} is mounted into the kind node as \path{/bigd-data} and holds every
-persistent volume (StorageClass \texttt{bigd-data} without a provisioner, reclaim policy \texttt{Retain}, static
-hostPath volumes in \path{deploy/storage/bigd-data.yaml}, not kind's default \texttt{standard} class), so data survive
-deleting a pod or the cluster definition. With 65~GB free (86\% used), retention follows measurements: at about
-287~bytes per certificate after zstd and 320 certificates per second, 48 hours of \path{ct.raw} would need about
-15~GB, so the topic is also capped by bytes (Section~\ref{sec:ingestion}).
+\paragraph{Namespaces and storage.} Each service has its own namespace (\path{deploy/namespaces.yaml}) with volume
+sizes that are upper bounds, not reservations: \texttt{kafka} 60~GiB, \texttt{minio} 150~GiB, \texttt{iceberg} 5~GiB,
+\texttt{data} 20~GiB for MongoDB and 2~GiB for Redis, \texttt{monitoring} \texttt{emptyDir}s of 2~GiB and 256~MiB;
+Airflow has 0 replicas by default. Every persistent volume is a static hostPath volume (StorageClass
+\texttt{bigd-data}, policy \texttt{Retain}) in \path{~/bigd/data}, mounted into the kind node as \path{/bigd-data}, so
+data survive deleting a pod or the cluster. With 65~GB free (86\% used), retention follows measurements: at about
+287~bytes per certificate and 320 certificates/s, 48 hours of \path{ct.raw} would need about 15~GB, so the topic is
+also capped by bytes (Section~\ref{sec:ingestion}).
 
-\paragraph{Secrets and configuration.} \path{.env} (ignored by git, mode 0600) holds the passwords and
-\path{.env.example} only dummy values. \texttt{make secrets} (\path{deploy/scripts/create-secrets.sh}) refuses empty
-values and values starting with \texttt{changeme-}, never overwrites a Secret, and passes values through a private
-temporary file, never a process argument. It creates \texttt{minio-credentials}, \texttt{catalog-postgres},
-\texttt{catalog-encryption}, \texttt{mongodb-credentials}, \texttt{mongodb-app} (user \texttt{scamradar\_app},
-read/write on \texttt{scamradar}, not \texttt{admin}), \texttt{redis-auth}, \texttt{spark-s3} and
-\texttt{grafana-admin}, each in its service's namespace. Applications read them as environment variables; Spark gets
-\texttt{spark-s3} through \texttt{envFrom}, not files in the image. These are still the MinIO root credentials;
-per-bucket accounts are planned.
+\paragraph{Secrets and configuration.} \path{.env} (ignored by git, mode 0600) holds the passwords. \texttt{make
+secrets} (\path{deploy/scripts/create-secrets.sh}) refuses empty and \texttt{changeme-} values, never overwrites a
+Secret and never passes a value as a process argument; it creates one Secret per service in its namespace, including
+\texttt{mongodb-app} for the user \texttt{scamradar\_app} with read/write on \texttt{scamradar} only, and applications
+read them as environment variables. MinIO still uses its root credentials; per-bucket accounts are planned.
 
-\paragraph{Spark image and configuration.} All jobs use one image, \texttt{bigd/spark:3.5.9-2}
-(\path{docker/spark/Dockerfile}), on the official Apache Spark 3.5.9 image (Scala 2.12, Java 17, Python 3.10) to match
-\texttt{pyspark} 3.5.9 in \path{uv.lock}. Extra jars are pinned by SHA-256 in \path{docker/spark/jars.txt} and checked
-at build time: Iceberg runtime and AWS bundle 1.10.1, Kafka connector 3.5.9 (kafka-clients 3.4.1), hadoop-aws 3.3.4
-with AWS SDK bundle 1.12.262, and GraphFrames 0.12.3 (two jars and the Python package); \path{jobs/} and \path{libs/}
-are in \path{/opt/app} on \texttt{PYTHONPATH}. On kind the image is loaded with \texttt{kind load docker-image}
-(\texttt{imagePullPolicy: Never}). In cluster mode a ConfigMap is mounted over \path{/opt/spark/conf} and the driver
-starts with \texttt{-{}-properties-file}, so a \path{spark-defaults.conf} in the image is ignored; the first smoke
-test failed with ``iceberg is not a valid Spark SQL Data Source'' for this reason (Lesson~7). Every
-\texttt{SparkApplication} therefore carries in its \texttt{sparkConf} (\path{deploy/spark/smoke-iceberg.yaml}) the
-REST catalog \texttt{lakekeeper} (default; \path{http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog},
-warehouse \texttt{bigd}), \texttt{S3FileIO} and S3A at \path{http://minio.minio.svc:9000} with path-style access, and
-time zone UTC.
+\paragraph{Spark image and configuration.} All jobs use one image, \texttt{bigd/spark:3.5.9-2}, built on the official
+Apache Spark 3.5.9 image (Scala 2.12, Java 17, Python 3.10) to match \texttt{pyspark} 3.5.9 in \path{uv.lock}, with jars
+pinned by SHA-256 (\path{docker/spark/jars.txt}): Iceberg runtime and AWS bundle 1.10.1, Kafka connector 3.5.9
+(kafka-clients 3.4.1), hadoop-aws 3.3.4 with AWS SDK bundle 1.12.262, and GraphFrames 0.12.3. In cluster mode a
+ConfigMap replaces \path{/opt/spark/conf}, so a \path{spark-defaults.conf} in the image is ignored (the first smoke test
+failed with ``iceberg is not a valid Spark SQL Data Source'', Lesson~7); every \texttt{SparkApplication} therefore sets
+in its \texttt{sparkConf} the REST catalog \texttt{lakekeeper}
+(\path{http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog}, warehouse \texttt{bigd}), \texttt{S3FileIO}, S3A at
+\path{http://minio.minio.svc:9000} with path-style access, and time zone UTC.
 
-A pod's memory is its heap plus \texttt{memoryOverhead}, which is what Kubernetes reserves
-(Table~\ref{tab:sparksizes}). The batch executor needed an overhead of 1~GiB: with 512~MiB the kernel killed it
-(exit 137) for windows of 1 hour, 30, 9 and sometimes 6 minutes (\path{docs/benchmarks/batch.md}, notes of
-section A). Table~\ref{tab:budget} compares what the manifests request with what was measured; each measured
-figure was read once from the container's cgroup (\path{memory.current}) or from \texttt{docker stats}, not
-averaged.
+A pod's memory is its heap plus \texttt{memoryOverhead}, which Kubernetes reserves (Table~\ref{tab:sparksizes}); the
+batch executor needed 1~GiB of overhead, since with 512~MiB the kernel killed it (exit 137) for windows of 1 hour, 30,
+9 and sometimes 6 minutes. Table~\ref{tab:budget} compares requests with measurements, each read once from the
+container's cgroup or \texttt{docker stats}, not averaged.
 
 \begin{table}[H]
 \centering\small
@@ -96,51 +82,75 @@ Collector, \texttt{certstream-server} & small & about 37 MiB and 25--38 MiB\\
 \end{tabularx}
 \end{table}
 
-\paragraph{Demonstration cluster: three VMs.} The demonstration runs on k3s (v1.37.4+k3s1) on three VirtualBox
-VMs with Ubuntu Server on two Windows laptops, each with about 4.9~GB of RAM and now 4~vCPU; the serving VM had
-2~vCPU during the measurements of the afternoon of 19 December and was raised to 4 that evening, after Hyper-V was
-turned off on its laptop. The nodes are joined through Tailscale, and labels set the roles
-(Table~\ref{tab:vmroles}, with the requests per VM; Figure~\ref{fig:topology}). Kafka runs three Strimzi brokers
-with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2, so one VM can stop without stopping
-a topic. \texttt{PROFILE=lite} lowers every request so that one VM fits in about 4.9~GB, checked by
-\path{tests/deploy/test_lite.py}. Without an image registry, \texttt{make vm-load} runs \texttt{docker save | gzip |
-ssh | k3s ctr import} per image, sends only changed layers and limits the transfer rate.
+\paragraph{Demonstration cluster: three VMs.} The demonstration runs k3s (v1.37.4+k3s1) on three VirtualBox VMs with
+Ubuntu Server on two Windows laptops, each VM with about 4.9~GB of RAM and now 4~vCPU (the serving VM had 2~vCPU in the
+measurements of the afternoon of 19 December and was raised to 4 that evening, after Hyper-V was turned off on its
+laptop). Tailscale joins the nodes, labels set the roles (Table~\ref{tab:vmroles}, Figure~\ref{fig:topology}), and
+\texttt{PROFILE=lite} lowers every request so that one VM fits in about 4.9~GB (\path{tests/deploy/test_lite.py}).
+\texttt{make vm-load} pipes \texttt{docker save} over SSH into \texttt{k3s ctr import}; through the Tailscale relay
+this ran at 0.17~MB/s, so the Spark image was copied VM to VM over the LAN (1.1~GB in 91~s, checksum verified) after a
+first piped attempt was truncated.
 
 \begin{figure}[tb]
 \centering
 \input{figures/topology}
-\caption{Deployment topology of the three-VM k3s cluster with \texttt{PROFILE=lite} and MinIO standalone, with
-the collector placed as since pull request \#94 (in the measurements of the afternoon of 19 December it ran on
-the serving VM). Node labels (\protect\path{bigd.role/*}) and node selectors fix each pod to a VM, and every VM
-runs one of the three Kafka brokers (replication factor 3, \texttt{min.insync.replicas} 2). The collector and
-\texttt{certstream-server} use soft placement and normally run together on the storage VM. Configured but not
+\caption{Topology of the three-VM k3s cluster with \texttt{PROFILE=lite} and MinIO standalone; the collector as
+placed since pull request \#94 (in the afternoon measurements of 19 December it ran on the serving VM). Node labels
+(\protect\path{bigd.role/*}) fix each pod to a VM; each VM runs one of the three Kafka brokers. Configured but not
 yet run: MinIO distributed mode, the default of \texttt{make vm-deploy VM\_PROFILE=lite} (one MinIO pod and one
-\texttt{stream\_detect} executor per VM), and the MongoDB replica set (data members on the storage and batch
-VMs, arbiter on the serving VM).}\label{fig:topology}
+\texttt{stream\_detect} executor per VM), and the MongoDB replica set (data on the storage and batch VMs, arbiter on
+the serving VM).}\label{fig:topology}
 \end{figure}
 
-\paragraph{Measurements on the three VMs (19 December 2026).} A single 12-minute run in the afternoon, with the
-three VMs on one LAN, the serving VM at 2~vCPU and the collector on the serving VM, gave 602.7 records/s into
-\path{ct.raw} (before: about 320) and 0.26 records/s into \path{alerts.v1}, with no DLQ record. The storage, batch
-and serving VMs used 3.0, 3.3 and 2.3~GB of their 4.9~GB of RAM (no swap) and 1.8, 2.5 and 0.3 cores; the
-\path{stream_detect} executor used 1996m CPU and 1,887~MiB. Alert latency, from \texttt{alert\_ts} to the record in
-\path{alerts.v1} (n = 378), had p50 567~s, p95 785~s and maximum 835~s, because one executor with two cores ran two
-queries that both read \path{ct.raw} and scored it again; scoring once into \path{ct.scored} (pull request \#84)
-and several executors (\#85) address this, but the figures after these changes have not been measured yet. In a
-failover test we deleted the broker pod on the serving VM: the collector did not restart, \path{ct.raw} kept
-growing (24,773 records in 76~s), \path{stream_detect} stayed \texttt{RUNNING}, and the in-sync replicas were
-complete again after 137~s.
+\paragraph{Measurements on the three VMs (19 December 2026).} One 12-minute run in the afternoon (the three VMs on one
+LAN, the serving VM at 2~vCPU, the collector on the serving VM) gave 602.7 records/s into \path{ct.raw} (before:
+about 320), 0.26 records/s into \path{alerts.v1} and no DLQ record. The storage, batch and serving VMs used 3.0, 3.3
+and 2.3~GB of their 4.9~GB (no swap) and 1.8, 2.5 and 0.3 cores; the \path{stream_detect} executor used 1996m CPU and
+1,887~MiB. Alert latency (\texttt{alert\_ts} to the record in \path{alerts.v1}, n = 378) had p50 567~s, p95 785~s and
+maximum 835~s, because one executor with two cores ran two queries that each read and scored \path{ct.raw}. Deleting
+the broker pod on the serving VM did not restart the collector: \path{ct.raw} kept growing (24,773 records in 76~s),
+\path{stream_detect} stayed \texttt{RUNNING}, and the in-sync replicas were complete again after 137~s.
 
-\paragraph{Distributed object storage (configured, not yet run).} In the measured runs MinIO was one pod with one
-drive on the storage VM, a single point of loss for the warehouse, the checkpoints and the model.
-\texttt{MINIO\_MODE=distributed} runs three pods with two drives each (six drives, erasure coding), one per VM
-(required anti-affinity on the host name, label \texttt{bigd.role/minio}), each requesting 256~MiB, derived from the
-156~MiB working set of the standalone pod and not measured in this mode. \texttt{MINIO\_MODE} defaults to standalone
-and the default and demo profiles are unchanged, but \texttt{make vm-deploy VM\_PROFILE=lite} defaults to distributed
-with two \path{stream_detect} executors, one per VM (\#92), because the extra pod does not fit next to the previous
-batch-VM layout (4,864 of 4,900~MiB requested); whether two executors keep up is not measured. Writes are synchronous
-between pods, so three pods suit one LAN; with two sites only one site should carry MinIO (two pods, four drives).
-The mode is validated by rendering and unit tests only, not deployed, and has no figures yet.
+\paragraph{Loss of a whole VM (19 December 2026).}\label{sec:vmloss} The serving VM dropped out at 20:15 UTC
+(\texttt{NotReady}) and stayed out. Kafka stayed writable with 2 of 3 brokers: every \path{ct.raw} partition had its
+leader on the other two brokers and an in-sync replica set of 2 (= \texttt{min.insync.replicas}), and \path{ct.raw}
+kept flowing at about 1,050 records/s with the collector on the storage VM. MongoDB, Redis and Streamlit stayed down:
+they are single copies with node-local volumes on the serving VM, so Kubernetes could not reschedule them. The
+replica-set MongoDB (\#95) and distributed MinIO (\#92) address this but were not run.
+
+\paragraph{Speed layer at one site (20 December 2026).}\label{sec:onesite} With the serving VM offline (its laptop at
+another site), only the storage and batch VMs ran, on one LAN, with the code after \#84 and \#85 (scoring once into
+\path{ct.scored}) and the lite settings \texttt{TRIGGER\_SECONDS} 30, \texttt{PREFILTER} on and \texttt{ENABLE\_TOTALS}
+1, so four queries (score, alerts, counts, totals). The driver ran on the storage VM and one executor (1g + 1536m
+overhead; the RAM of two VMs fits only one) on the batch VM; MongoDB and Redis were temporary instances without
+persistence on the batch VM, as the real ones live on the serving VM. Input on \path{ct.raw} was 760--1,300 records/s
+(the feed is now about 1,000/s, against 367/s sampled on 24 October). In Run~1 (Table~\ref{tab:onesite}) the alerts
+and counts queries had batches of 421--621~s because the four queries share the executor cores; at the end of Run~2
+the executor used 1,997m CPU and 1,766~MiB. One executor does not keep up with the current feed, so latency grows
+without bound; the lite default on three VMs is two executors (\#92), which was not measured at one site.
+
+\begin{table}[tb]
+\centering\small
+\caption{Speed layer at one site, 20 December 2026 (UTC; two VMs, one executor). Latency is
+\texttt{detect-latency} over the 15-minute window ending at the time given.}\label{tab:onesite}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.3cm}@{}}
+\toprule
+Run & Score query & Alerts; latency p50 / p95 / max\\
+\midrule
+1: 2 executor cores, 03:40:57--about 04:00 (20 min) & 461 records/s (batch 1: 95,820 rows in 208 s, input 760/s); 602 records/s (batch 2: 270,685 rows in 449 s, input 1,300/s) & 3 (window ending 03:59:53); 747.7 / 748.0 / 748.0 s\\
+2: 3 executor cores, 04:00:38--06:54 (about 2 h 54 min) & 640--878 records/s against input of 904--1,097/s; batches grew to 1,544,023 rows taking 2,267 s & 1,536 (window ending 06:55:21), 5,197 in total; 4,055.6 / 5,326.2 / 5,471.6 s\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Distributed object storage (configured, not yet run).} In the measured runs MinIO was one pod with one drive
+on the storage VM, a single point of loss for warehouse, checkpoints and model. \texttt{MINIO\_MODE=distributed} runs
+three pods with two drives each (erasure coding), one per VM, each requesting 256~MiB (derived from the 156~MiB working
+set of the standalone pod, not measured). \texttt{MINIO\_MODE} defaults to standalone, but \texttt{make vm-deploy
+VM\_PROFILE=lite} defaults to distributed with two \path{stream_detect} executors, one per VM (\#92), because the extra
+pod does not fit next to the previous batch-VM layout (4,864 of 4,900~MiB requested); whether two executors keep up is
+not measured. Writes are synchronous between pods, so the mode suits one LAN; it is validated by rendering and unit
+tests only, not deployed.
 
 \paragraph{Test and CI environment.} Unit tests run Spark locally and need Java~17. After the default JDK of the
 GitHub runner changed to a newer release, every Spark test failed with \texttt{UnsupportedOperationException:
@@ -152,15 +162,14 @@ commit SHA (\path{.github/workflows/ci.yml}).
 \label{sec:deploy}
 \begingroup\emergencystretch=3em
 
-\paragraph{Deployment strategy.} Deployment is scripted, so any member can reproduce it without asking the
-platform owner. Every step is a \texttt{make} target that can be repeated safely (Helm
-\texttt{upgrade -{}-install}, \texttt{kubectl apply}, Secrets that are never overwritten). The order matters:
-the catalog needs MinIO and PostgreSQL, the warehouse must be bootstrapped before any Spark job writes, and
-topics must exist because the broker has automatic topic creation turned off. Table~\ref{tab:order} gives the
-order; \texttt{make deploy-core} chains steps 1 to 7. Versions of charts and images are pinned, and a change of
-the Spark, Iceberg or GraphFrames version must be announced to the whole team.
+\paragraph{Deployment strategy.} Every step is a \texttt{make} target that can be repeated safely (Helm
+\texttt{upgrade -{}-install}, \texttt{kubectl apply}, Secrets never overwritten), so any member can redeploy. The
+catalog needs MinIO and PostgreSQL, the warehouse must be bootstrapped before any Spark job writes, and topics must
+exist because automatic topic creation is off; Table~\ref{tab:order} gives the order, and \texttt{make deploy-core}
+chains steps 1 to 7. Chart and image versions are pinned; a change of the Spark, Iceberg or GraphFrames version must
+be announced to the team.
 
-\begin{table}[H]
+\begin{table}[tb]
 \centering\small
 \caption{Deployment order (\protect\path{deploy/README.md}).}\label{tab:order}
 \begin{tabularx}{\textwidth}{@{}r>{\raggedright\arraybackslash}p{8.6cm}>{\raggedright\arraybackslash}X@{}}
@@ -179,27 +188,19 @@ the Spark, Iceberg or GraphFrames version must be announced to the whole team.
 \end{tabularx}
 \end{table}
 
-Code reaches \texttt{main} through pull requests (one branch per task, review by another member) and CI with two
-jobs: \texttt{lint-test} (locked \texttt{uv sync -{}-all-packages}, \texttt{ruff check}, \texttt{ruff format
--{}-check}, \texttt{pytest}) and \texttt{gitleaks}, because the repository is public. Pre-commit hooks run the same
-lint, a secret scan and a 1~MB file-size check. Branches that conflict with \texttt{main} show no CI result, usually
-because several pull requests touched the shared \path{Makefile}. Resources are kept by switches: the collection
-CronJobs (Section~\ref{sec:ingestion}), the daily Iceberg maintenance (\texttt{ScheduledSparkApplication}) and the
-DAG's 8~GB memory guard. Airflow is one pod (\texttt{airflow standalone}, SQLite, LocalExecutor) switched by
-\texttt{make airflow-up}/\texttt{airflow-down}, whose service account may only manage \texttt{SparkApplication}
-objects in \texttt{spark}.
+Code reaches \texttt{main} through reviewed pull requests and CI (\texttt{lint-test}: locked \texttt{uv sync},
+\texttt{ruff}, \texttt{pytest}; and \texttt{gitleaks}, as the repository is public); pre-commit hooks run the same lint,
+a secret scan and a 1~MB file-size check. Resources are kept by switches: the collection CronJobs, the daily Iceberg
+maintenance, the DAG's 8~GB memory guard, and Airflow, one pod (\texttt{airflow standalone}, SQLite) started by
+\texttt{make airflow-up} and allowed to manage only \texttt{SparkApplication} objects.
 
-\paragraph{Monitoring setup.} The monitoring stack is deliberately small: Prometheus v3.17.0 as one server with
-two days of retention on an \texttt{emptyDir} and a 512~MiB limit, and Grafana 13.2.8 with a 384~MiB limit and a
-provisioned dashboard (\path{deploy/monitoring/}). The full \texttt{kube-prometheus-stack} chart, with an estimated
-2~GiB of requests, did not fit the budget of Table~\ref{tab:budget}. Prometheus discovers pods through the
-Kubernetes API and scrapes those annotated \texttt{prometheus.io/scrape}: the collector on port 9100 and the Spark
-drivers of the two streaming jobs on port 4040 at \path{/metrics/prometheus}, which Spark serves when the UI is
-enabled together with the \texttt{PrometheusServlet} sink and \texttt{spark.sql.streaming.metricsEnabled}. A Kafka
-exporter, declared in the \texttt{Kafka} resource, publishes topic offsets. Table~\ref{tab:panels} lists the
-panels.
+\paragraph{Monitoring setup.} Prometheus v3.17.0 (one server, two days of retention on an \texttt{emptyDir}, 512~MiB
+limit) and Grafana 13.2.8 (384~MiB limit, provisioned dashboard; \path{deploy/monitoring/}) replace the full
+\texttt{kube-prometheus-stack}, whose estimated 2~GiB of requests did not fit Table~\ref{tab:budget} (Lesson~7).
+Prometheus scrapes the collector (port 9100) and the streaming drivers (port 4040, \texttt{PrometheusServlet} sink); a
+Kafka exporter publishes topic offsets. Table~\ref{tab:panels} lists the panels.
 
-\begin{table}[H]
+\begin{table}[tb]
 \centering\small
 \caption{Panels of the dashboard ``ScamRadar -- operations'' (\protect\path{deploy/monitoring/dashboards/bigd-ops.json}).}\label{tab:panels}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X@{}}
@@ -216,13 +217,11 @@ Consumer-group lag & \texttt{kafka\_consumergroup\_lag} (empty for Spark, see be
 \end{tabularx}
 \end{table}
 
-\paragraph{Limits of the monitoring.} The queries returned values for \path{stream_bronze} and the Kafka exporter;
-the collector panels could not be checked because collection was off, and both streaming jobs showed zero-valued
-series for the same reason. There is no Alertmanager, so no alert rule fires, and logs are not aggregated
-(\texttt{kubectl logs}, with \texttt{-{}-previous} for a crashed container). The consumer-group lag panel stays
-empty, because Spark's Kafka source keeps offsets in its checkpoint and does not commit them to Kafka, so the
-dashboard compares the write rate of \path{ct.raw} with each job's processing rate. Recovery times after killing a
-Kafka, Spark or MongoDB pod have not been measured on kind; the recovery experiments so far are the exactly-once
-test of \path{stream_bronze} and the broker failover on the three VMs. Lessons~7 and~8 describe the incidents found
-with these tools.
+\paragraph{Limits of the monitoring.} Queries returned values for \path{stream_bronze} and the Kafka exporter; the
+collector panels could not be checked, as collection was off. There is no Alertmanager and no log aggregation, and the
+lag panel stays empty because Spark keeps Kafka offsets in its checkpoint, so the dashboard compares the write rate of
+\path{ct.raw} with each job's processing rate. Recovery after killing a pod is not measured on kind; the recovery
+observations so far are the exactly-once test of \path{stream_bronze}, the broker failover and the loss of the serving
+VM on the three VMs (Section~\ref{sec:vmloss}). Lessons~7 and~8 describe incidents found with these tools.
+
 \endgroup

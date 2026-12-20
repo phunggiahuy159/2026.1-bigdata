@@ -25,7 +25,7 @@
 \emph{Trade-offs:} the budget is a conservative ceiling of requests that must follow every manifest change.
 
 \textbf{Approach 6: real horizontal scaling on three VMs,} with executors, brokers and serving pods on different machines. The measured bottleneck was one two-core executor whose two queries each read and scored all of \path{ct.raw}; scoring once into \path{ct.scored} (\#84) and several executors (\#85) address it (Section~\ref{sec:env}).\\
-\emph{Trade-offs:} more hardware and a topic that survives a broker failure (replication factor 3), but each VM holds only about 4.9~GB, and the figures after the fix are not measured yet.
+\emph{Trade-offs:} more hardware and a topic that survives a broker failure (replication factor 3), but each VM holds only about 4.9~GB. After the fix only a one-site run with one executor is measured: the score query processed 461--878 records/s against 760--1,300 arriving, so latency grew without bound (p50 4,055.6~s at the end of a run of about 2~h 54~min; Section~\ref{sec:onesite}); the two executors of the lite default were not measured there.
 
 \textbf{Approach 7: a second site.} On the evening of 19 December the serving VM moved to another place. Tailscale could not connect directly and used a DERP relay (a relay server of Tailscale): ping was 1--2~s and throughput about 25~KiB/s.\\
 \emph{Trade-offs:} the serving part, with little traffic, tolerates a far site; the data path does not.
