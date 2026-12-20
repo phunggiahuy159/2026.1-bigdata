@@ -1,0 +1,201 @@
+domain,label,brand_id,annotator,source,double_labeled,llm_label,note
+customaryagent[.]workers[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+customerexperience-c[.]chatgpt[.]site,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+mongodb-stage[.]net,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+sandomierz[.]net[.]ph,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+multimoments[.]xyz,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lot6e[.]ph,suspicious,lotte_vn,llm+r1,manual,0,suspicious,Lotte-like token with digit swap; weak
+queencredit[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+aaubbank[.]ph,suspicious,abbank,llm+r1,manual,0,suspicious,abbank-like with extra letter on .ph
+honganh18102005[.]workers[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+alientecharena[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+naza-1067[.]ph,suspicious,,llm+r1,manual,0,suspicious,Odd numbered name on .ph
+lottecityhoteljuju[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+internetbanking[.]eu,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+uslabank[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lottemallwestklakehanoi[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+lott6esilver[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+hotellottesiokcho[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+vt8[.]io,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+chinacloudapi[.]cn,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lottehotelviuetnam[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+eoinmcnamara2005[.]workers[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lottecastlev[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+lotjevanderbie[.]nl,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+fedelissima[.]net,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+amazonwebservices[.]eu,suspicious,,llm+r1,manual,0,suspicious,AWS lookalike domain; not a VN brand
+barbararesende[.]com[.]br,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lotteityhotelmapo[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+xn--azacla-2db[.]com[.]ph,suspicious,,llm+r1,manual,0,suspicious,IDN odd name on .com.ph
+charlottefox[.]co[.]uk,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+khprobus[.]org,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+bonganicigars[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+felixexpress[.]online,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lotteparking2web[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+arena-esports-togelapiorg[.]pages[.]dev,suspicious,,llm+r1,manual,0,suspicious,Gambling keyword on pages.dev
+robustcrm[.]io,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lotterybitcrypto[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+l0otteria[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+otellottehochiminh[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+grabthatdomain[.]site,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+tiktokadscale[.]com,suspicious,tiktokshop,llm+r1,manual,0,suspicious,TikTok plus ads keyword; unofficial
+87654321facebook-pay-confirm-access-act-verify-confirm[.]ph,phishing,facebook,llm+r1,manual,0,phishing,Facebook with verify lure on .ph
+srein-apps[.]ph,suspicious,,llm+r1,manual,0,suspicious,Odd name on .ph
+lotteenyrgymaterials[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+spishy[.]net,suspicious,,llm+r1,manual,0,suspicious,Alipay subdomain on odd domain
+customerspec[.]xyz,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+device-c1a08704-9f6b-4ca1-aaa4-35fd7f5c04cc[.]remotewd[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+nanasbet[.]org,suspicious,,llm+r1,manual,0,suspicious,Betting site name
+drnatashaoquendo[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+infinitibank[.]services,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+tottenhsmhotspur[.]ph,suspicious,,llm+r1,manual,0,suspicious,Typo of football club on .ph
+mangonadas[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+nakashio00[.]synology[.]me,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+toktok[.]mn,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+amifactory[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lott3hotelyangon[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+shophealth4all[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+flotle[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+randt0[.]site[.]transip[.]me,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+sendemlvic[.]ru,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+h1bvisaattorney[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+renault[.]cz,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+customwristbands[.]net,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+hotellottehwnoi[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+r9iutikidagarden[.]ph,suspicious,,llm+r1,manual,0,suspicious,Random-looking name on .ph
+ggarenaid[.]ink,suspicious,garena,llm+r1,manual,0,suspicious,Garena-like gaming name on risky TLD
+azure[.]cn,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+hotter[.]reviews,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lottehoteldelhif[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+kuncung[.]ccwu[.]cc,suspicious,tiktokshop,llm+r1,manual,0,suspicious,TikTok API-like host on free domain
+airways[.]com[.]pg,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+riuplazamwanhattan[.]ph,suspicious,,llm+r1,manual,0,suspicious,Hotel name spoof set on .ph; no listed brand
+agripartner[.]nl,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+federicodominick[.]edu[.]ar,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+tiktokonly3331[.]workers[.]dev,suspicious,tiktokshop,llm+r1,manual,0,suspicious,TikTok token on workers.dev; weak lure
+customerdemo10[.]site,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+iflixmovie-id[.]pages[.]dev,suspicious,,llm+r1,manual,0,suspicious,Streaming lure on pages.dev
+xn--hav-logstcs-3xbcu[.]com[.]ph,suspicious,,llm+r1,manual,0,suspicious,IDN logistics-like name on .ph
+natashacornea[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+devs[.]li,phishing,garena,llm+r1,manual,0,phishing,Free Fire diamonds lure on shared host
+nexoratlab[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+sleepapplottie[.]pages[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lotteevsisazmerica[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+minbetlogistics[.]co[.]za,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+myaibusiness[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+tradingarenaleague[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+shoptechflow[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+arconazure[.]cn,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+smartbuyerclass[.]org,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+robux-cash-millionairerv[.]com[.]ph,phishing,roblox,llm+r1,manual,0,phishing,Robux cash lure on .com.ph
+bendone[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+naza-1089[.]ph,suspicious,,llm+r1,manual,0,suspicious,Odd numbered name on .ph
+varenalto-opiniones[.]es,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+suitpages[.]app,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+cottelectronics[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+citi-ph-banking-help[.]ph,suspicious,,llm+r1,manual,0,suspicious,Citi banking help on .ph; brand not listed
+vendorbuddy[.]app,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+hotellotteghanoi[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+edilott5emart[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+tikitakacasino-com-hr-114151-6dw[.]pages[.]dev,suspicious,,llm+r1,manual,0,suspicious,Casino spam name
+chwainpay[.]ph,suspicious,,llm+r1,manual,0,suspicious,Pay-like name on .ph
+lo6teinnovate[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+ratuaura[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+device-dc3a09b5-4a99-4bac-ae25-3f7d2c2183e8[.]remotewd[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+firstneighborhoodbank[.]mobi,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+juris-prudent-law[.]pages[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+robux-cash-millionaireyr[.]com[.]ph,phishing,roblox,llm+r1,manual,0,phishing,Robux cash lure on .com.ph
+bab-test-4ns[.]pages[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+casino-vodka-best[.]top,suspicious,,llm+r1,manual,0,suspicious,Casino spam name
+letterofcredit[.]uk,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+shophellokvmcom[.]pages[.]dev,suspicious,,llm+r1,manual,0,suspicious,Odd shop name on pages.dev
+lotteimwall[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+pet-insurance-for-chronic-illness-zqi[.]cyou,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lottehotelhqnoi[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+viettelhub[.]com[.]vn,suspicious,viettel,llm+r1,manual,0,suspicious,Viettel token on com.vn; unverified
+shopsepia[.]dk,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+adc-lv[.]io,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+shinhungry[.]eu[.]cc,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+10facebook-password-update-alert-access-account[.]ph,phishing,facebook,llm+r1,manual,0,phishing,Facebook password update lure on .ph
+putimo1225[.]jp,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+plotter-tseh[.]ru,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+legoblox[.]net[.]ph,suspicious,roblox,llm+r1,manual,0,suspicious,Blox lookalike on .net.ph
+jandkhaven[.]org,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+krownpay[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+customboxesshop[.]co[.]uk,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+onewayperu[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+cashinhand588[.]pages[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+hotelsingillette[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+vasool[.]app,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+rutgers[.]edu,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+03-014-99-116[.]plesk[.]page,suspicious,,llm+r1,manual,0,suspicious,Odd nested plesk host
+weiyinpay[.]workers[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+tomsk[.]ru,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+snowflake[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+manulife[.]io,clean,,llm+r1,manual,0,clean,Manulife corporate domain
+candtgroupofpartners[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+controllabollette[.]it,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+openshiftapps[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+xgeconnector[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+ibimsdertim03[.]chatgpt[.]site,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+carsmartcredit[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+shopbellavo[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+ui[.]direct,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lotteehoteldevelopment[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+seniorcaremarketing[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+apartment-rental-deals-ncb[.]cyou,suspicious,,llm+r1,manual,0,suspicious,Spam cyou name with admin/login
+woza[.]co[.]ke,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+galottery[.]org,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+cammerchat[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+cactus-best[.]ru,suspicious,,llm+r1,manual,0,suspicious,Casino spam name
+ispikabpekalongan[.]org,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lapieza[.]io,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+brokenresolutions[.]xyz,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+sherwoodbranuvn-4b8[.]pages[.]dev,suspicious,,llm+r1,manual,0,suspicious,Odd name on pages.dev
+sendemex[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+gridevolutionapps[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+active-cake-5376[.]chatgpt[.]site,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+freefire800[.]ph,phishing,garena,llm+r1,manual,0,phishing,Free Fire name on .ph
+cloudprime[.]in,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+brian-s-custom-painting-and-drywall[.]pages[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lotteauitomarket[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+int-azure-api[.]net,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+lottecastl4[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+alphaarena[.]co[.]in,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+accounts-4cb[.]workers[.]dev,suspicious,,llm+r1,manual,0,suspicious,Accounts label on workers.dev
+call-recording-and-quality-monitoring-vmt[.]cyou,suspicious,,llm+r1,manual,0,suspicious,Spam cyou name with admin/login
+lojavirtualnuvem[.]com[.]br,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+recipepalette[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+virtualresultsplatform[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+optum[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+letter[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+charlottebarbarin[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+cold-credit-c8d5[.]workers[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+nadaswaragembira[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+themanhattan[.]club,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+iambananas[.]org,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+vendoracorporations[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+bycustoms[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+bayooo[.]net,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+homecredit[.]me,clean,,llm+r1,manual,0,clean,Home Credit group domain other country
+davidwandt[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+freefirepanamamobile[.]ph,phishing,garena,llm+r1,manual,0,phishing,Free Fire name on .ph
+mq-gamma[.]us-east-1[.]amazonaws[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+bestinthewestbrands[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+graham-otte[.]workers[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+wiit-cloud[.]io,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+plex[.]direct,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+cityhotellottegurro[.]ph,phishing,lotte_vn,llm+r1,manual,0,phishing,Lotte lookalike on .ph; part of mass spoof set
+on[.]aws,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+titas-rpay[.]chatgpt[.]site,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+edfr456[.]workers[.]dev,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+dyingbirds[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+leosmart[.]de,suspicious,,llm+r1,manual,0,suspicious,Garbled multi-domain hostname
+seniorhomescare[.]net,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+themaineblotter[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+shopredoxhealth[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+thlbank[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+sapporoblog[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+payoutremove[.]xyz,suspicious,,llm+r1,manual,0,suspicious,Payout lure on xyz
+jandrliving[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
+kynaras[.]com,clean,,llm+r1,manual,0,clean,Unrelated name or legitimate service
