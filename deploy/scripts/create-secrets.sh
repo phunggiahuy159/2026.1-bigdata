@@ -95,3 +95,9 @@ create_secret data redis-auth \
   "auth.conf=requirepass ${V[REDIS_PASSWORD]}"
 create_secret monitoring grafana-admin \
   "password=${V[GRAFANA_ADMIN_PASSWORD]}"
+# MONGO_MODE=replicaset: khoá nội bộ của replica set (keyfile, chuỗi base64 một dòng 128 ký tự), sinh ngẫu nhiên tại chỗ,
+# không nằm trong .env hay repo và không in ra. Secret đã có thì giữ nguyên (đổi khoá khi DB đã chạy làm vỡ replica set).
+if [[ "${MONGO_MODE:-standalone}" == replicaset ]]; then
+  create_secret data mongodb-keyfile \
+    "keyfile=$(head -c 96 /dev/urandom | base64 -w0)"
+fi

@@ -1,0 +1,71 @@
+# MONGO_MODE=replicaset: replica set PSA (primary + secondary có dữ liệu + 1 arbiter) của chart groundhog2k/mongodb 0.8.4.
+# Chồng lên values.yaml và profile (demo/lite): resources, WiredTiger cache và image giữ như chế độ 1 node;
+# secondary nằm cùng StatefulSet với primary nên có cùng limit. Chỉ dùng với STORAGE=local-path (PVC động theo pod).
+# Chart tự rs.initiate / rs.add / rs.addArb trong entrypoint (chạy lại được: thành viên đã có thì bỏ qua).
+# Keyfile lấy từ Secret mongodb-keyfile (khoá `keyfile`), do `make secrets MONGO_MODE=replicaset` tạo.
+# Ở chế độ này chart KHÔNG tạo Service `mongodb`; ứng dụng dùng URI nhiều host (xem docs/deploy/multinode.md).
+replicaSet:
+  enabled: true
+  name: rs0
+  keySecretName: mongodb-keyfile
+  secondaries: 1
+  arbiter:
+    enabled: true
+    resources:
+      requests:
+        cpu: 25m
+        memory: 128Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+    storage:
+      className: local-path
+      requestedSize: 1Gi
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          - topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: mongodb
+                app.kubernetes.io/instance: mongodb
+
+# Mỗi pod (primary, secondary, arbiter) một node
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: mongodb
+            app.kubernetes.io/instance: mongodb
+
+# PVC động cho từng pod thay cho PVC tĩnh mongodb-data của chế độ 1 node
+storage:
+  persistentVolumeClaimName: null
+  className: local-path
+  requestedSize: 8Gi
+
+# Probe tcpSocket thay cho exec mongosh mặc định: mỗi lần probe mặc định sinh một mongosh (Node, khoảng 150 MB)
+# và từng làm MongoDB OOMKilled ở limit 512Mi (#82). tcpSocket không sinh tiến trình nào, dùng được cho cả arbiter
+# (không cần xác thực). Đánh đổi: chỉ biết cổng 27017 mở, không phát hiện mongod treo nhưng vẫn nhận kết nối.
+customStartupProbe:
+  tcpSocket:
+    port: 27017
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  failureThreshold: 30
+customLivenessProbe:
+  tcpSocket:
+    port: 27017
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+customReadinessProbe:
+  tcpSocket:
+    port: 27017
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
