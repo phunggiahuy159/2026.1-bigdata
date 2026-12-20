@@ -42,7 +42,7 @@ one-site run (Section~\ref{sec:onesite}).
 \texttt{process\_alerts\_batch} (\path{sink.py}) makes every write of a replayed batch harmless. \texttt{alerts.v1} is
 keyed by registered domain (at-least-once; readers deduplicate on \texttt{(domain, alert\_ts)}). MongoDB
 \texttt{alerts} uses \texttt{replace\_one} with \texttt{upsert=True}, an \texttt{\_id} from domain and alert time, and a
-BSON creation date for the 30-day TTL index; \texttt{domains} uses an update pipeline that replaces the \texttt{speed}
+BSON creation date for the 30-day TTL index~\cite{mongodb-ttl}; \texttt{domains} uses an update pipeline that replaces the \texttt{speed}
 block only if the new \texttt{updated\_ts} is not older. Redis counts use \texttt{SET key value EX 172800}, never
 \texttt{INCR}; the suspicious ranking uses \texttt{ZADD ... GT} and a hash with a 2-hour TTL. Both stores are written
 in \texttt{foreachPartition} on the executors.
@@ -113,8 +113,9 @@ grows with the input rate; at 100 certificates/s batches outlast the trigger, so
 
 \paragraph{Testing.}
 \label{sec:speed-tests}
-\path{tests/stream_detect/} holds 19 tests (transforms, state with a fake state, sinks with fake clients, whole queries
-over a file source with \texttt{availableNow}, manifest--image agreement); the scoring library has 126 in
+\path{tests/stream_detect/} holds 28 tests (transforms, the pre-filter, state with a fake state, sinks with fake
+clients, whole queries over a file source with \texttt{availableNow}, the latency script, manifest--image agreement);
+the scoring library has 126 in
 \path{tests/scamradar_core/}. Recovery of this job rests on these unit-tested idempotent sinks (Lesson~3).
 
 \endgroup

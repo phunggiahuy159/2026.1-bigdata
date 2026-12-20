@@ -80,19 +80,21 @@ Source code: \url{https://github.com/phunggiahuy159/2026.1-bigdata}\par
 \noindent
 Phishing sites that impersonate Vietnamese brands usually obtain a TLS certificate before they go live, and
 every such certificate appears in the public Certificate Transparency (CT) logs. The logs are therefore an
-early signal, but a hard one to use: a self-hosted CertStream server delivers about 320 certificates per
-second, the positives are a fraction of a percent, an alert is useful only within seconds, and the best
-evidence needs days of history. ScamRadar VN resolves this tension with a Lambda architecture. A speed layer
-in Spark Structured Streaming scores each new name from Kafka; daily batch jobs over Iceberg tables on MinIO
-recompute features, campaign graphs and models; MongoDB, Redis and Streamlit serve the merged result. We
+early signal, but a hard one to use: a self-hosted CertStream server delivered about 320 certificates per
+second in October and about 1,000 in December, the positives are a fraction of a percent, an alert is useful only within seconds, and
+the best evidence needs days of history. ScamRadar VN resolves this tension with a Lambda architecture. A speed
+layer in Spark Structured Streaming scores each new name from Kafka; daily batch jobs over Iceberg tables on
+MinIO recompute features, campaign graphs and models; MongoDB, Redis and Streamlit serve the merged result. We
 developed the system on a single-node Kubernetes (kind) cluster and demonstrated it on a k3s cluster of three
-virtual machines on two laptops. Measured results: the bronze table lost and duplicated nothing across four
-driver kills (240,000 rows equal 240,000 Kafka records); a 1, 5 and 15 minute watermark drops 4.46\%,
-2.17\% and 0.23\% of 1.3 million replayed records with injected lateness; GraphFrames groups domains into 74 campaigns. Two targets are
-missed: end-to-end alert latency is p50 12 s at 10 certificates per second, and one core sustains only
-10--30 certificates per second. Model scores are near perfect only because the weak labels come from the
-same rules as the features (label leakage), so we claim no detection accuracy. Eleven lessons learned
-document the main incidents.
+virtual machines. The bronze table lost and duplicated nothing across four driver kills; a 1, 5 and 15 minute
+watermark drops 4.46\%, 2.17\% and 0.23\% of 1.3 million replayed records with injected lateness. On a random
+sample of 120 alerts, labelled by a language model and reviewed by a team member, 21\% (95\% interval
+15--29\%) are likely phishing and 42\% at least suspicious. Against rule labels, a batch model without the rule
+features reaches an area under the precision-recall curve of 0.379 (0.0017 by chance); with them it scores near 1.0 only because
+labels and features share the rules, and on 80 sampled domains neither the batch model nor the rule score ranks
+phishing far above chance. Alert latency is p50 12~s at 10 certificates per second, above the few-second goal,
+and the speed layer did not keep up with the full feed on our hardware. Eleven lessons document the main
+incidents.
 \end{abstract}
 
 \tableofcontents
@@ -109,6 +111,11 @@ document the main incidents.
 
 \section{Lessons Learned}\label{sec:lessons}
 \input{sections/4-lessons}
+
+\section{Conclusion}\label{sec:conclusion}
+\input{sections/5-conclusion}
+
+\input{sections/references}
 
 \appendix
 \input{sections/appendix-spark-checklist}

@@ -2,7 +2,7 @@
 \subsection{Overall architecture (Lambda/Kappa)}
 \label{sec:arch-overall}
 
-ScamRadar VN follows a Lambda architecture. CT logs are an unbounded stream of newly issued certificates,
+ScamRadar VN follows a Lambda architecture~\cite{lin2017}. CT logs are an unbounded stream of newly issued certificates,
 and a phishing site usually obtains its certificate before it is used, so the stream is the earliest
 observable signal. The system has to do two different jobs with that stream. First, it must raise an alert
 within seconds or minutes of a suspicious certificate appearing; this is the \emph{speed layer}. Second, it
@@ -27,9 +27,11 @@ most 768~MiB per partition (\path{ingestion/kafka/topics.yaml}, lines 18--20), s
 the system of record; the immutable record is the Iceberg table \path{bronze.ct_certs}. Second, the campaign
 graph (GraphFrames connected components) and the supervised model need all domains of a day or more at
 once, which is a batch computation (\path{docs/benchmarks/batch.md}, section A). Third, one streaming core
-sustains only about 10--30 certificates per second while the live feed carries about 320 per second
-(\path{docs/benchmarks/streaming.md}; \path{docs/benchmarks/ingestion.md}, collector table), so the
-real-time path is deliberately a lighter approximation that the batch layer later corrects.
+sustained only about 10--30 certificates per second while the live feed carried about 320 per second
+(\path{docs/benchmarks/streaming.md}; \path{docs/benchmarks/ingestion.md}, collector table), and even after
+scoring each name once, one executor fell behind the feed of about 1,000 per second in December
+(Section~\ref{sec:onesite}). The real-time path is therefore deliberately a lighter approximation that the
+batch layer later corrects.
 
 Table~\ref{tab:layers} maps the layers to the components that implement them. We developed the system on a
 single-node Kubernetes cluster (kind, cluster name \texttt{bigd}) on a shared server with 12 threads and
@@ -88,9 +90,9 @@ pins one.
 Component & Role & Version & RAM req. & RAM limit\\
 \midrule
 Strimzi operator & Manages the Kafka cluster as a Kubernetes resource & chart 1.3.0 & 384 MiB & 384 MiB\\
-Kafka (KRaft) & Durable log between collector and Spark, in KRaft mode (no ZooKeeper); one node is controller and broker on kind; three brokers on the VM cluster & Kafka 4.2.2 & 3.25 GiB & 3.25 GiB\\
+Kafka (KRaft) & Durable log~\cite{kreps2011} between collector and Spark, in KRaft mode (no ZooKeeper); one node is controller and broker on kind; three brokers on the VM cluster & Kafka 4.2.2 & 3.25 GiB & 3.25 GiB\\
 MinIO & S3-compatible object store for tables, checkpoints and models & chart 5.4.0 & 1 GiB & 2 GiB\\
-Lakekeeper + PostgreSQL & Iceberg REST catalog (warehouse \texttt{bigd}) and its metadata database & Lakekeeper 0.13.3, PostgreSQL 18.6 & 512 MiB & 1 GiB\\
+Lakekeeper + PostgreSQL & Iceberg~\cite{iceberg} REST catalog (warehouse \texttt{bigd}) and its metadata database & Lakekeeper 0.13.3, PostgreSQL 18.6 & 512 MiB & 1 GiB\\
 MongoDB & Current state per domain, alerts, campaigns (database \texttt{scamradar}) & 8.3.18 & 1 GiB & 1.5 GiB\\
 Redis & Short-lived counters and top-k lists (policy \texttt{volatile-lru}) & 8.10.2 & 256 MiB & 512 MiB\\
 Spark Operator & Runs \texttt{SparkApplication} resources (streaming and batch jobs) & chart 2.5.2 & 640 MiB & 1.5 GiB\\
@@ -108,7 +110,8 @@ orchestration and monitoring span it, and everything runs on Kubernetes. Version
 \protect\path{deploy/services.yaml}, \protect\path{docker/spark/} and \protect\path{uv.lock}.}\label{fig:techstack}
 \end{figure}
 
-The application components run as Spark jobs or plain pods on top of these services. The \path{collector}
+The application components run as Spark jobs~\cite{zaharia2016} (Structured Streaming~\cite{armbrust2018} for
+the two streaming ones) or as plain pods on top of these services. The \path{collector}
 (about 37~MiB and 1--7\% of one core, \path{docs/benchmarks/ingestion.md}) and
 \path{certstream-server-rust} (25--38~MiB) form the ingestion path. \path{stream_bronze} validates each Kafka
 record against the \path{ct.raw} contract, appends valid rows to Iceberg and sends invalid ones to the

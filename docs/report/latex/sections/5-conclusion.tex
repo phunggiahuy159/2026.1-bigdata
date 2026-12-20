@@ -1,0 +1,19 @@
+ScamRadar VN runs a Lambda pipeline over the CT stream end to end on Kubernetes with modest hardware: Kafka, two
+Structured Streaming jobs, Iceberg tables on MinIO, a nightly chain of Spark jobs and a dashboard over MongoDB,
+developed on one shared server and demonstrated on three VMs. Each Spark technique of the course checklist is
+backed by code and a test or a measurement (Appendix~\ref{app:spark-checklist}). The strongest results concern
+correctness: no record was lost or duplicated in bronze across four driver kills, and the writes to Iceberg,
+MongoDB and Redis are built so that a replayed batch changes nothing.
+
+Detection quality is the weaker side, and the measurements show where the limit lies. About one alert in five is a
+likely phishing name (24 of the 31 phishing labels in the sample are one series of look-alike names), and among domains with both scores neither the rule score nor the batch model ranks phishing
+far above chance; the batch model looks near perfect only against labels derived from its own features. The limit
+is therefore the labels and the brand-matching rules, not compute: a model trained on more rule labels learns the
+same rules back, while the 200 labelled domains, few as they are, give a test that does not depend on the
+rules.
+
+Throughput is the second limit. The per-name Python UDF dominates the cost of the speed layer; scoring each name
+once and the pre-filter cut that work, yet one executor still fell behind the feed in the three-VM runs, so the
+measured latency of 12~s holds only at light load. Across the eleven lessons, three practices mattered most on
+small shared hardware: size memory from measurements, make every write idempotent, and keep the heavy data path
+on one site (Section~\ref{sec:lessons}).

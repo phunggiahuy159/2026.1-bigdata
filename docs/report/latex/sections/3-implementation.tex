@@ -61,7 +61,7 @@ Job & Driver & Executor (1 instance) & Notes\\
 \midrule
 \path{stream_bronze} & 768 MiB + 256 MiB & 1536 MiB + 512 MiB & trigger 60 s, $\le$20,000 offsets per batch\\
 \path{stream_detect} & 768 MiB + 384 MiB & 1 GiB + 1 GiB & scores once into \path{ct.scored} (\#84)\\
-Batch jobs & 1 GiB & 1 GiB + 1 GiB overhead & 4 shuffle partitions, one job at a time\\
+Batch jobs & 1 GiB + 384 MiB (ML: 768 MiB) & 1 GiB + 1 GiB (ML: 512 MiB) & 4 shuffle partitions, one job at a time\\
 \bottomrule
 \end{tabularx}
 \end{table}
