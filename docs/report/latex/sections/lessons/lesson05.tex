@@ -89,5 +89,5 @@ compute the effective score when reading so there is no third writer. Give exper
 tag, and use a per-Dockerfile ignore file so a module does not depend on a root list owned by someone else.
 
 \textbf{Recommendations.} Write only domains above a score floor to MongoDB; add a bounded timeout and a
-circuit breaker to calls that leave the cluster; add a second dashboard replica if the dashboard must stay up
+circuit breaker to calls that leave the cluster; run MongoDB as a replica set on one LAN (configured with \texttt{MONGO\_MODE=replicaset}, not yet run on a cluster) so the dashboard no longer depends on one pod; add a second dashboard replica if the dashboard must stay up
 during a rollout.

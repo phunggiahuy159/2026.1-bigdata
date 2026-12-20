@@ -1,0 +1,10 @@
+# NODE_PIN=on và MONGO_MODE=replicaset: cả 3 pod chỉ chạy trên node mang nhãn bigd.role/mongo=true
+# (make vm-label MONGO_MODE=replicaset gắn cho cả 3 VM). Thay cho deploy/pin/mongodb.yaml (nhãn serving).
+# Arbiter ghim thêm batch: ở bản lite chỉ VM batch (VM3) còn chỗ request cho arbiter, hai VM kia nhận primary và secondary.
+nodeSelector:
+  bigd.role/mongo: "true"
+replicaSet:
+  arbiter:
+    nodeSelector:
+      bigd.role/mongo: "true"
+      bigd.role/batch: "true"

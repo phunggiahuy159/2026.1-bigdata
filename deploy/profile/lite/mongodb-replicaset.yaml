@@ -1,0 +1,8 @@
+# PROFILE=lite và MONGO_MODE=replicaset: arbiter request 32Mi (limit 256Mi giữ nguyên).
+# VM batch (VM3) đã 4864 MiB request trên trần 4900 của test_lite; 32 MiB là mức vừa khít (4896). Arbiter không giữ dữ liệu.
+replicaSet:
+  arbiter:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 32Mi

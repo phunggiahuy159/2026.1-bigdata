@@ -619,6 +619,64 @@ Mỗi executor nhiều-executor của lite là **heap 768m + overhead 1280m = 20
 **Chưa đo**: working set 1 core là khoảng 1750 MiB ở heap 1g, nên limit 2048 chỉ chừa khoảng 300 MiB; VM3 chạy sát 100% RAM, dùng swap khi có batch (dừng `stream-detect` như ở trên). Dấu hiệu sai: executor `OOMKilled`; cách gỡ: đặt `VM_LITE_STREAM_EXECUTORS=2` (một ở mỗi VM, hết áp lực VM3).
 Chuyển sang chấm điểm một lần (P3): query score đọc `ct.raw` rồi ghi tên đạt ngưỡng ra topic `ct.scored` (6 partition, `replicas` theo `KAFKA_REPLICAS`, nén zstd, giữ 24 giờ, trong `ingestion/kafka/topics.yaml`, `make deploy-topics` chờ `Ready`); alerts và counts đọc `ct.scored`.
 
+## MongoDB replica set (`MONGO_MODE=replicaset`)
+
+Mặc định MongoDB là **1 node** (standalone, chart `groundhog2k/mongodb` 0.8.4) và là điểm chết đơn của serving. `MONGO_MODE=replicaset` dựng replica set **PSA**: primary + secondary (2 `mongod` có dữ liệu) + 1 arbiter, mỗi pod một node. Chart 0.8.4 hỗ trợ sẵn (`replicaSet.enabled`, `secondaries`, `arbiter`, `keySecretName`) nên **không viết StatefulSet riêng**: chart tự `rs.initiate`, `rs.add`, `rs.addArb` trong entrypoint và chạy lại được (thành viên đã có thì bỏ qua). Mặc định (`standalone`) và `PROFILE=default|demo|lite` ra lệnh `make -n` y như cũ (test trong `tests/deploy/test_mongo_replicaset.py`).
+
+**Chưa chạy trên cụm nào.** Mọi thứ dưới đây là cấu hình đã kiểm bằng `helm template` (không cài), `make -n` và test với kubectl giả; chưa có số đo bầu cử, độ trễ ghi hay RAM thực.
+
+**Cách bật** (cụm 3 VM, cùng một LAN, xem cảnh báo bên dưới):
+
+```bash
+make vm-label VM_PROFILE=lite VM1_SSH=... VM2_SSH=... VM3_SSH=... MONGO_MODE=replicaset   # thêm nhãn bigd.role/mongo=true cho cả 3 VM
+make vm-deploy VM_PROFILE=lite VM1_SSH=... VM2_SSH=... VM3_SSH=... VM1_IP=... MONGO_MODE=replicaset
+```
+
+`vm-deploy` truyền `MONGO_MODE` cho `make secrets` (tạo thêm Secret `data/mongodb-keyfile`: khoá nội bộ 128 ký tự base64 sinh ngẫu nhiên tại chỗ, không nằm trong `.env` hay repo, không in ra, không ghi đè nếu đã có), `deploy-mongo`, `secrets-stream-detect` và `deploy-serving`. Cụm khác: `make deploy-mongo MONGO_MODE=replicaset STORAGE=local-path NODE_PIN=on` (với `PROFILE` như đang dùng) cùng `make secrets MONGO_MODE=replicaset`. `STORAGE=local-path` là bắt buộc (PVC động theo pod, `make deploy-mongo` dừng nếu thiếu); bản đầy đủ (`VM_PROFILE=full`) cũng chạy được và mang nhãn `mongo` cho cả 3 VM.
+
+| Phần | Giá trị | Nơi |
+| --- | --- | --- |
+| Values | `deploy/mongodb/replicaset.yaml` (tên `rs0`, 1 secondary, arbiter, keyfile từ Secret, PVC 8Gi `local-path`, arbiter 1Gi) | chồng sau profile và pin |
+| Mỗi pod một node | `podAntiAffinity` bắt buộc theo `kubernetes.io/hostname` trên nhãn `app.kubernetes.io/name=mongodb`, cho StatefulSet dữ liệu và arbiter | `replicaset.yaml` |
+| Ghim | `NODE_PIN=on`: `nodeSelector` `bigd.role/mongo=true` (thay `deploy/pin/mongodb.yaml` nhãn `serving`); arbiter thêm `bigd.role/batch=true` | `deploy/pin/mongodb-replicaset.yaml` |
+| Probe | `tcpSocket` 27017 cho startup, liveness, readiness (cả arbiter) | `replicaset.yaml` |
+| Ghi | URI có `replicaSet=rs0&w=majority&wtimeoutMS=10000`; dashboard thêm `readPreference=primaryPreferred` | `serving/scripts/serving-secret.sh`, `deploy/scripts/stream-detect-secret.sh` |
+
+**Probe vì sao đổi.** Probe mặc định của chart chạy `mongosh` mỗi lần (Node, khoảng 150 MB); đã làm MongoDB `OOMKilled` ở limit 512Mi (#82, xem "Sự cố khi dựng thật"). `tcpSocket` không sinh tiến trình nào nên không tốn RAM. Đánh đổi: chỉ biết cổng mở, không phát hiện `mongod` treo mà vẫn nhận kết nối.
+
+**Vì sao ghi `majority` và giới hạn của PSA.** Có 2 node dữ liệu: `w=majority` cần cả primary lẫn secondary xác nhận, nên khi mất một node dữ liệu, ghi `majority` không hoàn tất cho đến khi node đó về (`wtimeoutMS=10000` để job nhận lỗi thay vì treo; arbiter chỉ bỏ phiếu bầu, không xác nhận ghi). Đọc vẫn chạy trên node còn lại. Arbiter làm chart đặt `defaultWriteConcern` w:1 cho client không khai; hai script đã khai `w=majority` rõ ràng. `mongodb.data.svc` **không còn** ở chế độ này (chart chỉ tạo `mongodb-internal`): URI liệt kê `mongodb-0` và `mongodb-1` qua `mongodb-internal.data.svc.cluster.local:27017`. Secret `mongodb-app-uri` cho `batch_ml score` (tạo tay, xem `jobs/batch_ml/k8s/batch-ml.yaml`) cần cùng dạng URI.
+
+**RAM (ước lượng theo manifest, chưa đo; phần này tách riêng để dễ gộp với thay đổi MinIO distributed).** Bản `lite` (`tests/deploy/test_lite.py`, hàm `test_lite_replicaset_psa_fits_each_vm`): secondary cùng limit 768Mi và request 384Mi như primary; arbiter limit 256Mi, request 32Mi.
+
+| VM | Pod MongoDB thêm | RAM request so với trần 4900 MiB |
+| --- | --- | --- |
+| VM1 (storage) | secondary 384 | 2752 → 3136 |
+| VM2 (serving) | primary 384 (đã có ở 1 node) | 4480, không đổi |
+| VM3 (batch) | arbiter 32 | 4864 → 4896 |
+
+Chọn arbiter ở VM3 chứ không ở VM lưu trữ: VM1 là VM duy nhất còn chỗ request cho một node dữ liệu (còn khoảng 2150 MiB), VM3 chỉ còn 36 MiB request nên chỉ arbiter (không dữ liệu, 32 MiB) vừa, còn node dữ liệu sẽ làm VM3 vượt trần và pod Pending. Hệ quả: request 32Mi rất thấp, khi node thiếu RAM arbiter dễ bị loại trước; mất cả arbiter lẫn một node dữ liệu thì mất đa số bầu. Nếu p1 đổi ngân sách VM3 (MinIO distributed), cần tính lại hàm test trên.
+
+**Cảnh báo mạng.** Cụm hiện có 2 site nối qua relay chậm: ghi `majority` đồng bộ qua liên kết chậm làm tăng độ trễ ghi của `stream-detect`, và bầu cử có thể kích hoạt nhầm khi độ trễ vượt thời gian chờ heartbeat. **Chỉ bật đủ 3 node khi cả 3 VM cùng LAN**; nếu hai site, giữ standalone (hoặc đặt primary và secondary cùng site, arbiter khác site, chưa thử).
+
+**Chuyển dữ liệu từ standalone.** Hoặc chấp nhận làm mới (`alerts` tự đầy lại từ speed layer, `domains` do speed và batch ghi lại, mất khối batch cho tới lần `score` kế tiếp), hoặc chép trước khi gỡ: StatefulSet đổi từ PVC tĩnh sang `volumeClaimTemplates` nên **không thể `helm upgrade` tại chỗ**, phải gỡ bản 1 node rồi cài lại.
+
+```bash
+# 1. dump (mật khẩu root lấy từ biến môi trường trong pod, không vào argv trên máy điều khiển)
+kubectl exec -n data statefulset/mongodb -- sh -c 'mongodump --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db scamradar --archive' > ~/bigd/data/mongodb-scamradar.archive
+# 2. gỡ bản 1 node và cài replica set (PVC cũ giữ nguyên cho tới khi xoá tay)
+helm uninstall mongodb -n data
+make secrets MONGO_MODE=replicaset && make deploy-mongo MONGO_MODE=replicaset STORAGE=local-path NODE_PIN=on
+# 3. restore vào primary (mongodb-0 thường là primary; kiểm bằng rs.hello().isWritablePrimary)
+kubectl exec -i -n data mongodb-0 -- sh -c 'mongorestore --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive' < ~/bigd/data/mongodb-scamradar.archive
+# 4. Secret serving/serving và spark/stream-detect đã có thì script bỏ qua: xoá hai Secret rồi chạy lại để có URI nhiều host
+kubectl delete secret serving -n serving && kubectl delete secret stream-detect -n spark
+make secrets-stream-detect MONGO_MODE=replicaset && make -f serving/Makefile deploy-serving MONGO_MODE=replicaset NODE_PIN=on PULL_POLICY=IfNotPresent REGISTRY=
+```
+
+Archive nằm ngoài repo (chứa domain thật, không commit). `mongorestore` tạo lại index theo dump; index của `serving` (`serving/app/mongo_indexes.py`) chạy lại được nếu thiếu.
+
+**Chưa làm:** kiểm failover thật (tắt VM chứa primary, đo thời gian bầu và số ghi lỗi), đo độ trễ ghi `w=majority` trên cụm, Service `mongodb` tương thích cho công cụ cũ, `mongodb-app-uri` bằng script.
+
 ## Việc còn lại
 
 - Đo lại speed layer sau #84 và #85 (`ct.scored`, nhiều executor).

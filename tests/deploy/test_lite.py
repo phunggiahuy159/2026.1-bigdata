@@ -389,3 +389,31 @@ def test_ct_scored_topic_matches_pattern():
     assert spec["config"] == {"retention.ms": 24 * 3600 * 1000, "compression.type": "zstd"}
     kafka3 = _make_n("deploy-topics", "KAFKA_REPLICAS=3")
     assert "kafkatopic/ct.scored" in kafka3 and "replicas: 3" in kafka3
+
+
+# --- MONGO_MODE=replicaset (PSA): tách riêng ở cuối file để dễ gộp với thay đổi ngân sách khác ---
+def test_lite_replicaset_psa_fits_each_vm():
+    """Primary ở VM2 (như 1 node), secondary thêm ở VM1, arbiter ở VM3 (chỉ còn 36 MiB request)."""
+    vms = _per_vm()
+    base = {vm: sum(p[2] for p in pods.values()) for vm, pods in vms.items()}
+    demo, lite = "deploy/profile/demo/", "deploy/profile/lite/"
+    data = _res(
+        _values("deploy/mongodb/values.yaml", demo + "mongodb.yaml", lite + "mongodb.yaml")[
+            "resources"
+        ]
+    )
+    arb = _values("deploy/mongodb/replicaset.yaml", lite + "mongodb-replicaset.yaml")["replicaSet"][
+        "arbiter"
+    ]["resources"]
+    arbiter = (
+        _cpu(arb["requests"]["cpu"]),
+        _cpu(arb["limits"]["cpu"]),
+        _mem(arb["requests"]["memory"]),
+        _mem(arb["limits"]["memory"]),
+    )
+    assert data[3] == 768  # secondary cùng limit với primary
+    assert arbiter[2] <= arbiter[3] <= 256
+    rs = {"VM1": base["VM1"] + data[2], "VM2": base["VM2"], "VM3": base["VM3"] + arbiter[2]}
+    assert all(v <= 4900 for v in rs.values()), rs
+    assert 4900 - rs["VM3"] < 10  # VM3 vừa khít: arbiter lớn hơn 32 MiB request là Pending
+    assert sum(p[0] for p in vms["VM1"].values()) + data[0] <= 2000  # CPU request VM1
