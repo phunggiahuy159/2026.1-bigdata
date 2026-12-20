@@ -118,7 +118,7 @@ defect of the job. Compared with the single-node run of 12 December (Table~\ref{
 \texttt{batch\_features} file with the same one executor and one core took 1,816\,s instead of 353\,s
 (282,254 rows then, 281,868 now), roughly five times slower. During this step the executor was at 100\% CPU
 and each task lasted 6--7 minutes, so the step is bound by the Python UDF running on a single core; the CPU
-of the VM host is also weaker than that of the server used on 12 December. The obvious remedy is
+of the VM host is also weaker than that of the server used on 12 December. One remedy is
 \texttt{SPARK\_EXECUTORS} greater than one, spreading executors over several VMs. The variable exists in the
 Makefile, but we have \emph{not measured} it, so we give no speed-up.
 

@@ -1,4 +1,4 @@
-\lesson{7}{Monitoring \& Debugging -- Seeing a Lambda stack (first one-node kind, later three VMs) with Prometheus, and debugging what metrics cannot show}
+\lesson{7}{Monitoring \& Debugging: a lean Prometheus stack, and debugging what metrics cannot show}
 \begingroup\emergencystretch=3em
 
 \lessonpart{Problem Description}
@@ -6,7 +6,7 @@
 
 \textbf{Challenges encountered.} (1) A Spark driver can die without an error message: the first \path{stream_bronze} driver was killed by the kernel (\texttt{OOMKilled}, limit 1~GiB) after about 15 minutes and restarted 23 times, leaving about 25 completed executor pods; its cgroup memory had grown from 0.93~GB to 1.07~GB (\path{docs/benchmarks/ingestion.md}, section on scheduled collection and driver stability). (2) Spark's Kafka source does not commit offsets, so the usual ``consumer lag'' metric does not exist for our jobs. (3) The streaming jobs ran with the Spark UI disabled to save memory, which also disabled the metrics endpoint. (4) Several failures looked like a problem in the wrong component: an Iceberg data-source error that was really a missing configuration file, a pod that stayed in \texttt{CrashLoopBackOff} with the \emph{old} image, and, at the end of the project, two streaming jobs that were never created because the Spark Operator controller itself kept being killed.
 
-\textbf{System impact.} Without metrics a stalled collector or a slow job is noticed only when someone reads logs by hand. Without root cause analysis the incidents above cost time on the wrong hypothesis: the red CI on every Spark test, for example, blocked the open pull requests until the cause was found (Section~\ref{sec:env}).
+\textbf{System impact.} Without metrics, a stalled collector or a slow job is noticed only when someone reads logs by hand. Without root cause analysis, the incidents above cost time on the wrong hypothesis; for example, the failing CI on every Spark test blocked the open pull requests until the cause was found (Section~\ref{sec:env}).
 
 \lessonpart{Approaches Tried}
 \textbf{Approach 1: the full \texttt{kube-prometheus-stack} Helm chart.} It brings the Prometheus Operator, Alertmanager, node-exporter, kube-state-metrics and Grafana, with CRDs for scrape targets and alert rules. Our first estimate in \path{deploy/services.yaml} was 2.08~GiB of memory requests and 3.1~GiB of limits.\\
@@ -30,14 +30,16 @@
 \lessonpart{Final Solution}
 \textbf{Solution.} A lean metrics stack (Prometheus, Grafana, Kafka exporter) for the two questions that matter, ``is data flowing?'' and ``does each job keep up?'', plus a fixed debugging routine for everything metrics cannot show.
 
-\textbf{Implementation.} The collector exposes its own counters on port 9100 (\path{ct_collector_certs_total}, \path{ct_collector_dlq_total}, \path{ct_collector_connected}, \path{ct_collector_last_message_age_seconds}). For Spark, each streaming manifest enables the UI and sets \path{spark.metrics.conf.*.sink.prometheusServlet.class} and \path{.path}, \path{spark.sql.streaming.metricsEnabled} and \path{spark.metrics.namespace=${spark.app.name}}, and annotates the driver pod. The driver then serves metrics named like \path{metrics_stream_bronze_driver_spark_streaming_<query id>_latency_Value}; because the query id is part of the name, the dashboard selects them by regular expression on the metric name and extracts the job name with \texttt{label\_replace}. Because there is no consumer-group lag, one panel compares the write rate of \path{ct.raw} (Kafka exporter offsets) with each job's \texttt{processingRate} (\path{deploy/monitoring/dashboards/bigd-ops.json}). The debugging routine is: read the termination reason and the image of the pod; read the previous container's log; sample \path{memory.current} and \path{memory.events} of the cgroup; check the mounted volumes and environment of the driver; and read the verb of every \texttt{kubectl apply} output.
+\textbf{Implementation.} The collector exposes its own counters on port 9100 (\path{ct_collector_certs_total}, \path{ct_collector_dlq_total}, \path{ct_collector_connected}, \path{ct_collector_last_message_age_seconds}). For Spark, each streaming manifest enables the UI and sets \path{spark.metrics.conf.*.sink.prometheusServlet.class} and \path{.path}, \path{spark.sql.streaming.metricsEnabled} and \path{spark.metrics.namespace=${spark.app.name}}, and annotates the driver pod. The driver then serves metrics named like \path{metrics_stream_bronze_driver_spark_streaming_<query id>_latency_Value}; because the query id is part of the name, the dashboard selects them by regular expression on the metric name and extracts the job name with \texttt{label\_replace}. Because there is no consumer-group lag, one panel compares the write rate of \path{ct.raw} (Kafka exporter offsets) with each job's \texttt{processingRate} (\path{deploy/monitoring/dashboards/bigd-ops.json}).
+
+The debugging routine is: read the termination reason and the image of the pod; read the previous container's log; sample \path{memory.current} and \path{memory.events} of the cgroup; check the mounted volumes and environment of the driver; and read the verb of every \texttt{kubectl apply} output.
 
 \textbf{Metrics and results.} Table~\ref{tab:rca} lists the incidents solved with this routine, and Table~\ref{tab:monram} the measured cost of the monitoring itself. The dashboard queries were verified with \path{stream_bronze} and the Kafka exporter, which returned values; both streaming jobs later exposed series (value zero, because collection was off), and the collector panels were not checked. No alert rule exists, and no recovery time was measured.
 
 \begin{table}[H]
 \centering\small
 \caption{Incidents, their root causes and evidence (11--13 December 2026).}\label{tab:rca}
-\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.0cm}@{}}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4.6cm}@{}}
 \toprule
 \textbf{Symptom} & \textbf{Root cause and fix} & \textbf{Evidence}\\
 \midrule
@@ -91,6 +93,7 @@ Strimzi entity operator on the batch node & It used part of that node's RAM budg
 \textbf{Best practices.} Compare the running object with its specification before reading application logs. Read the verb in \texttt{kubectl apply} output and pass the namespace explicitly. Put a retention limit on every piece of state a long-running driver keeps. Pin the JVM in CI together with the image. Verify each dashboard panel against a source that is actually producing data before relying on it.
 
 \textbf{Recommendations.} Add Alertmanager rules for the three conditions that matter (collector silent, streaming job not progressing, pod restarting) and send them somewhere the team looks; keep Prometheus data on a volume if history across restarts matters; add a log store if the team grows or executor logs must outlive the pod; and measure the recovery time of a killed Kafka, Spark or MongoDB pod, which has not been done.
+
 \textbf{Lessons from the three-VM cluster.} A container image present on a node is not enough: every component that starts an init container needs its image on every node, and a stuck kubelet looks like a registry problem. Read the hypervisor log before tuning Kubernetes: the repeated stalls were caused by the virtualisation layer and went away only when Hyper-V was turned off. Controllers that own pods through a custom resource do not clean up after a node restart, so a clean-up command belongs in the deploy routine.
 
 \endgroup

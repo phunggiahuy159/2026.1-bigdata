@@ -1,8 +1,8 @@
-\lesson{8}{Scaling -- Horizontal and vertical limits (first a one-node kind cluster, later three VMs), and a RAM budget enforced by tests}
+\lesson{8}{Scaling: horizontal and vertical limits on one node and on three VMs, and a RAM budget enforced by tests}
 \begingroup\emergencystretch=3em
 
 \lessonpart{Problem Description}
-\textbf{Context and background.} The live CT feed delivers about 320 certificates per second into \path{ct.raw} (27\,559 to 77\,897 certificates in 157~s, \path{docs/benchmarks/ingestion.md}, collector table). The streaming jobs have to keep up with that rate, the batch jobs have to finish a day of data in a bounded time, and everything must fit on one server with 12 threads and 30~GB of RAM that another project also uses. ``Scaling'' on this system therefore means choosing where the single node's resources go, not adding machines.
+\textbf{Context and background.} The live CT feed delivers about 320 certificates per second into \path{ct.raw} (27\,559 to 77\,897 certificates in 157~s, \path{docs/benchmarks/ingestion.md}, collector table). The streaming jobs have to keep up with that rate, the batch jobs have to finish a day of data in a bounded time, and everything must fit on one server with 12 threads and 30~GB of RAM that another project also uses. On the development cluster, ``scaling'' therefore means choosing where the resources of the single node go, not adding machines.
 
 \textbf{Challenges encountered.} (1) Horizontal scaling on one node adds executors but no hardware: a second executor competes for the same cores and RAM. (2) Throughput is far below the feed: with one core, the detection job sustains about 10--30 certificates per second (\path{docs/benchmarks/streaming.md}). (3) Memory failures are the typical scaling failure here: executors killed with exit 137 when overhead was too small, the \path{stream_bronze} driver killed after 15 minutes, and the Spark Operator controller killed when two jobs were submitted together. (4) The disk is shared and was at 86--92\% full, so retention must be sized from bytes per record.
 
@@ -27,7 +27,7 @@
 \textbf{Approach 6: real horizontal scaling on three VMs.} With three VMs, executors, Kafka brokers and the serving components can sit on different machines. The measured bottleneck was one two-core executor running two streaming queries, each of which read and scored all of \path{ct.raw} again; the fix was to score once into \path{ct.scored} (\#84) and to run several executors (\#85).\\
 \emph{Trade-offs:} more hardware and a broker failure that the topic survives (replication factor 3), but the three VMs hold only about 4.9~GB each and the figures after the fix are not measured yet.
 
-\textbf{Approach 7: a second site.} On the evening of 19 December serving VM was moved to another place. Tailscale could not connect directly and used a DERP relay: ping was 1--2~s and throughput about 25~KiB/s. Three placements were tried (Table~\ref{tab:twosite}).\\
+\textbf{Approach 7: a second site.} On the evening of 19 December the serving VM was moved to another place. Tailscale could not connect directly and used a DERP relay (a relay server of Tailscale): ping was 1--2~s and throughput about 25~KiB/s. Three placements were tried (Table~\ref{tab:twosite}).\\
 \emph{Trade-offs:} the serving part (small traffic) tolerates a far site; the data path does not.
 
 \textbf{Approach 8: distributed MinIO (configured, not run).} A review pointed out that MinIO ran as one pod with one drive on one VM, so storage itself did not scale or survive the loss of that VM. We added \texttt{MINIO\_MODE=distributed} (three pods, two drives each, erasure coding, one pod per VM) with the default left at standalone.\\
@@ -57,7 +57,7 @@ Scaling experiment (driver 2 + 3 executors $\times$ 4 GiB) & 23.9 GiB & yes, wit
 
 \begin{table}[H]
 \centering\small
-\caption{End-to-end latency of stream\_detect, test topics only (docs/benchmarks/streaming.md).}\label{tab:lat}
+\caption{End-to-end latency of \texttt{stream\_detect}, test topics only (\texttt{docs/benchmarks/streaming.md}).}\label{tab:lat}
 \begin{tabularx}{\textwidth}{@{}lllrrr@{}}
 \toprule
 \textbf{Run} & \textbf{Rate} & \textbf{Trigger} & \textbf{p50} & \textbf{p95} & \textbf{max}\\
@@ -87,7 +87,7 @@ Run A is overloaded: batches take longer than the trigger and a backlog builds. 
 
 \begin{table}[H]
 \centering\small
-\caption{Placement experiment with serving VM at a remote site (19 December 2026, evening; single observations).}\label{tab:twosite}
+\caption{Placement experiment with the serving VM at a remote site (19 December 2026, evening; single observations).}\label{tab:twosite}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
 \textbf{Placement} & \textbf{Observation}\\
@@ -106,6 +106,7 @@ Image transfer & Sending only changed layers moved about 200 KB instead of 3 GB\
 \textbf{Best practices.} Keep every limit in one file and test the total. Size retention from bytes per record, not from the clock. Report an unexplained result as unexplained (Run D) instead of adding a story. Make heavy optional components a \texttt{make} switch with a default of off.
 
 \textbf{Recommendations.} Run the planned scaling experiment (one to three executors, shuffle partitions, three to six Kafka partitions) with throughput, latency and lag measured, before promising a rate; score each certificate once rather than in two queries, which is the cheapest throughput gain identified; and if the system must follow the full feed, plan for more CPU than one shared server offers.
-\textbf{Lessons from the three-VM cluster.} The heavy data path (collector, Kafka, Spark driver, executors, storage) must sit at one site: a Spark driver far from its executors turns every micro-batch into many slow round trips. Only the serving part, which carries little traffic, belongs at a distant site. Replication factor 3 with \texttt{min.insync.replicas} 2 gave a measured failover: after the broker on serving VM was deleted, \path{ct.raw} kept growing and the in-sync replicas were complete again after 137~s. Moving an image as changed layers only reduces a 3~GB transfer to about 200~KB.
+
+\textbf{Lessons from the three-VM cluster.} The heavy data path (collector, Kafka, Spark driver, executors, storage) must sit at one site: a Spark driver far from its executors turns every micro-batch into many slow round trips. Only the serving part, which carries little traffic, belongs at a distant site. Replication factor 3 with \texttt{min.insync.replicas} 2 gave a measured failover: after the broker on the serving VM was deleted, \path{ct.raw} kept growing and the in-sync replicas were complete again after 137~s. Moving an image as changed layers only reduces a 3~GB transfer to about 200~KB.
 
 \endgroup

@@ -1,13 +1,13 @@
 % Lesson 11 (P2). Numbers: docs/benchmarks/ingestion.md; narrative: docs/lessons/11-fault-tolerance.md.
 \begingroup\sloppy
-\lesson{11}{Fault Tolerance -- Exactly-once into Iceberg, a driver that kept dying, and what we did not protect}
+\lesson{11}{Fault Tolerance: exactly-once into Iceberg, a driver that kept dying, and what we did not protect}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} \texttt{stream\_bronze} appends each micro-batch of \texttt{ct.raw} to an
 Iceberg table inside \texttt{foreachBatch}. After a failure, Spark may replay the last micro-batch, because
-the write to Iceberg and the commit of the offsets to the checkpoint are two separate steps. The goal of the
-course project is a bronze table with no lost and no duplicated certificates, on a single-node (kind) cluster, later a three-VM cluster, whose
-RAM is shared with another important project.
+the write to Iceberg and the commit of the offsets to the checkpoint are two separate steps. The goal is a
+bronze table with no lost and no duplicated certificates, first on a single-node (kind) cluster whose RAM is
+shared with another important project, later on a three-VM cluster.
 
 \textbf{Challenges encountered.} (1) Idempotent writes. The first design identified a batch by
 \texttt{(job, batch\_id)}. Code review found that a new checkpoint restarts \texttt{batch\_id} at 0, so every

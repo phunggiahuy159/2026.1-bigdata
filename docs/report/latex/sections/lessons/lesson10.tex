@@ -1,4 +1,4 @@
-\lesson{10}{Security \& Governance -- Defanged display, secrets outside the repo, honest labels}
+\lesson{10}{Security \& Governance: defanged display, secrets outside the repository, honest labels}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The dashboard lists domains taken from certificates of probable phishing
@@ -16,7 +16,7 @@ quote as a result. (4) The Safe Browsing key must come from an environment varia
 cannot be undone in a public repository. An overclaimed metric would mislead the readers of the report.
 
 \lessonpart{Approaches Tried}
-\textbf{Approach 1: defang only in tables.} Leaves holes: auto-linking in \texttt{st.write}, raw IDs in widgets.\\
+\textbf{Approach 1: defang only in tables.} This leaves holes: auto-linking in \texttt{st.write}, raw IDs in widgets.\\
 \emph{Trade-offs:} quick, but not complete.
 
 \textbf{Approach 2: \texttt{--from-literal} secrets and error text shown to the user.}\\
@@ -44,11 +44,11 @@ from \texttt{SAFE\_BROWSING\_API\_KEY} (\path{labeling/safebrowsing.py}), reques
 of up to 500, only the URL string is sent to Google (\texttt{lookup\_url}, line 66) and the raw reply is not stored
 (\path{labeling/sb_label.py}).
 
-\textbf{Metrics and results.}
+\textbf{Metrics and results.} Table~\ref{tab:l10} lists the checks and their results.
 \begin{table}[H]
 \centering
-\caption{Security and governance outcomes.}
-\begin{tabularx}{\textwidth}{@{}l X@{}}
+\caption{Security and governance outcomes.}\label{tab:l10}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{7.2cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
 \textbf{Check} & \textbf{Result}\\
 \midrule

@@ -1,4 +1,4 @@
-\lesson{5}{System Integration -- Two writers, one image and one container limit}
+\lesson{5}{System Integration: two writers, one image and one container limit}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The P5 jobs run inside the shared Spark image and write to
@@ -15,7 +15,7 @@ one process, ended \texttt{OOMKilled} (exit 137) twice with no Python or Spark e
 for the dashboard failed with \texttt{"/serving/app": not found} because the root \path{.dockerignore}
 (owned by P1) excludes \path{serving/}.
 
-\textbf{System impact.} Each problem blocks an integration point rather than an algorithm: the batch
+\textbf{System impact.} Each problem blocks an integration point rather than an algorithm. The batch
 scores reach the dashboard only if the job starts on the image, writes without destroying speed data, and
 survives training. One scoring run produced 282,254 batch-only documents in \path{domains}, far more than the
 roughly 1,000 alerts of the speed layer, so integration choices also affected storage size.
@@ -32,7 +32,7 @@ loses the \texttt{speed} block; per-field \texttt{\$set} leaves stale values suc
 did not match.
 
 \textbf{Approach 3: keep only the best model and persist the training frame with
-\texttt{MEMORY\_AND\_DISK}.} The run still died at the third model.\\
+\texttt{MEMORY\_\allowbreak AND\_\allowbreak DISK}.} The run still died at the third model.\\
 \emph{Trade-offs:} less heap use, but the failing space was outside the heap. Raising the heap itself was
 rejected because we asked for a 1 g driver on a shared machine.
 
@@ -55,10 +55,10 @@ side by side (\texttt{merge\_page} in \path{serving/app/pages.py}, line 115). Th
 \path{jobs/batch_ml/k8s/batch-ml.yaml}. The dashboard image runs as user 10002 with requests 128 MiB and limits
 384 MiB (\path{serving/k8s/serving.yaml}, lines 49--50).
 
-\textbf{Metrics and results.}
+\textbf{Metrics and results.} Table~\ref{tab:l5} summarises the outcomes.
 \begin{table}[H]
 \centering
-\caption{Integration outcomes (\texttt{docs/benchmarks/ml.md}, \texttt{docs/lessons/05-system-integration.md}).}
+\caption{Integration outcomes (\protect\path{docs/benchmarks/ml.md}, \protect\path{docs/lessons/05-system-integration.md}).}\label{tab:l5}
 \begin{tabularx}{\textwidth}{@{}l X@{}}
 \toprule
 \textbf{Item} & \textbf{Result}\\

@@ -1,16 +1,15 @@
 % Lesson 1 (P2). Numbers: docs/benchmarks/ingestion.md; narrative: docs/lessons/01-data-ingestion.md.
 \begingroup\sloppy
-\lesson{1}{Data Ingestion -- A feed that shuts down, a disk that is too small, and data that looks invalid}
+\lesson{1}{Data Ingestion: a feed that shuts down, a disk that is too small, and data that looks invalid}
 
 \lessonpart{Problem Description}
-\textbf{Context and background.} The system needs a continuous stream of Certificate Transparency (CT)
-certificates. The first collector read the hosted CertStream.dev feed: a 60-second run on 24 October 2026
+\textbf{Context and background.} The system needs a continuous stream of CT certificates. The first collector read the hosted CertStream.dev feed: a 60-second run on 24 October 2026
 gave 22,114 certificates (about 367 per second, about 1,457 B each as JSON lines), and only 20 of them
 (0.09\%) had a \texttt{.vn} name. The sources behind this feed are many and uneven: CT logs run by
-different operators produce tiles at different rates (share of tiles read: Let's Encrypt 42\%,
+different operators produce tiles (fixed-size chunks of log entries) at different rates (share of tiles read: Let's Encrypt 42\%,
 Google 40\%, Microsec 12\%, Geomys 4\%, IPng 1\%), and the same certificate is logged more than once.
 
-\textbf{Challenges encountered.} Three problems appeared in a few days. (1) On 11 December the hosted API
+\textbf{Challenges encountered.} Three problems appeared within a few days. (1) On 11 December the hosted API
 started answering \texttt{HTTP 401 missing\_credentials} and announced that it closes on 13 December 2026,
 so the whole pipeline depended on a source that was about to disappear. (2) The replacement, a
 self-hosted server, delivered about 320 certificates per second but downloaded about 3 log entries per
@@ -21,7 +20,7 @@ queue (\texttt{ct.dlq}) because they had no names at all, and an early schema ch
 
 \textbf{System impact.} Losing the source would stop collection and every layer after it. Unchecked
 bandwidth and Kafka growth would compete with the other project on the same machine. A validation rule that
-sends valid records to the DLQ makes bronze incomplete and fills the DLQ with rows nobody needs to fix.
+sends valid records to the DLQ makes bronze incomplete and fills the DLQ with rows that nobody needs to fix.
 
 \lessonpart{Approaches Tried}
 \textbf{Approach 1: wait for a key from the hosted service.} Rejected at once, because the service itself
@@ -37,7 +36,7 @@ positions); it remains the route for a historical backfill, which is not built.
 format, so \texttt{ct.raw} and the parser did not change. The image is pinned by digest
 (\path{ingestion/k8s/certstream-server.yaml:52}).\\
 \emph{Trade-offs:} fast to adopt and cheap in CPU (7\% of one core, 25--38~MiB), but we now operate the source,
-and measured network cost is high. Excluding the small operators saves almost nothing, because traffic is
+and the measured network cost is high. Excluding the small operators saves almost nothing, because traffic is
 concentrated in Let's Encrypt and Google, and cutting deeper loses coverage.
 
 \textbf{Approach 4: time-only retention in Kafka.} Keeping 48 hours of \texttt{ct.raw} would need about 15~GB
@@ -60,8 +59,9 @@ exponential back-off with full jitter capped at 60~s (\path{ingestion/certstream
 The producer is idempotent, \texttt{acks=all}, zstd, key = SHA-256
 (\path{ingestion/certstream/sinks.py:63-70}); unparsable messages go to \texttt{ct.dlq} instead of
 disappearing (\path{ingestion/certstream/parse.py:104}). \texttt{ct.raw} has 6 partitions, 48~h, 768~MiB per
-partition and 128~MiB segments (\path{ingestion/kafka/topics.yaml:18-20}), a cap of 5.25~GiB. In bronze
-only a null or empty \emph{element} of \texttt{all\_domains} is an error
+partition and 128~MiB segments (\path{ingestion/kafka/topics.yaml:18-20}), a cap of 5.25~GiB.
+
+In bronze, only a null or empty \emph{element} of \texttt{all\_domains} is an error
 (\path{jobs/stream_bronze/transform.py:117}), pinned by the test
 \texttt{test\_cert\_without\_names\_is\_kept\_in\_bronze}
 (\path{tests/stream_bronze/test_stream_bronze.py:188}). The table is partitioned by the collector time
@@ -94,7 +94,7 @@ Recovery after server pod deleted & --- & about 20 s\\
 The distinct SHA-256 count is lower than the row count where the same certificate was logged twice: in the
 exactly-once experiment 240,000 rows contained 239,487 distinct SHA-256 values, so 513 rows (0.2\%) were
 source duplicates. They are kept in bronze (append only) and removed in the speed layer by the
-watermark deduplication on SHA-256. No long-run measurement of late-arriving certificates exists; the lateness shown in
+watermark deduplication on SHA-256. No long-running measurement of late-arriving certificates exists; the lateness shown in
 the streaming benchmarks is injected, not observed.
 
 \lessonpart{Key Takeaways}
