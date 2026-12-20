@@ -71,8 +71,8 @@ The topics are declared in \path{ingestion/kafka/topics.yaml}. \texttt{ct.raw} h
 \texttt{retention.ms} of 48 hours, \texttt{retention.bytes} of 768~MiB per partition and 128~MiB segments
 (lines 18--20), so the topic is capped at $6 \times (768 + 128)$ MiB = 5.25 GiB. At the measured 90 KB/s the
 cap fills in about 17 hours, so the byte limit, not the clock, decides retention on the shared disk.
-\texttt{ct.dlq} and \texttt{alerts.v1} are capped separately (256 MiB per partition, 7 days). The cluster
-has one broker, so every topic has replication factor 1 (see Lesson~11 for the consequence).
+\texttt{ct.dlq} and \texttt{alerts.v1} are capped separately (256 MiB per partition, 7 days). On kind the cluster
+has one broker, so every topic has replication factor 1; the three-VM cluster runs three brokers with replication factor 3 (see Lesson~11).
 
 \paragraph{stream\_bronze and exactly-once.}
 \texttt{stream\_bronze} (\path{jobs/stream_bronze/job.py}) reads \texttt{ct.raw} with Spark Structured
