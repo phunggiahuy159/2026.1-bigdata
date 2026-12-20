@@ -30,6 +30,9 @@
 \textbf{Approach 7: a second site.} On the evening of 19 December serving VM was moved to another place. Tailscale could not connect directly and used a DERP relay: ping was 1--2~s and throughput about 25~KiB/s. Three placements were tried (Table~\ref{tab:twosite}).\\
 \emph{Trade-offs:} the serving part (small traffic) tolerates a far site; the data path does not.
 
+\textbf{Approach 8: distributed MinIO (configured, not run).} A review pointed out that MinIO ran as one pod with one drive on one VM, so storage itself did not scale or survive the loss of that VM. We added \texttt{MINIO\_MODE=distributed} (three pods, two drives each, erasure coding, one pod per VM) with the default left at standalone.\\
+\emph{Trade-offs:} the extra pod uses RAM that the batch VM did not have (4\,864 of 4\,900~MiB requested), so the lite profile defaults to two \path{stream_detect} executors instead of three, which may cost throughput; and synchronous writes between pods make the mode unsuitable for VMs at different sites. Neither effect has been measured; the configuration has not been run on the cluster.
+
 \lessonpart{Final Solution}
 \textbf{Solution.} Treat the node as a fixed budget: size each pod from measurements, keep the optional heavy components switchable, and trade data volume against time (collection window, short retention) instead of adding capacity that does not exist.
 

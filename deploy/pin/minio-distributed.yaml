@@ -1,0 +1,12 @@
+# NODE_PIN=on và MINIO_MODE=distributed: mỗi pod MinIO một node mang nhãn bigd.role/minio
+# (podAntiAffinity bắt buộc theo hostname), thay cho ghim vào VM lưu trữ của deploy/pin/minio.yaml.
+nodeSelector:
+  bigd.role/minio: "true"
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname
+        labelSelector:
+          matchLabels:
+            app: minio
+            release: minio
