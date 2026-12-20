@@ -48,8 +48,6 @@
 \newcommand{\source}[1]{\gdef\srsource{#1}}
 \setbeamertemplate{footline}{%
   \leavevmode\vbox{\offinterlineskip
-    \hbox to\paperwidth{\hskip\beamer@leftmargin
-      \vbox to 3.8mm{\vfil\hbox{\scriptsize\color{gray}\smash{\srsource}}\vskip1.5mm}\hss}%
     \hbox{%
       \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{author in head/foot}%
         \usebeamerfont{author in head/foot}\insertshortauthor~~(\insertshortinstitute)
@@ -85,7 +83,7 @@
 \institute[HUST]{Hanoi University of Science and Technology\\[0.3em]
   {\scriptsize IT4043E Big Data Storage and Processing --- Final project, Group 19\\
   Lecturer: Trần Việt Trung}}
-\date[IT4043E]{{\small Defense, 21 December 2026}}
+\date[IT4043E]{}
 
 \begin{document}
 
@@ -109,7 +107,6 @@
   \strip{\textbf{\textcolor{cred}{Not yet proven:}} detection quality (alert precision 0.21, 95\% interval
     0.15--0.29), alerts within seconds (p50 12\,s only at 10 certificates/s), and following the live feed
     with one executor.}
-  \source{Report: abstract, \S3.1--3.2, Tables 7, 11, 13, 14; docs/benchmarks/}
 \end{frame}
 
 \section{Problem and Data}
@@ -145,7 +142,6 @@
       \end{itemize}
     \end{column}
   \end{columns}
-  \source{Report \S1.1; data/reference/brands.yaml (114 entries, 3 of them optional foreign brands)}
 \end{frame}
 
 % ============================================================
@@ -154,9 +150,9 @@
   \renewcommand{\arraystretch}{1.2}
   \begin{tabularx}{\linewidth}{@{}>{\bfseries}P{2.4cm}L@{}}
     \toprule
-    Dimension & \textbf{Measured on our cluster (October--December 2026)}\\
+    Dimension & \textbf{Measured on our cluster}\\
     \midrule
-    Velocity & about \textbf{320 certificates/s} into Kafka, about 27.6\,M per day; 760--1,300/s on 20 December\\
+    Velocity & about \textbf{320 certificates/s} into Kafka, about 27.6\,M per day; later 760--1,300/s\\
     Volume in & 2.05\,MB/s, about \textbf{177\,GB/day}: about 3 log entries are read per certificate delivered\\
     Volume stored & raw JSON 1,457\,B $\rightarrow$ Kafka (zstd) 287\,B $\rightarrow$ bronze Parquet 126\,B per certificate\\
     Variety & nested X.509 JSON, brand list, rule and Safe Browsing labels, alerts, campaign graphs\\
@@ -170,7 +166,6 @@
     best evidence (domain age, repeated issuance, shared hosting) needs \textcolor{cblue}{\textbf{days}} of
     history\\[3pt]
     $\Rightarrow$ \textbf{Lambda: a light score now, a history-aware score every night}}
-  \source{Report \S1.2, Table 1; docs/benchmarks/ingestion.md; 27.6\,M $=$ 320 $\times$ 86,400}
 \end{frame}
 
 \section{Architecture}
@@ -184,28 +179,8 @@
     Kafka keeps \code{ct.raw} 48\,h at most; campaign graphs and the model need a whole day at once; one
     core scores 10--30 of about 320 certificates/s, so the fast path stays light and the batch score
     overrides it.}
-  \source{Report \S2.1 and Figure 1; ingestion/kafka/topics.yaml}
 \end{frame}
 
-% ============================================================
-\begin{frame}{Course Requirements Mapped to Our Stack}
-  \begingroup\small
-  \renewcommand{\arraystretch}{1.2}
-  \begin{tabularx}{\linewidth}{@{}P{3.05cm}P{5.35cm}L@{}}
-    \toprule
-    \textbf{Required} & \textbf{Our choice (pinned version)} & \textbf{Job in the pipeline}\\
-    \midrule
-    \ok\ Spark & Spark 3.5.9: Structured Streaming, SQL, MLlib; GraphFrames 0.12.3 & 2 streaming jobs, 6 batch jobs\\
-    \ok\ HDFS equivalent & MinIO + Iceberg 1.10.1, Lakekeeper 0.13.3 catalog & bronze, silver, gold tables; checkpoints; models\\
-    \ok\ Kafka & Kafka 4.2.2 (KRaft), Strimzi 1.3.0 & \code{ct.raw}, \code{ct.scored}, \code{ct.dlq}, \code{alerts.v1}\\
-    \ok\ NoSQL & MongoDB 8.3.18, Redis 8.10.2 & state per domain, alerts, campaigns; live counters, top-k\\
-    \ok\ Kubernetes & kind (development), k3s (3 VMs), Spark Operator 2.5.2 & every service a pod, every Spark job a \code{SparkApplication}\\
-    \midrule
-    Serving, operations & Streamlit 1.66.1, Airflow 3.2.2, Prometheus v3.17.0, Grafana 13.2.8 & dashboard, nightly DAG, metrics\\
-    \bottomrule
-  \end{tabularx}\par\endgroup
-  \source{Report \S3.1, Table 4 and Figure 2; deploy/services.yaml pins every chart and image}
-\end{frame}
 
 \section{Implementation}
 % ============================================================
@@ -218,7 +193,7 @@
     \begin{column}{0.48\textwidth}
       \textbf{\textcolor{cblue}{Source}}
       \begin{itemize}\small
-        \item Hosted feed closed (13 Dec): now \code{certstream-server-rust} in the cluster
+        \item Hosted feed closed: now \code{certstream-server-rust} in the cluster
         \item Same message format; key: certificate SHA-256; idempotent producer, \code{acks=all}
       \end{itemize}
     \end{column}
@@ -230,7 +205,6 @@
       \end{itemize}
     \end{column}
   \end{columns}
-  \source{Report \S3.1.1, Tables 6--7 and Lesson 1; docs/benchmarks/ingestion.md}
 \end{frame}
 
 % ============================================================
@@ -277,7 +251,6 @@
     \item Main cost: the row-at-a-time Python UDF; the brand list is broadcast as text, one scorer per worker
     \item 28 tests for the job (transforms, state, sinks with fake clients), 126 for the scoring library
   \end{itemize}
-  \source{Report \S3.1.2 and Lesson 3; \code{ct.scored} since pull request \#84}
 \end{frame}
 
 % ============================================================
@@ -293,7 +266,6 @@
     \item \textbf{The layout decides the write:} day partitions are overwritten per day, bucket-only tables
       are merged by key, so every run can be repeated
   \end{itemize}
-  \source{Report \S3.1.3, Figure 5 and Lesson 4; orchestration/dags/scamradar\_daily.py}
 \end{frame}
 
 % ============================================================
@@ -305,11 +277,11 @@
         \item Domains link to shared nodes: same brand, CA and first-seen day (the DNS/ASN table was empty)
         \item Nodes of degree below 2 or above 50 pruned
         \item \code{connectedComponents()}, \code{pageRank}
-        \item 12 Dec: \textbf{74 campaigns}, 773 domains, 116\,s
+        \item One day of data: \textbf{74 campaigns}, 773 domains, 116\,s
       \end{itemize}
     \end{column}
     \begin{column}{0.55\textwidth}
-      \textbf{Three of the largest campaigns, 12 Dec}\\[4pt]
+      \textbf{Three of the largest campaigns}\\[4pt]
       {\small
       \begin{tabular}{@{}lrl@{}}
         \toprule
@@ -321,7 +293,7 @@
         \bottomrule
       \end{tabular}\par}
       \vspace{0.8em}
-      {\small Three VMs, 19 Dec: 72 campaigns in 548\,s (one run)\par}
+      {\small Three VMs: 72 campaigns in 548\,s (one run)\par}
     \end{column}
   \end{columns}
 
@@ -329,14 +301,13 @@
   \strip{\centering Only \textcolor{cgreen}{\textbf{lazada}} looks genuine (same name pattern, same
     \code{.com.ph} suffix); \textcolor{cred}{\textbf{namabank}} and \textcolor{cred}{\textbf{timo}} are
     mostly false matches of short brand keywords.}
-  \source{Report \S3.1.3, Table 10; docs/benchmarks/batch.md (A, A2); campaigns first seen on 12 Dec 2026}
 \end{frame}
 
 % ============================================================
 \begin{frame}{Serving: MongoDB Merges Both Layers, Redis Keeps the Last Hour}
   \begingroup\centering
   {\setlength{\fboxsep}{0pt}\fcolorbox{lightgray}{white}{\includegraphics[width=0.94\linewidth]{sl-dash-feed.png}}}\par
-  \vspace{2pt}{\scriptsize\color{gray} Alert feed of the Streamlit dashboard on real data of 12 December 2026\par}\endgroup
+  \vspace{2pt}{\scriptsize\color{gray} Alert feed of the Streamlit dashboard on real data\par}\endgroup
 
   \vspace{0.6em}
   \begin{columns}[T]
@@ -355,7 +326,6 @@
       \end{itemize}
     \end{column}
   \end{columns}
-  \source{Report \S3.1.4, Figure 7; serving/app/live.py; contracts/redis; every domain is defanged, never a link}
 \end{frame}
 
 % ============================================================
@@ -367,7 +337,6 @@
   \strip[lightgraybox]{\centering k3s v1.37.4+k3s1 \textbullet{} about 4.9\,GB of RAM and 4 vCPU per VM
     \textbullet{} \code{PROFILE=lite} for small VMs\\
     developed on one kind node (12 threads, 30\,GB of RAM) \textbullet{} a test keeps all requests under 26\,GiB}
-  \source{Report \S2.1, \S3.2--3.3, Table 3 and Figure 8; labels \code{bigd.role/*}}
 \end{frame}
 
 \section{Demo}
@@ -397,7 +366,6 @@
       {\scriptsize\color{gray} Campaigns page, largest first (74 campaigns)\par}}
     \end{column}
   \end{columns}
-  \source{docs/deploy/demo-script.md; screenshots: snapshot of 12 Dec 2026; broker test of 19 Dec 2026 (Report \S3.2)}
 \end{frame}
 
 \section{Evaluation}
@@ -425,7 +393,6 @@
       silently: rejected in review, now pinned by a test
     \item One run, four kills, static data; the DLQ path stays at-least-once
   \end{itemize}
-  \source{Report \S3.1.1, Tables 7 and 20, Lesson 11; jobs/stream\_bronze/sink.py}
 \end{frame}
 
 % ============================================================
@@ -439,7 +406,6 @@
     \item Longer watermark: fewer drops, later windows, about 4.3$\times$ the state from 1 to 15 minutes
     \item Observed lateness was at most about 2 minutes: 5 minutes is a middle choice, not a tuned optimum
   \end{itemize}
-  \source{Report \S3.1.2, Table 8; docs/benchmarks/streaming.md; lateness injected, not observed}
 \end{frame}
 
 % ============================================================
@@ -463,7 +429,6 @@
       \end{itemize}
     \end{column}
   \end{columns}
-  \source{Report \S3.1.2, Table 9 and Figure 4; docs/benchmarks/streaming.md (latency, prefilter)}
 \end{frame}
 
 % ============================================================
@@ -479,7 +444,6 @@
       \code{Exchange} below the bucketed join
     \item Our first benchmark was wrong: Spark reused shuffle files between actions (Lesson 6)
   \end{itemize}
-  \source{Report \S3.1.3, Table 11; docs/benchmarks/batch.md (plans from explain)}
 \end{frame}
 
 % ============================================================
@@ -501,7 +465,6 @@
       \end{itemize}
     \end{column}
   \end{columns}
-  \source{Report \S3.1.4, Tables 12--13; docs/benchmarks/ml.md; test set of 35,559 rows, 62 positives}
 \end{frame}
 
 % ============================================================
@@ -513,7 +476,7 @@
     \begin{column}{0.49\textwidth}
       \begin{itemize}\small
         \setlength{\itemsep}{3pt}
-        \item 200 domains of 12 Dec: \textbf{120 random alerts}, 80 domains with both scores
+        \item 200 domains: \textbf{120 random alerts}, 80 domains with both scores
         \item Labelled by an LLM from the name only; one team member reviewed all 200; no second annotator
         \item 24 of 31 phishing labels: one Lotte look-alike series under \code{.ph}
         \item Speed scores of 60+ among the 120 alerts: 0 of 6 phishing
@@ -521,75 +484,31 @@
       \end{itemize}
     \end{column}
   \end{columns}
-  \source{Report \S3.1.4, Table 14; data/labels/; 95\% Wilson intervals}
 \end{frame}
 
 % ============================================================
 \begin{frame}{Three VMs: Kafka Survived Faults, the Serving Layer Did Not}
   \begingroup\small
   \renewcommand{\arraystretch}{1.25}
-  \begin{tabularx}{\linewidth}{@{}P{3.6cm}P{1.25cm}L@{}}
+  \begin{tabularx}{\linewidth}{@{}P{3.6cm}L@{}}
     \toprule
-    \textbf{Test} & \textbf{Date} & \textbf{Result}\\
+    \textbf{Test} & \textbf{Result}\\
     \midrule
-    \textcolor{cgreen}{\textbf{Broker pod deleted}} & 19 Dec & Collector kept writing (24,773 records in 76\,s);
+    \textcolor{cgreen}{\textbf{Broker pod deleted}} & Collector kept writing (24,773 records in 76\,s);
       \code{stream\_detect} kept running; replicas in sync again after 137\,s\\
-    \textcolor{cgreen}{\textbf{Serving VM lost}} & 19 Dec & Kafka writable on 2 of 3 brokers, about 1,050 records/s\\
-    \textcolor{cred}{\textbf{Serving VM lost}} & 19 Dec & MongoDB, Redis and Streamlit down: single copies on that VM\\
-    \textcolor{cred}{\textbf{Batch jobs}} & 19 Dec & About 5$\times$ slower than on kind (features 1,816\,s
+    \textcolor{cgreen}{\textbf{Serving VM lost}} & Kafka writable on 2 of 3 brokers, about 1,050 records/s\\
+    \textcolor{cred}{\textbf{Serving VM lost}} & MongoDB, Redis and Streamlit down: single copies on that VM\\
+    \textcolor{cred}{\textbf{Batch jobs}} & About 5$\times$ slower than on kind (features 1,816\,s
       against 353\,s)\\
-    \textcolor{cred}{\textbf{Speed layer, one site}} & 20 Dec & One executor scored 640--878 of 904--1,097 records/s;
+    \textcolor{cred}{\textbf{Speed layer, one site}} & One executor scored 640--878 of 904--1,097 records/s;
       p50 latency 4,055.6\,s after 2\,h\,54\,min\\
     \bottomrule
   \end{tabularx}\par\endgroup
 
   \vspace{1em}
   \strip{\centering More nodes gave the log \textbf{availability}, not \textbf{throughput}.}
-  \source{Report \S3.1.3 and \S3.2, Tables 10 and 17; docs/benchmarks/batch.md (A2)}
 \end{frame}
 
-% ============================================================
-\begin{frame}{Spark Checklist: Every Item Has Code and Evidence}
-  \begingroup\small
-  \renewcommand{\arraystretch}{1.1}\setlength{\tabcolsep}{4pt}
-  \begin{columns}[T]
-    \begin{column}{0.49\textwidth}
-      \begin{tabularx}{\linewidth}{@{}P{3.6cm}L@{}}
-        \toprule
-        \textbf{Item} & \textbf{Evidence}\\
-        \midrule
-        \ok\ Time windows & per brand, 1\,min and 1\,h\\
-        \ok\ Window functions & 1\,h, 24\,h, 7\,d; \code{lag}\\
-        \ok\ Pivot, unpivot & brand $\times$ TLD, tested\\
-        \ok\ Multi-stage UDF & 282,254 calls on 12 Dec\\
-        \ok\ Custom aggregation & state per domain\\
-        \ok\ Broadcast join & 0.47\,s vs 1.79\,s\\
-        \ok\ Partition pruning & 1 of 14 files read\\
-        \ok\ Bucketing & 0.53\,s vs 1.04\,s\\
-        \ok\ Caching, explain & 0.54\,s vs 6.83\,s\\
-        \bottomrule
-      \end{tabularx}
-    \end{column}
-    \begin{column}{0.49\textwidth}
-      \begin{tabularx}{\linewidth}{@{}P{2.9cm}L@{}}
-        \toprule
-        \textbf{Item} & \textbf{Evidence}\\
-        \midrule
-        \ok\ Output modes & append, update, complete\\
-        \ok\ Watermark & 2.17\% late rows at 5\,min\\
-        \ok\ State & 24\,h timeout per domain\\
-        \ok\ Exactly-once & 240,000 rows = records\\
-        \ok\ MLlib & LR and GBT, 3-fold CV\\
-        \ok\ GraphFrames & 74 campaigns\\
-        \ok\ Statistics & $z$-score spikes per hour\\
-        \ok\ Time series & 269 rows, 0 spikes\\
-        \ok\ Multiple joins & 3 inputs on \code{brand\_id}\\
-        \bottomrule
-      \end{tabularx}
-    \end{column}
-  \end{columns}\par\endgroup
-  \source{Report, Appendix A and Table 22 (file and line of each item under jobs/)}
-\end{frame}
 
 \section{Lessons and Team}
 % ============================================================
@@ -599,18 +518,15 @@
       \textbf{\textcolor{cred}{Size memory from measurements}}\\[2pt]
       {\small Exit 137 killed executors, drivers and the Spark Operator; the batch executor needed 1\,GiB
       of overhead.\par}
-      \vspace{2pt}{\scriptsize\color{gray} Lessons 2, 3, 5, 6, 7, 8, 11\par}
     \end{column}
     \begin{column}{0.31\textwidth}
       \textbf{\textcolor{cblue}{Replays are normal}}\\[2pt]
       {\small Every write path must be idempotent, and tested where it would lose data silently.\par}
-      \vspace{2pt}{\scriptsize\color{gray} Lessons 2, 3, 4, 11\par}
     \end{column}
     \begin{column}{0.31\textwidth}
       \textbf{\textcolor{cgreen}{Keep the heavy path together}}\\[2pt]
       {\small Behind a 25\,KiB/s relay, \code{ct.raw} fell from 602 to 48 records/s until the collector
       moved back next to its source.\par}
-      \vspace{2pt}{\scriptsize\color{gray} Lessons 8, 11\par}
     \end{column}
   \end{columns}
 
@@ -625,7 +541,6 @@
       3 Stream processing & 7 Monitoring \& debugging & 11 Fault tolerance\\
       4 Data storage & 8 Scaling & \\
     \end{tabularx}}}}
-  \source{Report, Section 4 (introduction) and Lessons 6, 8, 11}
 \end{frame}
 
 % ============================================================
@@ -643,7 +558,6 @@
     Nguyễn Bình Anh & P5 Labeling, ML \& serving & labels, Safe Browsing, MLlib, time series, Streamlit, alert sample & 5, 10\\
     \bottomrule
   \end{tabularx}\par\endgroup
-  \source{Report cover and Section 3.1 (one subsection per role); repository: github.com/phunggiahuy159/2026.1-bigdata}
 \end{frame}
 
 \section{Conclusion}
@@ -681,7 +595,6 @@
 
   \vspace{1em}
   {\centering\small Code, report and measurements: \code{github.com/phunggiahuy159/2026.1-bigdata}\par}
-  \source{Report, Sections 1.3, 3 and 5; recommendations of Lessons 5, 8 and 10}
 \end{frame}
 
 \end{document}
