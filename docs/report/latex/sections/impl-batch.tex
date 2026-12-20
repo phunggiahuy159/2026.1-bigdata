@@ -7,7 +7,18 @@ from one Airflow DAG. Every job is a one-shot SparkApplication (driver 1\,GB, ex
 because the cluster is shared; jobs take a date range, read by day partition and are safe to re-run. All
 numbers in this part come from \path{docs/benchmarks/batch.md} (cluster runs of 12 December 2026 and a
 local benchmark). Suspicious domains are always written in the disabled form \texttt{hxxps://abc[.]com};
-no domain from the certificate stream was ever opened.
+no domain from the certificate stream was ever opened. Figure~\ref{fig:lakehouse} shows the tables of each
+layer, the job that writes each table, and the Airflow DAG that runs the jobs.
+
+\begin{figure}[tb]
+\centering
+\input{figures/lakehouse}
+\caption{Lakehouse layers on Iceberg. Each table sits in its layer, under the job that writes it and its
+write mode; arrows show what each job reads. The batch steps run in the order of the Airflow DAG at the
+bottom, and three outputs reach MongoDB: campaigns, the batch block of \texttt{domains}, and (in the other
+direction) the alerts that the time-series job reads. $^{\dagger}$Written by the gold step but without a file
+in \protect\path{contracts/iceberg/}; not yet run on the cluster.}\label{fig:lakehouse}
+\end{figure}
 
 \paragraph{Silver: \texttt{silver.cert\_domains}.}
 \path{jobs/batch_silver/transforms.py} explodes the certificate names of each bronze row, normalises them
