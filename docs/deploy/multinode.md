@@ -713,6 +713,89 @@ Archive nằm ngoài repo (chứa domain thật, không commit). `mongorestore` 
 
 **Chưa làm:** kiểm failover thật (tắt VM chứa primary, đo thời gian bầu và số ghi lỗi), đo độ trễ ghi `w=majority` trên cụm, Service `mongodb` tương thích cho công cụ cũ, `mongodb-app-uri` bằng script.
 
+## Hôm demo: dựng và kiểm trong 15 phút
+
+Điều kiện: 3 VM đã dựng k3s một lần (mục "Cụm thật 3 VM"), image đã nằm trong từng VM (`vm-load` chỉ cần chạy lại khi image đổi), cả 3 VM của hai laptop **cùng một LAN** (trước đó cụm chạy 2 site qua relay chậm, khoảng 25 KiB/s). Các lệnh dưới đây chạy trên máy điều khiển; `VM1_SSH` (VM storage), `VM2_SSH` (VM serving), `VM3_SSH` (VM batch) và `VM1_IP` truyền từ dòng lệnh như mọi target `vm-*` (không ghi vào repo). Lệnh `kubectl` gõ trực tiếp cần `export KUBECONFIG=$HOME/bigd/kube/config-vm`. Mốc thời gian là ước lượng, **chưa chạy thử đủ cả quy trình trên cụm**; chuẩn bị trước một lần.
+
+**1. Bật VM theo thứ tự storage → batch → serving (khoảng 3 phút).** VM storage chứa k3s server nên bật trước, chờ SSH được rồi mới bật VM batch, sau đó VM serving.
+```bash
+kubectl get nodes                                   # cả 3 node Ready
+for v in $VM1_SSH $VM2_SSH $VM3_SSH; do ssh $v 'journalctl -k | grep -c "soft lockup"'; done   # kỳ vọng 0 trên cả 3
+ssh $VM1_SSH tailscale ping -c 3 <ip-tailscale-vm-batch>      # phải ra "via <ip>:<cổng>", không phải "via DERP(...)"
+ssh $VM1_SSH tailscale ping -c 3 <ip-tailscale-vm-serving>
+```
+Có `soft lockup`: VM đang khựng (xem "Sự cố khi dựng thật", cần tắt Hyper-V trên máy chủ); đừng demo khi số này tăng. Thấy `via DERP`: đường đi còn qua relay (ping 1 đến 2 giây), chờ khoảng 1 phút rồi ping lại; nếu vẫn DERP thì MinIO distributed và 3 broker sẽ chậm, chuyển sang bố cục một site (`VM_MINIO_VMS` ở bước 3).
+
+**2. Gắn nhãn đủ 3 VM (khoảng 1 phút).**
+```bash
+make vm-label VM_PROFILE=lite VM1_SSH=... VM2_SSH=... VM3_SSH=...    # VM_MINIO_VMS mặc định "1 2 3"
+```
+Thêm `MONGO_MODE=replicaset` nếu dùng replica set (nhãn `bigd.role/mongo`). Kiểm cột nhãn của `kubectl get nodes -L ...` in ra cuối lệnh.
+
+**3. MinIO và MongoDB: distributed hay giữ standalone.** Hai chế độ đã có sẵn (mục "MinIO distributed (cụm VM)" và "MongoDB replica set"); `vm-deploy VM_PROFILE=lite` tự dùng MinIO distributed, MongoDB mặc định standalone.
+- Cụm còn MinIO standalone cũ và còn thời gian (khoảng 5 phút): làm theo sáu bước chuyển dữ liệu của mục MinIO (mirror, gỡ, dựng lại, mirror ngược), rồi mới `vm-deploy`. Muốn MongoDB replica set thì thêm `MONGO_MODE=replicaset` vào cả `vm-label` và `vm-deploy`; chưa thấy dữ liệu MongoDB nào cần giữ nên dựng mới.
+- Không đủ thời gian hoặc cụm sạch: dựng mới luôn (không có dữ liệu cũ để chuyển). Nếu cụm đang chạy dở MinIO standalone mà không muốn chuyển: `make vm-deploy VM_PROFILE=lite VM_MINIO_MODE=standalone` (tự đặt 3 executor `stream-detect`). Đánh đổi: MinIO standalone một pod một ổ ở VM storage, mất VM đó là mất warehouse, checkpoint, mô hình; MongoDB standalone là điểm chết đơn của serving. Demo vẫn chạy, chỉ không chứng minh được chịu lỗi ở tầng lưu trữ.
+
+**4. Dựng và kiểm (khoảng 6 phút).**
+```bash
+make vm-deploy VM_PROFILE=lite VM1_SSH=... VM2_SSH=... VM3_SSH=... VM1_IP=... MODEL_TAR=<file tar mô hình>
+make deploy-topics KUBECONFIG=$HOME/bigd/kube/config-vm        # idempotent; vm-deploy đã gọi, chạy lại nếu topic thiếu
+make vm-stream-clean                                           # xoá executor mồ côi; im lặng nếu không có gì
+make vm-status VM_PROFILE=lite VM1_SSH=... VM2_SSH=... VM3_SSH=...
+```
+Kỳ vọng ở `vm-status`: mọi pod `Running` hoặc `Completed` (không `Pending`, `CrashLoopBackOff`, `OOMKilled`), 3 broker `bigd-kafka-broker-*` ở 3 node khác nhau, `minio-0..2` mỗi VM một pod (distributed), `stream-detect-driver` ở VM serving, 2 executor mỗi VM một, `collector` chạy và `certstream-server` ở VM storage; dòng cuối của `vm-status` không in "sẽ xoá ...". Mở dashboard: IP Tailscale của VM serving, cổng `30851`.
+```bash
+kubectl get sparkapplication -n spark           # chỉ stream-detect: RUNNING (vm-deploy không deploy stream-bronze)
+kubectl get pods -n minio -o wide               # distributed: 3 pod Ready ở 3 node
+```
+`stream-bronze` (ghi `ct.raw` vào Iceberg bronze, đầu vào của batch) chỉ bật khi demo batch, không nằm trong 15 phút này. Bản lite không đủ RAM cho cả `stream-detect`, `stream-bronze` và job batch trên VM batch (xem mục "Bản rút gọn", phần tạm dừng `stream-detect`). Khi cần: `make vm-stream-pause`, rồi `make deploy-stream-bronze PROFILE=lite STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent STREAM_EXECUTORS=1 KUBECONFIG=$HOME/bigd/kube/config-vm`, chạy job batch, xong thì xoá `stream-bronze` và `make vm-stream-resume`. Bộ biến trên lấy từ `VM_MAKE` của Makefile; chưa chạy thử trên cụm.
+
+**5. Đo nhanh (khoảng 12 phút, chạy song song với phần trình bày).**
+```bash
+export KUBECONFIG=$HOME/bigd/kube/config-vm
+make detect-latency DETECT_MINUTES=10            # chỉ đọc alerts.v1: p50, p95, max độ trễ chứng chỉ -> cảnh báo
+off() { kubectl exec -n kafka bigd-kafka-broker-0 -- /opt/kafka/bin/kafka-get-offsets.sh \
+  --bootstrap-server localhost:9092 --topic ct.raw | awk -F: '{s+=$3} END{print s}'; }
+a=$(off); sleep 60; b=$(off); echo "$(( (b-a)/60 )) bản ghi/giây"
+```
+Mốc so sánh đã đo ngày 19/12 trên 3 VM cùng LAN (trước #84 và #85): `ct.raw` 602,7 bản ghi/giây; độ trễ cảnh báo p50 567 giây, p95 785 giây. Số sau khi chấm một lần (`ct.scored`) và đổi số executor **chưa đo**: ghi lại số mới, không điền số cũ vào chỗ của nó. `detect-latency` chỉ đọc nhưng `kafka-console-consumer` đọc từ đầu nên mất khoảng 20 giây mỗi lần.
+
+**6. Thử chịu lỗi (khoảng 3 phút).** Cách chính: xoá một pod broker.
+```bash
+kubectl get pods -n kafka -o wide                                   # chọn broker ở VM serving
+kubectl delete pod -n kafka <tên-pod-broker>
+sleep 30; off                                                       # chạy hàm ở bước 5: ct.raw vẫn tăng
+kubectl exec -n kafka bigd-kafka-broker-0 -- /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 --describe --topic ct.raw     # cột Isr đủ 3 broker thì đã hồi phục
+kubectl get sparkapplication -n spark; kubectl get pods -n ingestion -o wide
+```
+Mốc đo ngày 19/12: collector không khởi động lại, `ct.raw` vẫn tăng, `stream-detect` vẫn `RUNNING`, ISR đủ lại sau 137 giây.
+Cách mạnh hơn (chỉ khi còn thời gian; **chưa thử**): tắt hẳn VM batch (`ssh $VM3_SSH sudo poweroff`; không tắt VM serving vì driver `stream-detect` chỉ chạy được ở đó). Kỳ vọng (VM batch có một broker, một pod MinIO và một executor `stream-detect`): node `NotReady`, pod bị đuổi sau khoảng 30 giây nhờ toleration (#94; chưa đo trên cụm) nên `collector` và `certstream-server` chạy lại ở node khác nếu bị ảnh hưởng, ISR còn 2 và `min.insync.replicas=2` vẫn thoả, Spark xin executor thay thế ở VM serving, MinIO distributed mất 2 ổ vẫn đọc và ghi. Với MongoDB replica set, mất một node dữ liệu làm ghi `w=majority` dừng đến khi node về (xem mục MongoDB). Bật lại VM rồi `make vm-stream-clean`.
+
+**7. Tắt êm sau demo (khoảng 2 phút).**
+```bash
+make collect-off KUBECONFIG=$HOME/bigd/kube/config-vm        # dừng collector và certstream-server
+make vm-stream-pause                                         # xoá stream-detect (checkpoint trên MinIO còn)
+kubectl delete sparkapplication stream-bronze -n spark --ignore-not-found
+ssh $VM2_SSH sudo poweroff    # VM serving trước
+ssh $VM3_SSH sudo poweroff    # rồi VM batch
+ssh $VM1_SSH sudo poweroff    # VM storage (k3s server, một broker, MinIO) cuối cùng
+```
+Dữ liệu nằm trên PVC `local-path` của từng VM nên còn nguyên khi bật lại; lần sau bật theo thứ tự ở bước 1 rồi `make vm-stream-resume` và `make collect-on`. `vm-stream-pause` không tắt Kafka hay MinIO.
+
+### Nếu hỏng
+
+| Triệu chứng | Xử lý |
+| --- | --- |
+| Pod `ErrImagePull` hay `ImagePullBackOff`, hoặc Kafka `Init:` ở node thiếu image | Image không có trên node đó (VM không kéo được ra ngoài). Đẩy từ máy điều khiển: `make vm-load VM2_SSH=... VM3_SSH=...` cho image Spark, collector, serving; `make vm-load-system VM1_SSH=... VM2_SSH=... VM3_SSH=...` cho image hệ thống (qua `docker save | gzip | ssh | k3s ctr import`, bỏ qua image đã có, nên chỉ gửi layer đổi; ép gửi lại bằng `VM_LOAD_FORCE=--force`) |
+| Pod kẹt `Pulling` dù image đã có trong node | Kubelet giữ trạng thái cũ: `ssh <vm> sudo systemctl restart k3s-agent` (trên VM storage là `k3s`) |
+| Executor `stream-detect` mới `Pending`, hoặc có executor cũ sau khi node khởi động lại | `make vm-stream-clean` (xoá executor có `spark-app-selector` khác driver hiện tại) |
+| Pod `entity operator` của Strimzi lên VM batch và ăn RAM (VM batch sát trần 4900 MiB) | Dời sang VM storage bằng cách thêm affinity vào Kafka CR (chưa nằm trong Makefile, đã dùng tay khi dựng thật): `kubectl patch kafka bigd-kafka -n kafka --type merge -p '{"spec":{"entityOperator":{"template":{"pod":{"affinity":{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchExpressions":[{"key":"bigd.role/storage","operator":"Exists"}]}]}}}}}}}}'`; chạy lại `make deploy-kafka ...` sẽ ghi đè về mặc định nên patch lại sau đó |
+| MongoDB `OOMKilled` | Standalone: limit đã là 768Mi (#82); nếu vẫn bị, xem `kubectl describe pod` xem còn probe `mongosh` không (chart mặc định). Replica set dùng probe `tcpSocket` nên không dính; nếu node khựng thì kiểm `soft lockup` ở bước 1 |
+| `ct.raw` tụt thấp, `ping` giữa VM 1 đến 2 giây | Đường Tailscale đang qua relay (`via DERP`): chờ đường thẳng hoặc dùng bố cục một site (`VM_MINIO_VMS="2 3"`), collector tự đặt cạnh `certstream-server` |
+| Webhook Spark Operator từ chối job vì node selector | Chỉ đặt `nodeSelector` ở driver và executor (đã sửa #81); không thêm `spec.nodeSelector` vào manifest tự viết |
+| VM khựng định kỳ | `soft lockup` trong `journalctl -k`: VirtualBox trên Hyper-V; tắt Hyper-V ở máy chủ rồi bật lại VM |
+
 ## Việc còn lại
 
 - Chạy thử MinIO distributed trên cụm (cùng LAN): RAM thật của pod, ghi/đọc, mất một VM (mục "MinIO distributed").
