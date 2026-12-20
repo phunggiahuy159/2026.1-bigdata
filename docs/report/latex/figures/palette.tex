@@ -1,0 +1,29 @@
+% Shared palette and box macros for the figures (picture environment; no tikz available).
+% One soft fill per layer, used the same way in every figure.
+\definecolor{lySource}{HTML}{F0F0F0}   % sources
+\definecolor{lyIngest}{HTML}{FCE4D6}   % ingestion
+\definecolor{lyKafka}{HTML}{E4DFEC}    % messaging (Kafka)
+\definecolor{lySpeed}{HTML}{F8D7DA}    % stream processing, speed layer
+\definecolor{lyBatch}{HTML}{DDEBF7}    % batch processing, batch layer
+\definecolor{lyStore}{HTML}{E2EFDA}    % storage: lakehouse, NoSQL, cache
+\definecolor{lyServe}{HTML}{FFF2CC}    % query and serving
+\definecolor{lyOrch}{HTML}{D5EFEC}     % orchestration
+\definecolor{lyMon}{HTML}{F2EBDD}      % monitoring
+\definecolor{lyPlat}{HTML}{DCE1E8}     % platform (Kubernetes)
+\definecolor{lyBronze}{HTML}{EFD9C3}   % lakehouse: bronze
+\definecolor{lySilver}{HTML}{E6E9ED}   % lakehouse: silver
+\definecolor{lyGold}{HTML}{F9E8B4}     % lakehouse: gold
+\definecolor{lyNote}{HTML}{6E6E6E}     % grey text for notes
+\definecolor{barA}{HTML}{9DB9D5}       % chart series 1
+\definecolor{barB}{HTML}{2F5F8A}       % chart series 2
+\definecolor{barC}{HTML}{C9D8E8}       % chart series 3
+% \figbox{x}{y}{w}{h}{fill}{text}: filled, framed box with centred \scriptsize text.
+\newcommand{\figbox}[6]{%
+  \put(#1,#2){\textcolor{#5}{\rule{#3\unitlength}{#4\unitlength}}}%
+  \put(#1,#2){\framebox(#3,#4){\begin{minipage}{\dimexpr#3\unitlength-2mm\relax}\centering\scriptsize #6\end{minipage}}}}
+% \figboxl: same, text ragged right.
+\newcommand{\figboxl}[6]{%
+  \put(#1,#2){\textcolor{#5}{\rule{#3\unitlength}{#4\unitlength}}}%
+  \put(#1,#2){\framebox(#3,#4){\begin{minipage}{\dimexpr#3\unitlength-2mm\relax}\raggedright\scriptsize #6\end{minipage}}}}
+% \figfill{x}{y}{w}{h}{fill}: filled area without frame (backgrounds, bars).
+\newcommand{\figfill}[5]{\put(#1,#2){\textcolor{#5}{\rule{#3\unitlength}{#4\unitlength}}}}

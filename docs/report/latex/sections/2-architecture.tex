@@ -67,6 +67,16 @@ the single source for the resource figures below. A test (\path{tests/deploy/tes
 version is floating, when requests exceed limits, or when the total requests exceed the budget of 26~GiB
 (30~GiB minus 4~GiB reserved for the operating system and kind). Table~\ref{tab:components} lists the
 platform services, their roles, and the requests and limits declared in that file.
+Figure~\ref{fig:techstack} places every technology in its layer, with a version only where the repository
+pins one.
+
+\begin{figure}[tb]
+\centering
+\input{figures/techstack}
+\caption{Technology stack by layer. The middle column is the data path from the CT logs to the dashboard;
+orchestration and monitoring span it, and everything runs on Kubernetes. Versions come from
+\protect\path{deploy/services.yaml}, \protect\path{docker/spark/} and \protect\path{uv.lock}.}\label{fig:techstack}
+\end{figure}
 
 \begin{table}[H]
 \centering\small
