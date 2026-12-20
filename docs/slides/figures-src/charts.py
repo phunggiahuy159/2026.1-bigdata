@@ -256,37 +256,9 @@ def alerts() -> None:
     save(fig, "sl-alerts")
 
 
-# Table tab:batch-cluster (impl-batch.tex), same numbers as chart-batch in the report
-def batch() -> None:
-    steps = ["features", "gold", "graph"]
-    kind = [353, 71, 116]
-    vms = [1816, 345, 548]
-    fig, ax = plt.subplots(figsize=(2.75, 1.75))
-    y = np.arange(len(steps))[::-1]
-    h = 0.38
-    b1 = ax.barh(y + h / 2, kind, h, color=BLUE, edgecolor="white", zorder=3, label="one kind node")
-    b2 = ax.barh(y - h / 2, vms, h, color=ORANGE, edgecolor="white", zorder=3, label="three VMs")
-    ax.bar_label(b1, labels=[f"{v:,} s" for v in kind], padding=2, fontsize=8.5)
-    ax.bar_label(
-        b2,
-        labels=[f"{v:,} s (\u00d7{v / k:.1f})" for v, k in zip(vms, kind, strict=True)],
-        padding=2,
-        fontsize=8.5,
-    )
-    ax.set_yticks(y, steps, fontfamily=MONO, fontsize=8.5)
-    ax.tick_params(axis="y", length=0)
-    ax.set_xlim(0, 2900)
-    ax.set_xticks([0, 1000, 2000])
-    ax.xaxis.grid(True, color=GRID, linewidth=0.6, zorder=0)
-    ax.set_xlabel("batch step duration (s), one run each")
-    ax.legend(loc="lower right", fontsize=8.5, handlelength=1.0)
-    save(fig, "sl-batch")
-
-
 if __name__ == "__main__":
     watermark()
     latency()
     sparkopt()
     ml()
     alerts()
-    batch()
