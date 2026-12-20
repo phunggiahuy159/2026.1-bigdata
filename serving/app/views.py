@@ -18,6 +18,7 @@ def feed_rows(alerts: list[Doc], *, min_score: int = 0, brand: str | None = None
                 "Domain": display_domain(alert["domain"]),
                 "Thương hiệu": alert.get("brand_id") or "",
                 "Điểm": alert["score"],
+                "Nhãn tay": alert.get("manual_label") or "",
                 "Lý do": ", ".join(defang_value(alert["reasons"])),
             }
         )
@@ -25,8 +26,9 @@ def feed_rows(alerts: list[Doc], *, min_score: int = 0, brand: str | None = None
 
 
 def domain_options(domains: list[Doc]) -> dict[str, str]:
-    """Nhãn hiển thị (đã vô hiệu hoá) sang `_id` thật, sắp theo điểm giảm dần."""
-    ordered = sorted(domains, key=lambda d: effective(d)[0], reverse=True)
+    """Nhãn hiển thị (đã vô hiệu hoá) sang `_id` thật: domain gán nhãn tay phishing, rồi
+    suspicious, lên trước; trong mỗi nhóm điểm giảm dần."""
+    ordered = sorted(domains, key=lambda d: (d.get("label_rank", 0), effective(d)[0]), reverse=True)
     return {display_domain(d["_id"]): d["_id"] for d in ordered}
 
 
@@ -43,6 +45,7 @@ def domain_detail(doc: Doc) -> dict:
         "reasons": defang_value(reasons),
         "speed_score": speed.get("score"),
         "batch_score": batch.get("score"),
+        "manual_label": doc.get("manual_label") or "",
         "first_seen": fmt_ts(speed["first_seen_ts"]) if "first_seen_ts" in speed else "",
         "campaign_id": batch.get("campaign_id"),
         "enrichment": defang_value(

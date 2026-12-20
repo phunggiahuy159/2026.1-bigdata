@@ -135,3 +135,25 @@ def test_campaigns_read_only_latest_run_date_largest_first(repo):
 
 def test_campaigns_empty_collection():
     assert MongoRepository(FakeDb(campaigns=FakeCollection([]))).campaigns() == []
+
+
+def test_labelled_first_puts_hand_labelled_alerts_on_top():
+    docs = [
+        {"_id": "new", "domain": "n.com", "score": 90, "alert_ts": 300},
+        {"_id": "sus", "domain": "s.com", "score": 90, "alert_ts": 100, "label_rank": 1},
+        {"_id": "phi", "domain": "p.com", "score": 90, "alert_ts": 50, "label_rank": 2},
+        {"_id": "old", "domain": "o.com", "score": 90, "alert_ts": 10},
+    ]
+    r = MongoRepository(FakeDb(alerts=FakeCollection(docs), domains=FakeCollection([])))
+    assert [a["_id"] for a in r.alerts()] == ["new", "sus", "phi", "old"]
+    assert [a["_id"] for a in r.alerts(labelled_first=True)] == ["phi", "sus", "new", "old"]
+    assert [a["_id"] for a in r.alerts(labelled_first=True, limit=2)] == ["phi", "sus"]
+
+
+def test_domains_include_hand_labelled_ones_outside_the_top():
+    docs = [
+        {"_id": "top.com", "speed": {"score": 99}},
+        {"_id": "lab.com", "speed": {"score": 10}, "label_rank": 2},
+    ]
+    r = MongoRepository(FakeDb(alerts=FakeCollection([]), domains=FakeCollection(docs)))
+    assert {d["_id"] for d in r.domains(limit=1)} == {"top.com", "lab.com"}

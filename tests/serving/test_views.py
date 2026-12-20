@@ -170,3 +170,28 @@ def test_campaign_views_defang_everything():
     assert d["domains"] == ["hxxps://abc[.]example"] and d["shared_ips"] == ["192[.]0[.]2[.]1"]
     assert d["shared_nameservers"] == ["ns[.]abc[.]example"]
     assert campaign_rows([c])[0]["Hạ tầng trung tâm"] == "192[.]0[.]2[.]1"
+
+
+def test_feed_rows_show_hand_label_and_domain_options_put_labelled_first():
+    from serving.app.views import domain_options, feed_rows
+
+    rows = feed_rows(
+        [
+            {
+                "alert_ts": 1,
+                "domain": "a.com",
+                "score": 90,
+                "reasons": [],
+                "manual_label": "phishing",
+            },
+            {"alert_ts": 2, "domain": "b.com", "score": 90, "reasons": []},
+        ]
+    )
+    assert [r["Nhãn tay"] for r in rows] == ["phishing", ""]
+    options = domain_options(
+        [
+            {"_id": "hi.com", "speed": {"score": 99, "reasons": []}},
+            {"_id": "lab.com", "speed": {"score": 40, "reasons": []}, "label_rank": 2},
+        ]
+    )
+    assert list(options.values()) == ["lab.com", "hi.com"]
