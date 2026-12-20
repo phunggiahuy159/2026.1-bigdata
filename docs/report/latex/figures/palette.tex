@@ -14,9 +14,14 @@
 \definecolor{lySilver}{HTML}{E6E9ED}   % lakehouse: silver
 \definecolor{lyGold}{HTML}{F9E8B4}     % lakehouse: gold
 \definecolor{lyNote}{HTML}{6E6E6E}     % grey text for notes
-\definecolor{barA}{HTML}{9DB9D5}       % chart series 1
-\definecolor{barB}{HTML}{2F5F8A}       % chart series 2
-\definecolor{barC}{HTML}{C9D8E8}       % chart series 3
+% Charts. Two categories: blue, orange (checked for colour-vision deficiency, adjacent Delta E 26.6).
+% Ordered series (percentiles): one blue ramp, light to dark (OKLab L 0.81, 0.59, 0.41).
+% Every bar carries its value, so the light steps need no contrast with the page.
+\definecolor{chA}{HTML}{257DE0}        % category 1; middle step of the ramp
+\definecolor{chB}{HTML}{F47230}        % category 2
+\definecolor{chLo}{HTML}{9EC4EF}       % ramp, light
+\definecolor{chHi}{HTML}{164A85}       % ramp, dark
+\definecolor{chGrid}{HTML}{D9D9D9}     % grid lines
 % \figbox{x}{y}{w}{h}{fill}{text}: filled, framed box with centred \scriptsize text.
 \newcommand{\figbox}[6]{%
   \put(#1,#2){\textcolor{#5}{\rule{#3\unitlength}{#4\unitlength}}}%
