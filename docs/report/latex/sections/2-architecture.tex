@@ -125,7 +125,7 @@ Section~\ref{sec:env} gives the sizes of the Spark pods.
 Figure~\ref{fig:dataflow} shows how data moves between the components, and Table~\ref{tab:interactions}
 gives, for each arrow, the interface and the contract that both sides rely on.
 
-\begin{figure}[H]
+\begin{figure}[tb]
 \centering
 \input{figures/dataflow}
 \caption{Data flow of ScamRadar VN. Arrows are data movement; every Spark job is a \texttt{SparkApplication} created by the Spark Operator. Airflow starts the batch jobs; Prometheus scrapes the collector, the Spark drivers and the Kafka exporter.}\label{fig:dataflow}

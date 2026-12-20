@@ -1,39 +1,56 @@
 % Data-flow and interaction diagram drawn with the LaTeX picture environment (no tikz available).
+% Sources: ingestion/kafka/topics.yaml (topics, partitions), ingestion/k8s/collect-schedule.yaml (window),
+% Makefile SED_KAFKA/SED_TOPICS and docs/deploy/multinode.md (3 brokers), jobs/stream_detect/job.py (ct.scored).
 \setlength{\unitlength}{1mm}
-\newcommand{\nbox}[5]{\put(#1,#2){\framebox(#3,#4){\begin{minipage}{#3\unitlength}\centering\scriptsize #5\end{minipage}}}}
-\begin{picture}(160,108)(0,6)
-% sources
-\nbox{0}{100}{24}{10}{CT logs\\(public)}
-\nbox{32}{100}{40}{10}{certstream-server-rust\\(ns ingestion)}
-\nbox{80}{100}{30}{10}{collector\\(01:00--07:00 VN)}
-\put(24,105){\vector(1,0){8}}
-\put(72,105){\vector(1,0){8}}
-% Kafka
-\nbox{0}{76}{160}{14}{\textbf{Kafka} (Strimzi, KRaft, 1 broker): \texttt{ct.raw} (6 partitions, key sha256) \quad \texttt{ct.dlq} (6) \quad \texttt{alerts.v1} (3, key eTLD+1)}
-\put(95,100){\vector(0,-1){10}}
-% speed layer
-\nbox{0}{56}{46}{12}{\textbf{stream\_bronze}\\ct.raw $\to$ Iceberg; bad rows $\to$ ct.dlq}
-\nbox{56}{56}{56}{12}{\textbf{stream\_detect}\\score 0--100 + reasons $\to$ alerts.v1, MongoDB, Redis}
-\nbox{118}{56}{42}{12}{enrichment (DNS, ASN)\\batch, reads alerts.v1}
-\put(10,76){\vector(0,-1){8}}
-\put(40,68){\vector(0,1){8}}
-\put(66,76){\vector(0,-1){8}}
-\put(92,68){\vector(0,1){8}}
-\put(139,76){\vector(0,-1){8}}
+\begin{picture}(160,88)(0,10)
+% top row: enrichment, source and ingestion
+\figbox{0}{87}{40}{11}{lyBatch}{\textbf{enrichment}: DNS, ASN\\ reads \texttt{alerts.v1}\\ writes \texttt{silver.enrichment}}
+\figbox{44}{87}{18}{11}{lySource}{CT logs\\ (public)}
+\figbox{66}{87}{38}{11}{lyIngest}{\texttt{certstream-server-rust}\\ (namespace \texttt{ingestion})}
+\figbox{108}{87}{32}{11}{lyIngest}{\textbf{collector}\\ 01:00--07:00 VN\\ (two CronJobs)}
+\put(62,92.5){\vector(1,0){4}}
+\put(104,92.5){\vector(1,0){4}}
+% Kafka band with one box per topic
+\figfill{0}{60}{160}{24}{lyKafka}
+\put(0,60){\framebox(160,24){}}
+\put(20,75.6){\parbox[b]{88\unitlength}{\scriptsize\raggedright\textbf{Kafka} (Strimzi, KRaft): 1 broker on kind; on the VM cluster\\
+  3 brokers, replication factor 3, \texttt{min.insync.replicas} 2}}
+\figbox{2}{62}{28}{11}{white}{\texttt{alerts.v1}\\ 3 partitions,\\ key eTLD+1}
+\figbox{36}{62}{30}{11}{white}{\texttt{ct.scored}\\ 6 partitions,\\ key eTLD+1}
+\figbox{72}{62}{48}{11}{white}{\texttt{ct.raw}\\ 6 partitions, key SHA-256}
+\figbox{126}{62}{32}{11}{white}{\texttt{ct.dlq}\\ 6 partitions}
+\put(114,87){\vector(0,-1){14}}
+\put(140,92.5){\line(1,0){6}}
+\put(146,92.5){\vector(0,-1){19.5}}
+\put(16,73){\vector(0,1){14}}
+% streaming jobs
+\figbox{0}{40}{96}{15}{lySpeed}{\textbf{stream\_detect}\\
+  score query: \texttt{ct.raw} $\to$ \texttt{ct.scored}, once per name\\
+  alerts (append), counts (update) and totals (complete) read \texttt{ct.scored}\\
+  and write \texttt{alerts.v1}, MongoDB and Redis}
+\figbox{102}{40}{58}{15}{lySpeed}{\textbf{stream\_bronze}\\ \texttt{ct.raw} $\to$ Iceberg bronze, exactly-once;\\
+  invalid rows $\to$ \texttt{ct.dlq}}
+\put(80,62){\vector(0,-1){7}}
+\put(44,55){\vector(0,1){7}}
+\put(58,62){\vector(0,-1){7}}
+\put(16,55){\vector(0,1){7}}
+\put(110,62){\vector(0,-1){7}}
+\put(146,55){\vector(0,1){7}}
 % stores
-\nbox{0}{34}{60}{12}{\textbf{Iceberg on MinIO}\\catalog Lakekeeper; bronze, silver, gold}
-\nbox{68}{34}{30}{12}{\textbf{MongoDB}\\scamradar}
-\nbox{104}{34}{26}{12}{\textbf{Redis}\\counters, top-k}
-\put(23,56){\vector(0,-1){10}}
-\put(84,56){\vector(0,-1){10}}
-\put(108,56){\vector(0,-1){10}}
+\figbox{6}{25}{28}{10}{lyStore}{\textbf{Redis}\\ counters, top-k}
+\figbox{42}{25}{42}{10}{lyStore}{\textbf{MongoDB} \texttt{scamradar}\\ \texttt{domains}, \texttt{alerts}, \texttt{campaigns}}
+\figbox{102}{25}{58}{10}{lyStore}{\textbf{Iceberg on MinIO}\\ catalog Lakekeeper; bronze, silver, gold}
+\put(20,40){\vector(0,-1){5}}
+\put(60,40){\vector(0,-1){5}}
+\put(131,40){\vector(0,-1){5}}
 % batch and serving
-\nbox{0}{10}{60}{12}{\textbf{Batch layer} (Spark)\\silver, features, gold, graph, ML}
-\nbox{84}{10}{46}{12}{\textbf{Streamlit}\\serving}
-\put(15,34){\vector(0,-1){12}}
-\put(45,22){\vector(0,1){12}}
-\put(60,16){\line(1,0){12}}
-\put(72,16){\vector(0,1){18}}
-\put(90,22){\vector(0,1){12}}
-\put(117,22){\vector(0,1){12}}
+\figbox{6}{10}{78}{10}{lyServe}{\textbf{Streamlit} (serving)\\ reads MongoDB and Redis only}
+\figbox{102}{10}{58}{10}{lyBatch}{\textbf{Batch layer} (Spark)\\ silver, features, gold, graph, ML}
+\put(20,25){\vector(0,-1){5}}
+\put(60,25){\vector(0,-1){5}}
+\put(115,25){\vector(0,-1){5}}
+\put(147,20){\vector(0,1){5}}
+\put(102,15){\line(-1,0){10}}
+\put(92,15){\line(0,1){15}}
+\put(92,30){\vector(-1,0){8}}
 \end{picture}
