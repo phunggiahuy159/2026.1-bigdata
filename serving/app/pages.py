@@ -41,9 +41,15 @@ def feed_page() -> None:
     left, right = st.columns(2)
     min_score = left.slider("Điểm tối thiểu", 0, 100, 50)
     brand = right.selectbox("Thương hiệu", ["(tất cả)", *brands])
+    labelled_first = st.checkbox(
+        "Đưa domain đã gán nhãn tay (phishing, rồi suspicious) lên đầu", value=True
+    )
     alerts = load(
         lambda repo: repo.alerts(
-            min_score=min_score, brand=None if brand == "(tất cả)" else brand, limit=FEED_LIMIT
+            min_score=min_score,
+            brand=None if brand == "(tất cả)" else brand,
+            limit=FEED_LIMIT,
+            labelled_first=labelled_first,
         )
     )
     rows = feed_rows(alerts)
@@ -121,6 +127,7 @@ def domain_page() -> None:
     )
     # st.text, không phải st.write: markdown có thể tự biến chuỗi giống URL thành link bấm được
     st.text(f"Thương hiệu: {detail['brand'] or 'không rõ'}")
+    st.text(f"Nhãn tay: {detail['manual_label'] or 'chưa gán'}")
     st.text("Lý do: " + ", ".join(detail["reasons"]))
     st.text(f"Thấy lần đầu (UTC): {detail['first_seen'] or 'không rõ'}")
     st.text(f"Chiến dịch: {detail['campaign_id'] or 'không thuộc chiến dịch nào'}")

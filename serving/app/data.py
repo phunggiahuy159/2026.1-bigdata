@@ -21,9 +21,15 @@ class Repository(Protocol):
     source: str
 
     def alerts(
-        self, *, min_score: int = 0, brand: str | None = None, limit: int = 200
+        self,
+        *,
+        min_score: int = 0,
+        brand: str | None = None,
+        limit: int = 200,
+        labelled_first: bool = False,
     ) -> list[Doc]:
-        """Cảnh báo mới nhất trước, lọc theo điểm tối thiểu và thương hiệu."""
+        """Cảnh báo mới nhất trước, lọc theo điểm tối thiểu và thương hiệu. `labelled_first`:
+        domain đã gán nhãn tay phishing, rồi suspicious, lên trước (xem `rank_labelled`)."""
         ...
 
     def alert(self, alert_id: str) -> Doc | None: ...
@@ -48,14 +54,20 @@ class SampleRepository:
         return json.loads((self.directory / f"{name}.json").read_text(encoding="utf-8"))
 
     def alerts(
-        self, *, min_score: int = 0, brand: str | None = None, limit: int = 200
+        self,
+        *,
+        min_score: int = 0,
+        brand: str | None = None,
+        limit: int = 200,
+        labelled_first: bool = False,
     ) -> list[Doc]:
         rows = [
             a
             for a in self._load("alerts")
             if a["score"] >= min_score and (brand is None or a.get("brand_id") == brand)
         ]
-        return sorted(rows, key=lambda a: a["alert_ts"], reverse=True)[:limit]
+        rows = sorted(rows, key=lambda a: a["alert_ts"], reverse=True)
+        return (rank_labelled(rows) if labelled_first else rows)[:limit]
 
     def alert(self, alert_id: str) -> Doc | None:
         return next((a for a in self._load("alerts") if a["_id"] == alert_id), None)
@@ -89,12 +101,21 @@ class MongoRepository:
         return cls(client.get_default_database(default="scamradar"))
 
     def alerts(
-        self, *, min_score: int = 0, brand: str | None = None, limit: int = 200
+        self,
+        *,
+        min_score: int = 0,
+        brand: str | None = None,
+        limit: int = 200,
+        labelled_first: bool = False,
     ) -> list[Doc]:
         query: dict = {"score": {"$gte": min_score}}
         if brand:
             query["brand_id"] = brand
-        return list(self._db["alerts"].find(query).sort("alert_ts", -1).limit(limit))
+        newest = list(self._db["alerts"].find(query).sort("alert_ts", -1).limit(limit))
+        if not labelled_first:
+            return newest
+        labelled = self._db["alerts"].find({**query, "label_rank": {"$gte": 1}})
+        return rank_labelled([*labelled.sort("alert_ts", -1).limit(limit), *newest])[:limit]
 
     def alert(self, alert_id: str) -> Doc | None:
         return self._db["alerts"].find_one({"_id": alert_id})
@@ -103,7 +124,10 @@ class MongoRepository:
         return sorted(b for b in self._db["alerts"].distinct("brand_id") if b)
 
     def domains(self, *, limit: int = 500) -> list[Doc]:
-        return list(self._db["domains"].find({}).sort("speed.score", -1).limit(limit))
+        """Điểm speed cao nhất, cộng các domain đã gán nhãn tay phishing hay suspicious."""
+        top = list(self._db["domains"].find({}).sort("speed.score", -1).limit(limit))
+        labelled = self._db["domains"].find({"label_rank": {"$gte": 1}})
+        return list({d["_id"]: d for d in [*labelled.limit(limit), *top]}.values())
 
     def domain(self, domain_id: str) -> Doc | None:
         return self._db["domains"].find_one({"_id": domain_id})
@@ -117,6 +141,13 @@ class MongoRepository:
             return []
         cursor = self._db["campaigns"].find({"run_date": top["run_date"]})
         return list(cursor.sort("domain_count", -1).limit(limit))
+
+
+def rank_labelled(rows: list[Doc]) -> list[Doc]:
+    """Bỏ trùng theo `_id`, rồi xếp theo `label_rank` (phishing 2, suspicious 1, còn lại 0) và
+    mới nhất trước. `label_rank` do labeling/push_labels.py ghi từ data/labels/manual_labels.csv."""
+    unique = {r["_id"]: r for r in rows}.values()
+    return sorted(unique, key=lambda r: (r.get("label_rank", 0), r["alert_ts"]), reverse=True)
 
 
 def latest_campaigns(rows: list[Doc]) -> list[Doc]:
