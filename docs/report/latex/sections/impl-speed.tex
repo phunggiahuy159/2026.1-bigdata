@@ -3,25 +3,24 @@
 \subsubsection{Speed layer (P3)}
 \label{sec:speed}
 
-\path{jobs/stream_detect/} scores every certificate name from \texttt{ct.raw} with \path{libs/scamradar_core/} and
+\path{stream_detect} scores every certificate name from \texttt{ct.raw} with the shared scoring library and
 alerts when a registered domain is new or its score rises, to Kafka \texttt{alerts.v1}, MongoDB (\texttt{alerts} and
-the \texttt{speed} block of \texttt{domains}) and Redis, which also gets per-brand counts. The base manifest
-(\path{deploy/spark/stream-detect.yaml}, lines 70--71) has one executor of one core.
+the \texttt{speed} block of \texttt{domains}) and Redis, which also gets per-brand counts. The base manifest has one executor of one core.
 
 \paragraph{Pipeline.}
 \label{sec:speed-pipeline}
-Each step is a DataFrame-to-DataFrame function in \path{jobs/stream_detect/transform.py}, tested on a local
+Each step is a DataFrame-to-DataFrame function, tested on a local
 SparkSession: \texttt{parse\_ct\_raw} parses with an explicit schema and takes the event time from \texttt{seen\_ts};
 \texttt{dedupe\_certs} calls \texttt{withWatermark} \emph{before} \texttt{dropDuplicates\allowbreak WithinWatermark}
 on \texttt{sha256}, so state keeps only keys inside the window; \texttt{explode\_names} yields one cleaned host name per
 row; \texttt{score\_names} applies a Python UDF calling \path{Scorer.score} and keeps scores of at least
 \texttt{MIN\_SCORE} (40 in the manifest). Since pull request \#84 this query runs once and writes to
-\texttt{ct.scored}, which the three queries below read. The driver broadcasts \path{data/reference/brands.yaml} as
+\texttt{ct.scored}, which the three queries below read. The driver broadcasts the brand list as
 \emph{text} and each Python worker builds its \texttt{Scorer} once; the row-at-a-time UDF is the main cost of the job.
 
 \paragraph{State per registered domain.}
 \label{sec:speed-state}
-The stateful step (\texttt{applyInPandas\allowbreak WithState} in \path{state.py}) keeps \texttt{(first\_seen\_ts, cert\_count, last\_alert\_score)}
+The stateful step (\texttt{applyInPandas\allowbreak WithState}) keeps \texttt{(first\_seen\_ts, cert\_count, last\_alert\_score)}
 per registered domain and emits \texttt{new\_domain} for a domain without state, or \texttt{score\_increase} if the best
 new score beats that of the last alert. The alert timestamp is the \texttt{seen\_ts} of the triggering certificate, so
 a replay yields the same alert and identifier; state times out after 24 hours of event time
@@ -29,7 +28,7 @@ a replay yields the same alert and identifier; state times out after 24 hours of
 
 \paragraph{Three output modes.}
 \label{sec:speed-modes}
-Each query has its own checkpoint (\path{s3a://checkpoints/stream_detect/}) and mode (Lesson~3): \emph{alerts} append
+Each query has its own checkpoint and mode (Lesson~3): \emph{alerts} append
 to \texttt{alerts.v1}, MongoDB and Redis (\texttt{foreachBatch}); \emph{counts per brand and minute} update Redis
 \texttt{cnt:\{brand\}:\{minute\}} with absolute values; \emph{totals per brand and hour} (complete mode,
 \texttt{ENABLE\_TOTALS=1}) print the top 10 to the driver log, as the contract has no storage for them. Totals hold
@@ -39,7 +38,7 @@ one-site run (Section~\ref{sec:onesite}).
 
 \paragraph{Sinks and idempotence.}
 \label{sec:speed-sinks}
-\texttt{process\_alerts\_batch} (\path{sink.py}) makes every write of a replayed batch harmless. \texttt{alerts.v1} is
+\texttt{process\_alerts\_batch} makes every write of a replayed batch harmless. \texttt{alerts.v1} is
 keyed by registered domain (at-least-once; readers deduplicate on \texttt{(domain, alert\_ts)}). MongoDB
 \texttt{alerts} uses \texttt{replace\_one} with \texttt{upsert=True}, an \texttt{\_id} from domain and alert time, and a
 BSON creation date for the 30-day TTL index~\cite{mongodb-ttl}; \texttt{domains} uses an update pipeline that replaces the \texttt{speed}
@@ -49,7 +48,7 @@ in \texttt{foreachPartition} on the executors.
 
 \paragraph{Experiment: watermark of 1, 5 and 15 minutes.}
 \label{sec:speed-watermark}
-\path{jobs/stream_detect/bench/watermark.py} replayed the first 1{,}300{,}000 records of \texttt{ct.raw} (23.7 minutes
+A benchmark script replayed the first 1{,}300{,}000 records of \texttt{ct.raw} (23.7 minutes
 of event time) locally on two cores, in 651 micro-batches of 2{,}000 records, through the deduplication and a
 one-minute window count in append mode, with lateness \emph{injected}: 5\% of the records (fixed seed) delayed by a
 uniform 0--20 minutes (Table~\ref{tab:speed-watermark}, from \texttt{StreamingQueryProgress}; the emit lag is accurate
@@ -61,7 +60,7 @@ not written to \texttt{ct.dlq}.
 \begin{table}[H]
 \centering
 \small
-\caption{Watermark experiment; WM = watermark, Lag = emit lag, State rows and MB are maxima (\protect\path{docs/benchmarks/streaming.md}); lateness injected, not observed.}
+\caption{Watermark experiment; WM = watermark, Lag = emit lag, State rows and MB are maxima; lateness injected, not observed.}
 \label{tab:speed-watermark}
 \begin{tabular}{@{}rrrrrrr@{}}
 \toprule
@@ -76,7 +75,7 @@ WM & Dropped & \% & Windows & Lag p50/p95 (s) & State rows & State MB \\
 
 \paragraph{Experiment: end-to-end latency.}
 \label{sec:speed-latency}
-\path{jobs/stream_detect/bench/latency.py} replayed real \texttt{ct.raw} records at a fixed rate into a test topic with
+A benchmark script replayed real \texttt{ct.raw} records at a fixed rate into a test topic with
 \texttt{MIN\_SCORE} 0, so every new domain alerts, with the production job paused and separate MongoDB collections and
 Redis database; latency is the difference of the Kafka timestamps of certificate and alert, joined on \texttt{sha256}
 (Table~\ref{tab:speed-latency}, Figure~\ref{fig:latency}). Run C, the best case, is close to the 10-second trigger plus
@@ -89,7 +88,7 @@ scored once) and \#85.
 \begin{table}[H]
 \centering
 \small
-\caption{End-to-end latency, certificate to alert (\protect\path{docs/benchmarks/streaming.md}). One executor core.}
+\caption{End-to-end latency, certificate to alert. One executor core.}
 \label{tab:speed-latency}
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
@@ -113,9 +112,8 @@ grows with the input rate; at 100 certificates/s batches outlast the trigger, so
 
 \paragraph{Testing.}
 \label{sec:speed-tests}
-\path{tests/stream_detect/} holds 28 tests (transforms, the pre-filter, state with a fake state, sinks with fake
+The streaming job has 28 tests (transforms, the pre-filter, state with a fake state, sinks with fake
 clients, whole queries over a file source with \texttt{availableNow}, the latency script, manifest--image agreement);
-the scoring library has 126 in
-\path{tests/scamradar_core/}. Recovery of this job rests on these unit-tested idempotent sinks (Lesson~3).
+the scoring library has 126. Recovery of this job rests on these unit-tested idempotent sinks (Lesson~3).
 
 \endgroup

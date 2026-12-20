@@ -4,8 +4,7 @@
 \textbf{Context and background.} The P5 jobs run inside the shared Spark image and write to MongoDB, where
 the speed layer (P3) writes too, so the same \path{domains} document has two writers. The batch scorer is a
 PySpark job whose image, Python version and memory limits are fixed by other people. Numbers below come from
-\path{docs/benchmarks/ml.md}, \path{docs/lessons/05-system-integration.md} and the job logs on the
-\texttt{bigd} cluster (December 2026).
+the job logs on the \texttt{bigd} cluster (December 2026).
 
 \textbf{Challenges encountered.} (1) The image runs Python 3.10 and the repository 3.11, so \texttt{datetime.UTC}
 passed local tests and would have failed only on the cluster (Lesson~2). (2) Two writers
@@ -13,7 +12,7 @@ on one MongoDB document: replacing whole documents, or an old run finishing late
 fields or a newer score. (3) The \texttt{batch-ml-train} driver, which fits three CrossValidator models in one
 process, ended \texttt{OOMKilled} (exit 137) twice with no Python or Spark exception. (4) \texttt{docker build}
 for the dashboard failed with \texttt{"/serving/app": not found} because the root \path{.dockerignore} (owned
-by P1) excludes \path{serving/}.
+by P1) excludes the dashboard code.
 
 \textbf{System impact.} Each problem blocks an integration point rather than an algorithm: the batch scores
 reach the dashboard only if the job starts on the image, writes without destroying speed data, and survives
@@ -44,15 +43,14 @@ is fragile.
 \texttt{bigd/spark:3.5.9-p5ml} from the same Dockerfile. (2) Put the merge rule in the contract: each layer
 \texttt{\$set}s its whole block, and the ``newer wins'' test sits inside one aggregation-pipeline update with
 filter \texttt{\{\_id\}} only. (3) Keep the driver heap at 1 g and raise \texttt{memoryOverhead} from 384m to
-768m (\path{jobs/batch_ml/k8s/batch-ml.yaml}). (4) Use BuildKit's per-Dockerfile ignore file
-\path{serving/Dockerfile.dockerignore}.
+768m. (4) Use BuildKit's per-Dockerfile ignore file for the
+dashboard image.
 
-\textbf{Implementation.} \path{jobs/batch_ml/score.py} (\texttt{batch\_update}, lines 65--80) builds the update
-pipeline, and \texttt{write\_partition} writes from the executors with pymongo (\texttt{foreachPartition}), so
+\textbf{Implementation.} The batch scorer (\texttt{batch\_update}) builds the update
+pipeline, and \texttt{write\_\allowbreak partition} writes from the executors with pymongo (\texttt{foreachPartition}), so
 nothing is collected to the driver. The dashboard computes the effective score at read time (batch if present,
-else speed) in \path{serving/app/data.py} (\texttt{effective}, line 144) and shows both scores side by side
-(\texttt{merge\_page} in \path{serving/app/pages.py}, line 115). The dashboard image runs as user 10002
-(\path{serving/Dockerfile}, line 11).
+else speed) in the dashboard's data layer (\texttt{effective}) and shows both scores side by side
+(\texttt{merge\_page}). The dashboard image runs as user 10002.
 
 \textbf{Metrics and results.} With the tag \texttt{3.5.9-p5ml}, labelling, training and scoring ran on the
 cluster (label counts and scores in Section~\ref{sec:ml}). After two \texttt{OOMKilled} pods, the third training
@@ -63,10 +61,10 @@ score floor. The dashboard image is 843~MB (mostly pandas and pyarrow pulled in 
 \textbf{Service discovery, error handling, circuit breaker and load balancing.} Inside the cluster the
 dashboard and the jobs find MongoDB through a connection URI held in a Secret (\texttt{MONGODB\_URI}), and Spark
 finds MinIO and the catalog through Kubernetes service names (\path{minio.minio.svc}; Section~\ref{sec:env}), not
-through addresses written in code. The Safe Browsing client (\path{labeling/safebrowsing.py}) retries on
+through addresses written in code. The Safe Browsing client retries on
 network errors and on HTTP 429, 500, 502, 503 and 504 (up to 3 retries, waits of $2^{n}$ seconds, lines 23 and
 113--119), and the dashboard shows an error by exception class instead of crashing. In place of a circuit breaker,
-the retry limit and the 3-second MongoDB connection timeout (\path{serving/app/data.py}, line 85) bound each call.
+the retry limit and the 3-second MongoDB connection timeout bound each call.
 Load is spread by Kafka partitions (six for \texttt{ct.raw}, so up to six tasks read in parallel); the dashboard runs
 as a single replica and each Spark job ran with one executor, because the machine is shared and small.
 

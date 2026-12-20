@@ -4,7 +4,7 @@
 
 Figure~\ref{fig:lakehouse} shows the tables, their partitioning, writer jobs and write modes, and the Airflow DAG.
 Every job is a one-shot SparkApplication (driver 1\,GB, exactly one 1\,GB executor) that takes a date range, reads by
-day partition and is safe to re-run. Numbers come from \path{docs/benchmarks/batch.md}; suspicious domains appear only
+day partition and is safe to re-run. Suspicious domains appear only
 defanged (\texttt{hxxps://abc[.]com}), and none was opened.
 
 \begin{figure}[tb]
@@ -16,11 +16,11 @@ Spark.}\label{fig:lakehouse}
 \end{figure}
 
 \paragraph{Silver, features and gold.}
-\path{jobs/batch_silver/} explodes the names of each bronze row, normalises them to ASCII (IDNA), keeps valid fully
+The \path{batch_silver} job explodes the names of each bronze row, normalises them to ASCII (IDNA), keeps valid fully
 qualified names and adds the registered domain (eTLD+1); a precertificate and its final certificate become one row per
 \texttt{(cert\_key, fqdn)}, merged with \texttt{MERGE INTO} by that key, not by date (Lesson~2). To fit 1\,GB the job
 accepts \texttt{-{}-hours H0-H1} (fractions allowed, e.g., \texttt{6-6.25}) and filters bronze on \texttt{seen\_ts}, so
-day-partition pruning applies. \path{jobs/batch_features/} builds one row per registered domain and day with
+day-partition pruning applies. The \path{batch_features} job builds one row per registered domain and day with
 \texttt{rangeBetween} windows of 1 hour, 24 hours and 7 days, \texttt{lag}, \texttt{max\_by},
 \texttt{approx\_count\_distinct}, a Python UDF calling \texttt{scamradar\_core} once per registered domain (at most 50
 subdomains) and a rank of candidate brands. The gold step computes \path{gold.domain_history} only from rows with
@@ -84,10 +84,10 @@ VMs.}\label{fig:batch-times}
 \end{figure}
 
 \paragraph{Spark optimisation benchmark.}
-\path{jobs/batch_maintenance/benchmark.py} compares four techniques on synthetic data (3\,million certificates,
+A benchmark script compares four techniques on synthetic data (3\,million certificates,
 600,000 domains, 14 days) with \texttt{local[2]}, adaptive query execution (AQE) off and 32 shuffle partitions, so only
 the technique changes the plan; each configuration runs three times after a warm-up (Lesson~6), and we report the
-median, the shuffle write and \texttt{explain("formatted")} (plans in \path{docs/benchmarks/batch.md}). The broadcast
+median, the shuffle write and \texttt{explain("formatted")}. The broadcast
 plan has one \texttt{BroadcastExchange} of the table of about 4,000 rows (which must stay small under the 1\,GB limit)
 instead of an \texttt{Exchange} and a \texttt{Sort} on each side; the bucketed join uses the layout of
 \path{silver.cert_domains} and \path{gold.domain_history} and leaves no \texttt{Exchange} below the join (Lesson~4);
@@ -115,7 +115,7 @@ Caching       & no cache (recomputed per action) & 6.83 & 6.72--7.12 & 109.9\\
 \end{table}
 
 \paragraph{Campaigns with GraphFrames.}
-\path{jobs/batch_graph/transforms.py} uses GraphFrames~\cite{graphframes}. It links domains to infrastructure nodes (name server, IP and ASN from
+The \path{batch_graph} job uses GraphFrames~\cite{graphframes}. It links domains to infrastructure nodes (name server, IP and ASN from
 \path{silver.enrichment}), prunes nodes of degree below 2 or above 50 so that shared hosting does not merge unrelated
 domains, and runs \texttt{connectedComponents()} (with a checkpoint that cuts the lineage) and \texttt{pageRank}. A
 campaign identifier is the first 16 hex digits of the SHA-256 of the smallest domain, stable between runs, and
@@ -127,7 +127,7 @@ the same first-seen day. On 12 December the largest of the 74 campaigns were \te
 being mostly false positives of short brand keywords.
 
 \paragraph{Orchestration: Airflow DAG \texttt{scamradar\_daily}.}
-\path{orchestration/dags/scamradar_daily.py} processes the previous UTC day after the collector window. Each task
+The DAG processes the previous UTC day after the collector window. Each task
 creates one SparkApplication with the \texttt{sparkConf} of the job manifests, waits, and deletes it in a
 \texttt{finally} block; the prefix \texttt{daily-} keeps it from deleting another member's application. Before every
 step and while waiting it reads \texttt{MemAvailable} and below 8,192\,MB deletes the application and fails the run. A

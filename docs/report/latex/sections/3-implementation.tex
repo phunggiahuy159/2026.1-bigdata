@@ -1,11 +1,11 @@
 \subsection{Source code with documentation}
 \label{sec:source}
-All code is in the public repository named on the title page (Table~\ref{tab:layers}): eight Spark jobs under
-\path{jobs/} (\path{stream_bronze}, \path{stream_detect} and six batch jobs), the scoring library
-\path{libs/scamradar_core/} shared by the speed and batch layers, data contracts with a README each in
-\path{contracts/}, tests under \path{tests/}, deployment in \path{deploy/} and measurements in \path{docs/benchmarks/}.
-READMEs in the repository root, \path{deploy/}, \path{serving/}, \path{labeling/} and four job folders explain how to
-build, run and test each part, and \path{docs/lessons/} holds the long form of the eleven lessons. The parts below follow roles P2 to P5; the platform work of P1 is in Sections~\ref{sec:env} and~\ref{sec:deploy}.
+All code is in the public repository named on the title page. Table~\ref{tab:layers} maps each component to its
+directory, Appendix~\ref{app:spark-checklist} gives line-level evidence for the Spark checklist, and the raw
+measurements and logs are in \path{docs/benchmarks/}. The repository holds eight Spark jobs (\path{stream_bronze},
+\path{stream_detect} and six batch jobs), a scoring library shared by the speed and batch layers, data contracts,
+tests and deployment files; READMEs explain how to build, run and test each part, and a longer version of each of
+the eleven lessons is kept next to the code. The parts below follow roles P2 to P5; the platform work of P1 is in Sections~\ref{sec:env} and~\ref{sec:deploy}.
 
 \input{sections/impl-ingestion}
 \input{sections/impl-speed}
@@ -20,28 +20,28 @@ shared server of Section~\ref{sec:arch-overall} (Linux kernel 7.0, Docker 29.9) 
 cluster \texttt{bigd} (Kubernetes v1.37.0, node \texttt{bigd-control-plane}). The server also hosts an
 unrelated project, so the team reserves 4~GiB for the operating system and kind and budgets the remaining 26~GiB
 (Table~\ref{tab:budget}). The host kernel matters: MongoDB 8.3.13 refuses to start on kernels 6.19 and newer
-(MongoDB ticket SERVER-121912), so the cluster runs 8.3.18 (\path{deploy/mongodb/values.yaml}).
+(MongoDB ticket SERVER-121912), so the cluster runs 8.3.18.
 
-\paragraph{Namespaces and storage.} Each service has its own namespace (\path{deploy/namespaces.yaml}) with volume
+\paragraph{Namespaces and storage.} Each service has its own namespace with volume
 sizes that are upper bounds, not reservations: \texttt{kafka} 60~GiB, \texttt{minio} 150~GiB, \texttt{iceberg} 5~GiB,
 \texttt{data} 20~GiB for MongoDB and 2~GiB for Redis, \texttt{monitoring} \texttt{emptyDir}s of 2~GiB and 256~MiB;
 Airflow has 0 replicas by default. Every persistent volume is a static hostPath volume (StorageClass
-\texttt{bigd-data}, policy \texttt{Retain}) in \path{~/bigd/data}, mounted into the kind node as \path{/bigd-data}, so
+\texttt{bigd-data}, policy \texttt{Retain}) in a server directory that is mounted into the kind node, so
 data survive deleting a pod or the cluster. With 65~GB free (86\% used), retention follows measurements: at about
 287~bytes per certificate and 320 certificates/s, 48 hours of \path{ct.raw} would need about 15~GB, so the topic is
 also capped by bytes (Section~\ref{sec:ingestion}).
 
 \paragraph{Secrets and configuration.} \path{.env} (ignored by git, mode 0600) holds the passwords. \texttt{make
-secrets} (\path{deploy/scripts/create-secrets.sh}) refuses empty and \texttt{changeme-} values, never overwrites a
+secrets} refuses empty and \texttt{changeme-} values, never overwrites a
 Secret and never passes a value as a process argument; it creates one Secret per service in its namespace, including
 \texttt{mongodb-app} for the user \texttt{scamradar\_app} with read/write on \texttt{scamradar} only, and applications
 read them as environment variables. MinIO uses its root credentials.
 
 \paragraph{Spark image and configuration.} All jobs use one image, \texttt{bigd/spark:3.5.9-2}, built on the official
-Apache Spark 3.5.9 image (Scala 2.12, Java 17, Python 3.10) to match \texttt{pyspark} 3.5.9 in \path{uv.lock}, with jars
-pinned by SHA-256 (\path{docker/spark/jars.txt}): Iceberg runtime and AWS bundle 1.10.1, Kafka connector 3.5.9
+Apache Spark 3.5.9 image (Scala 2.12, Java 17, Python 3.10) to match \texttt{pyspark} 3.5.9 in the Python lock file, with jars
+pinned by SHA-256: Iceberg runtime and AWS bundle 1.10.1, Kafka connector 3.5.9
 (kafka-clients 3.4.1), hadoop-aws 3.3.4 with AWS SDK bundle 1.12.262, and GraphFrames 0.12.3. In cluster mode a
-ConfigMap replaces \path{/opt/spark/conf}, so a \path{spark-defaults.conf} in the image is ignored (the first smoke test
+ConfigMap replaces the Spark configuration directory, so a \path{spark-defaults.conf} in the image is ignored (the first smoke test
 failed with ``iceberg is not a valid Spark SQL Data Source'', Lesson~7); every \texttt{SparkApplication} therefore sets
 in its \texttt{sparkConf} the REST catalog \texttt{lakekeeper}
 (\path{http://iceberg-catalog-lakekeeper.iceberg.svc:8181/catalog}, warehouse \texttt{bigd}), \texttt{S3FileIO}, S3A at
@@ -87,7 +87,7 @@ Collector, \texttt{certstream-server} & 128 MiB and 256 MiB & about 37 MiB and 2
 Ubuntu Server on two Windows laptops, each VM with about 4.9~GB of RAM and now 4~vCPU (the serving VM had 2~vCPU in the
 measurements of the afternoon of 19 December and was raised to 4 that evening, after Hyper-V was turned off on its
 laptop). Tailscale joins the nodes, labels set the roles (Table~\ref{tab:vmroles}, Figure~\ref{fig:topology}), and
-\texttt{PROFILE=lite} lowers every request so that one VM fits in about 4.9~GB (\path{tests/deploy/test_lite.py}).
+\texttt{PROFILE=lite} lowers every request so that one VM fits in about 4.9~GB.
 \texttt{make vm-load} pipes \texttt{docker save} over SSH into \texttt{k3s ctr import}; through the Tailscale relay
 this ran at 0.17~MB/s, so the Spark image was copied VM to VM over the local area network (LAN) (1.1~GB in 91~s, checksum verified) after a
 first piped attempt was truncated.
@@ -144,7 +144,7 @@ Run & Score query & Alerts; latency p50 / p95 / max\\
 \paragraph{Test and CI environment.} Unit tests run Spark locally and need Java~17. After the default JDK of the
 GitHub runner changed to a newer release, every Spark test failed with \texttt{UnsupportedOperationException:
 getSubject is not supported}; the CI workflow now installs Temurin 17 with \texttt{actions/setup-java} pinned by
-commit SHA (\path{.github/workflows/ci.yml}).
+commit SHA.
 \endgroup
 
 \subsection{Deployment strategy and monitoring setup}
@@ -160,7 +160,7 @@ be announced to the team.
 
 \begin{table}[tb]
 \centering\small
-\caption{Deployment order (\protect\path{deploy/README.md}).}\label{tab:order}
+\caption{Deployment order.}\label{tab:order}
 \begin{tabularx}{\textwidth}{@{}r>{\raggedright\arraybackslash}p{8.6cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
 \# & Command (\texttt{make}) & Result\\
@@ -171,7 +171,7 @@ be announced to the team.
 10--11 & \texttt{build-collector load-collector deploy-certstream-server deploy-collector deploy-collect-schedule} & ingestion and the 01:00--07:00 schedule\\
 12--13 & \texttt{deploy-stream-bronze secrets-stream-detect deploy-stream-detect} & the two streaming jobs\\
 14 & \texttt{-f serving/Makefile build-serving load-serving deploy-serving} & Streamlit\\
-15 & (batch manifests in \path{jobs/*/k8s/}) & batch jobs, run by the DAG\\
+15 & (one manifest per batch job) & batch jobs, run by the DAG\\
 16--17 & \texttt{deploy-monitoring}, \texttt{airflow-up} & Prometheus, Grafana; Airflow on demand\\
 \bottomrule
 \end{tabularx}
@@ -184,14 +184,14 @@ maintenance, the DAG's 8~GB memory guard, and Airflow, one pod (\texttt{airflow 
 \texttt{make airflow-up} and allowed to manage only \texttt{SparkApplication} objects.
 
 \paragraph{Monitoring setup.} Prometheus v3.17.0 (one server, two days of retention on an \texttt{emptyDir}, 512~MiB
-limit) and Grafana 13.2.8 (384~MiB limit, provisioned dashboard; \path{deploy/monitoring/}) are used instead of the
+limit) and Grafana 13.2.8 (384~MiB limit, provisioned dashboard) are used instead of the
 full \texttt{kube-prometheus-stack}, whose estimated 2~GiB of requests was too much for the shared budget (Lesson~7).
 Prometheus scrapes the collector (port 9100) and the streaming drivers (port 4040, \texttt{PrometheusServlet} sink); a
 Kafka exporter publishes topic offsets. Table~\ref{tab:panels} lists the panels.
 
 \begin{table}[tb]
 \centering\small
-\caption{Panels of the dashboard ``ScamRadar -- operations'' (\protect\path{deploy/monitoring/dashboards/bigd-ops.json}).}\label{tab:panels}
+\caption{Panels of the dashboard ``ScamRadar -- operations''.}\label{tab:panels}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
 Panel & Source metric\\

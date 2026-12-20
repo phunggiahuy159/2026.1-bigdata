@@ -53,12 +53,11 @@ restart the driver from the checkpoint, keep the driver inside the same RAM by r
 work, and prove the result by killing the driver.
 
 \textbf{Implementation.} Section~\ref{sec:ingestion} describes the snapshot key, the snapshot retention and
-the kill experiment. The test \texttt{test\_new\_checkpoint\_does\_not\_skip\_batches}
-(\path{tests/stream_bronze/test_stream_bronze.py:149}) replays batch 0 under a new query identifier and
+the kill experiment. The test \texttt{test\_new\_checkpoint\_does\_not\_skip\_batches} replays batch 0 under a new query identifier and
 requires the data to land. The SparkApplication restarts the driver with \texttt{restartPolicy: Always} and
-keeps the offsets in a checkpoint on MinIO (\path{jobs/stream_bronze/k8s/stream-bronze.yaml:50-53}). The
+keeps the offsets in a checkpoint on MinIO. The
 collector survives the loss of its server through reconnect with back-off, and exposes a liveness probe
-(\path{ingestion/k8s/collector.yaml}, \texttt{/healthz}). The kill experiment used a separate test table and
+(\texttt{/healthz}). The kill experiment used a separate test table and
 checkpoint, which were dropped afterwards.
 
 \textbf{Metrics and results.} In each of the four kills (Table~\ref{tab:l11-kills}) a batch had been committed
@@ -71,7 +70,7 @@ what is and is not protected.
 
 \begin{table}[H]
 \centering
-\caption{Driver kills (UTC, 12 December 2026; \protect\path{docs/benchmarks/ingestion.md}).}
+\caption{Driver kills (UTC, 12 December 2026).}
 \label{tab:l11-kills}
 \small
 \begin{tabular}{@{}rlll@{}}
@@ -95,9 +94,9 @@ Kill & Time & Killed after Iceberg commit no. & Next run\\
 \toprule
 Topic & State in this project & Evidence\\
 \midrule
-Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. & Table~\ref{tab:eos}; \path{ingestion/certstream/client.py:25}\\
-Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL have one copy each and are single points of failure. On kind (earlier state): one broker, replication factor 1 on every topic. & \path{ingestion/kafka/topics.yaml:16,33,50}\\
-Backup & None for MinIO, the checkpoints or MongoDB. Kafka keeps at most 48 h and 5.25 GiB of \texttt{ct.raw}, which bounds how far a failed job can replay. & \path{ingestion/kafka/topics.yaml:18-20}\\
+Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. & Table~\ref{tab:eos}; Section~\ref{sec:ingestion}\\
+Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL have one copy each and are single points of failure. On kind (earlier state): one broker, replication factor 1 on every topic. & Kafka topic settings; Section~\ref{sec:env}\\
+Backup & None for MinIO, the checkpoints or MongoDB. Kafka keeps at most 48 h and 5.25 GiB of \texttt{ct.raw}, which bounds how far a failed job can replay. & Kafka topic settings (Section~\ref{sec:ingestion})\\
 Disaster recovery & None. The bronze table cannot be rebuilt from \texttt{ct.raw} beyond that window. & ---\\
 \bottomrule
 \end{tabularx}

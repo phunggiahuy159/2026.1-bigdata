@@ -4,7 +4,7 @@
 \textbf{Context and background.} The dashboard lists domains taken from certificates of probable phishing
 sites, and the GitHub repository is public. Two things must therefore not leak: a way to open a suspicious
 site, and credentials. A third, governance-type risk is statistical: a model trained on rule labels can be
-presented as a detector. Sources: \path{docs/lessons/10-security-governance.md} and \path{docs/benchmarks/ml.md}.
+presented as a detector.
 
 \textbf{Challenges encountered.} (1) \texttt{st.write} and \texttt{st.markdown} turn URL-like strings into
 links, and raw \texttt{\_id} values appear in selectbox options and JSON blocks. (2) The MongoDB password is
@@ -32,21 +32,20 @@ cannot be undone in a public repository. An overclaimed metric would mislead the
 references; give the app a least-privilege MongoDB user; keep every label tagged with its source; never open
 a domain; commit no raw Safe Browsing response, model file or key.
 
-\textbf{Implementation.} Every domain, nameserver, IP and URL passes \path{serving/app/defang.py}
-(\texttt{hxxps://abc[.]com}, \texttt{192[.]0[.]2[.]1}) in \path{serving/app/views.py}; pages print with
-\texttt{st.text}. \path{tests/serving/test_app.py} renders every page with Streamlit's AppTest on sample and
+\textbf{Implementation.} Every domain, nameserver, IP and URL passes a defanging function
+(\texttt{hxxps://abc[.]com}, \texttt{192[.]0[.]2[.]1}) in the view layer; pages print with
+\texttt{st.text}. A test renders every page with Streamlit's AppTest on sample and
 empty data and fails if the text contains a raw domain, an IP or \texttt{http(s)://}.
-\path{serving/scripts/serving-secret.sh} copies values from the existing Secret into a 0600 temporary file and
+A helper script copies values from the existing Secret into a 0600 temporary file and
 uses \texttt{-{}-from-env-file}; a test asserts there is no \texttt{-{}-from-literal}. The page error is a short
 ``cannot read data'' message followed by the exception class name only; a test checks that the URI is not on
 the page. Spark jobs read \texttt{MONGODB\_URI} from a Secret in namespace \texttt{spark}
 (\texttt{optional: true}). The Safe Browsing client sends only the URL string to Google (\texttt{lookup\_url},
-line 66), within the key and rate limits of Section~\ref{sec:ml}, and the raw reply is not stored
-(\path{labeling/sb_label.py}).
+line 66), within the key and rate limits of Section~\ref{sec:ml}, and the raw reply is not stored.
 
 \textbf{Metrics and results.} On real MongoDB data (about 1,000 alerts and domains) the pages showed 0 raw
 values and 0 links. The secret script contains no \texttt{-{}-from-literal} (asserted by a test). The team
-opened or fetched 0 domains; only the Safe Browsing API client in \path{labeling/} checks a domain. Safe
+opened or fetched 0 domains; only the Safe Browsing API client of the labelling code checks a domain. Safe
 Browsing flagged 11 of 11,419 domains queried, all \texttt{SOCIAL\_\allowbreak ENGINEERING}, and 3,008 labels
 were written from it (Table~\ref{tab:ml-sb}). The structure-only control reached PR-AUC 0.379 and recall 0.21 on
 62 test positives, against 0.997--1.000 for the full model (Table~\ref{tab:ml-models}).

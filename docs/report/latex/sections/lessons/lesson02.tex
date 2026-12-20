@@ -2,7 +2,7 @@
 \begingroup\emergencystretch=3em
 
 \lessonpart{Problem Description}
-\textbf{Context and background.} The batch layer (\path{jobs/batch_silver}, \path{jobs/batch_features})
+\textbf{Context and background.} The batch layer
 turns bronze certificates into one silver row per \texttt{(cert\_key, fqdn)} and one feature row per
 registered domain and day (Section~\ref{sec:batch}). A precertificate and its final certificate must collapse
 into a single row, jobs must be re-runnable for any day, and the features reuse the speed layer's Python
@@ -36,15 +36,15 @@ is bucketed by registered domain).
 
 \textbf{Approach 4: load the catalog once per Python worker process} with a cached loader
 (\texttt{lru\_cache}) and a late import inside the UDF.\\
-\emph{Trade-offs:} the worker needs the code and \path{data/reference/brands.yaml} on its path, which the
+\emph{Trade-offs:} the worker needs the code and the brand list on its path, which the
 image provides (\texttt{PYTHONPATH=/opt/app:/opt/app/libs}) but the test session did not.
 
 \lessonpart{Final Solution}
-\textbf{Solution.} Merge on the same key as the \texttt{MERGE} (\path{jobs/batch_silver/job.py:63}), and
+\textbf{Solution.} Merge on the same key as the \texttt{MERGE}, and
 regroup with OR-ed flags, a set union of hashes, the smallest \texttt{cert\_ts} and the largest
-\texttt{last\_seen\_ts} (\path{jobs/batch_silver/transforms.py:147}); replace \texttt{datetime.UTC} by
+\texttt{last\_seen\_ts}; replace \texttt{datetime.UTC} by
 \texttt{timezone.utc}; set \texttt{PYTHONPATH} before creating the test SparkSession; run the UDF once per
-registered domain per day, with at most 50 subdomains (\path{jobs/batch_features/transforms.py:50}); read
+registered domain per day, with at most 50 subdomains; read
 hourly slices without look-back.
 
 \textbf{Implementation.} A regression test simulates \texttt{run\_iceberg} over several days; putting the date
