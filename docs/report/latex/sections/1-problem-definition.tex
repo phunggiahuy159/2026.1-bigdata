@@ -39,8 +39,7 @@ how the main problems were found and handled.
 
 \subsection{Analysis of suitability for big data}
 \label{sec:suitability}
-The three Vs are measured on the \texttt{bigd} cluster from October to December 2026 (sources:
-\path{docs/benchmarks/ingestion.md} and \path{docs/report/data-source.md}); extrapolations are marked.
+The three Vs are measured on the \texttt{bigd} cluster from October to December 2026; extrapolations are marked.
 Table~\ref{tab:three-vs} summarises them.
 
 \begin{table}[H]
@@ -50,37 +49,36 @@ Table~\ref{tab:three-vs} summarises them.
 \toprule
 Dimension & Measurement & Source or note\\
 \midrule
-Velocity & about 320 certificates/s (3.5-minute run); 367 certificates/s in a 60-second run on the hosted feed & \path{docs/benchmarks/ingestion.md}\\
+Velocity & about 320 certificates/s (3.5-minute run); 367 certificates/s in a 60-second run on the hosted feed & Section~\ref{sec:ingestion}\\
 Velocity (daily) & about 27.6 million certificates/day & computed: $320\times 86{,}400$\\
-Volume (inbound) & about 2.05 MB/s, about 177 GB/day, because the server downloads about 3 log entries per delivered certificate & \path{docs/benchmarks/ingestion.md}\\
+Volume (inbound) & about 2.05 MB/s, about 177 GB/day, because the server downloads about 3 log entries per delivered certificate & Section~\ref{sec:ingestion}\\
 Volume (stored) & raw JSON about 1,457 B/certificate; Kafka (zstd) about 287 B/certificate; bronze Parquet (zstd) about 126 B/row, about 3.5 GB/day at full rate & extrapolated from minutes of data\\
-Variety & CT JSON with nested X.509 fields, brand list, rule and Safe Browsing labels, alert documents, campaign graphs & \path{data/reference/}, \path{contracts/}\\
-Sparsity & 20 of 22,114 certificates (0.09\%) in the 60-second sample had a \texttt{.vn} name; 292 of 177,541 rule-labelled domains (0.16\%) are positives & \path{docs/benchmarks/ml.md}\\
+Variety & CT JSON with nested X.509 fields, brand list, rule and Safe Browsing labels, alert documents, campaign graphs & Table~\ref{tab:interactions}\\
+Sparsity & 20 of 22,114 certificates (0.09\%) in the 60-second sample had a \texttt{.vn} name; 292 of 177,541 rule-labelled domains (0.16\%) are positives & Section~\ref{sec:ml}\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 Each V shapes the design. At about 320 certificates per second the stream never pauses, so the speed layer
 has to deduplicate, window and score it with bounded state. The inbound traffic alone (about 177 GB/day) is
-the reason the collector runs only 01:00--07:00 Vietnam time, which lowers it to about 44 GB/day
-(\path{ingestion/k8s/collect-schedule.yaml}). Stored data are small per row but grow without bound, so they
+the reason the collector runs only 01:00--07:00 Vietnam time, which lowers it to about 44 GB/day. Stored data are small per row but grow without bound, so they
 need columnar tables (Iceberg on MinIO) partitioned by day. The inputs mix streaming JSON, reference tables
 and graph-shaped relations between domains, which is why the design combines Kafka, Iceberg, MongoDB and
 Spark instead of one store.
 
 The two time scales of Section~\ref{sec:problem} are the argument for a Lambda architecture: the speed layer gives a fast answer
 from a rule score, the batch layer recomputes features, campaign graphs and the model over days of data, and
-MongoDB merges both scores (\path{contracts/mongodb/README.md}). Sparsity matters as much as size. Because
+MongoDB merges both scores. Sparsity matters as much as size. Because
 the positives are a fraction of a percent, the volume is high while the useful signal is tiny, and labels
 are scarce (Section~\ref{sec:ml-labels}).
 
 \subsection{Scope and limitations}
 \label{sec:scope}
-The project covers certificates for registered domains, the Vietnamese brands listed in
-\path{data/reference/brands.yaml}, alerts, a batch model and an analyst dashboard. It does not cover opening
+The project covers certificates for registered domains, the Vietnamese brands in the brand
+list, alerts, a batch model and an analyst dashboard. It does not cover opening
 or fetching any suspicious site, take-down, content analysis of pages, or e-mail and SMS phishing.
 
-The limitations below are stated as measured (\path{docs/report/report.md}, Section 7).
+The limitations below are stated as measured.
 
 \begin{itemize}
 \item \textbf{Label leak.} Training labels come from rules over the same features the full model sees, so

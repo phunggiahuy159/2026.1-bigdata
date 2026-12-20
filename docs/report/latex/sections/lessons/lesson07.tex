@@ -9,7 +9,7 @@
 \textbf{System impact.} Without metrics, a stalled collector or a slow job is noticed only by reading logs. Without root cause analysis, incidents cost time on the wrong hypothesis; the failing CI blocked all open pull requests until its cause was found.
 
 \lessonpart{Approaches Tried}
-\textbf{Approach 1: the full \texttt{kube-prometheus-stack} chart} (operator, Alertmanager, exporters, Grafana), estimated in an earlier version of \path{deploy/services.yaml} at 2.08~GiB of requests and 3.1~GiB of limits.\\
+\textbf{Approach 1: the full \texttt{kube-prometheus-stack} chart} (operator, Alertmanager, exporters, Grafana), estimated in an earlier version of the service manifest at 2.08~GiB of requests and 3.1~GiB of limits.\\
 \emph{Trade-offs:} the richest features and the standard way to declare alerts, but about 8\% of the 26~GiB budget before any application ran. Rejected.
 
 \textbf{Approach 2: plain Prometheus and Grafana manifests} (Section~\ref{sec:deploy}).\\
@@ -24,7 +24,7 @@
 \textbf{Approach 5: compare the running object with its specification.} Before reading application logs, check what the cluster actually runs: read the pod's termination reason and image; read the previous container's log; sample \path{memory.current} and \path{memory.events} of the cgroup; check the driver's volumes and environment; read the verb in every \texttt{kubectl apply} output.\\
 \emph{Trade-offs:} slower than guessing at first, but it found causes that the error text hid.
 
-\textbf{Approach 6: the same routine on the three-VM k3s cluster,} with each fix added to the \texttt{make} targets or \path{docs/deploy/multinode.md}.\\
+\textbf{Approach 6: the same routine on the three-VM k3s cluster,} with each fix added to the \texttt{make} targets or the multi-node deployment guide.\\
 \emph{Trade-offs:} configuration causes were found quickly, but the VM stalls and the slow link between sites lay below Kubernetes, visible only in kernel and hypervisor logs and link measurements.
 
 \lessonpart{Final Solution}

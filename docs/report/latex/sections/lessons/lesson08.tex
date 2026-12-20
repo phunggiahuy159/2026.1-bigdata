@@ -21,7 +21,7 @@
 \textbf{Approach 4: manual switches.} Collection, Airflow (replicas 0 by default) and the batch chain are switched by \texttt{make} targets, CronJobs and the 8~GB memory guard (Section~\ref{sec:deploy}).\\
 \emph{Trade-offs:} cheap and visible, but a person or a schedule decides, and nothing reacts to a spike.
 
-\textbf{Approach 5: a tested resource budget.} Every pod has requests and limits in \path{deploy/services.yaml}, and a test fails above 26~GiB (Section~\ref{sec:arch-components}); retention follows measured bytes.\\
+\textbf{Approach 5: a tested resource budget.} Every pod has requests and limits in the service manifest, and a test fails above 26~GiB (Section~\ref{sec:arch-components}); retention follows measured bytes.\\
 \emph{Trade-offs:} the budget is a conservative ceiling of requests that must follow every manifest change.
 
 \textbf{Approach 6: real horizontal scaling on three VMs,} with executors, brokers and serving pods on different machines. The measured bottleneck was one two-core executor whose two queries each read and scored all of \path{ct.raw}; pull request \#84 makes one query score each name once into \path{ct.scored}, and \#85 allows several executors (Section~\ref{sec:env}).\\
@@ -35,7 +35,7 @@
 
 \textbf{Implementation.} Spark memory is heap plus overhead per role (Table~\ref{tab:sparksizes}); the switches, the six-hour collection window and the time-and-byte retention are in Sections~\ref{sec:ingestion} and~\ref{sec:deploy}.
 
-\textbf{Metrics and results.} Table~\ref{tab:budget} compares requests with measured use. Table~\ref{tab:speed-latency} gives the measured limits of the detection job and Table~\ref{tab:speed-watermark} the state cost of a longer watermark. \path{stream_bronze} catches up a backlog at about 660 rows per second against 320 per second arriving, so it empties a backlog in about 20 minutes (\path{docs/benchmarks/ingestion.md}).
+\textbf{Metrics and results.} Table~\ref{tab:budget} compares requests with measured use. Table~\ref{tab:speed-latency} gives the measured limits of the detection job and Table~\ref{tab:speed-watermark} the state cost of a longer watermark. \path{stream_bronze} catches up a backlog at about 660 rows per second against 320 per second arriving, so it empties a backlog in about 20 minutes.
 
 With the serving VM at the remote site (single observations): the collector on that VM pulled the whole stream across the relay, and \path{ct.raw} fell from 602 to 48 records per second until the collector was moved (Section~\ref{sec:ingestion}). A \path{stream_detect} driver there, with its executor on the batch VM, took several minutes per micro-batch and produced 0 alerts in 10 minutes. \path{stream_bronze} with driver and executor both on the batch VM ran steadily at about one batch per minute. Sending only changed image layers moved about 200~KB instead of 3~GB.
 

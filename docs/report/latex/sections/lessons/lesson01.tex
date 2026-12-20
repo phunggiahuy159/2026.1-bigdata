@@ -53,12 +53,12 @@ SHA-256 key.
 
 \textbf{Implementation.} Section~\ref{sec:ingestion} describes the pinned server image, the collector, the
 01:00--07:00 schedule and the topic settings. In bronze, only a null or empty \emph{element} of
-\texttt{all\_domains} is an error (\path{jobs/stream_bronze/transform.py:117}), pinned by the test
-\texttt{test\_cert\_without\_names\_is\_kept\_in\_bronze} (\path{tests/stream_bronze/test_stream_bronze.py:188}).
+\texttt{all\_domains} is an error, pinned by the test
+\texttt{test\_cert\_without\_names\_is\_kept\_in\_bronze}.
 The table is partitioned by the collector time \texttt{days(seen\_ts)}, so a certificate that arrives late is
 stored under the day it was received, not under its CT timestamp. The schema fix for the poison flag raised
-the match to 22,114 of 22,114. For versioning, the format of \texttt{ct.raw} is fixed by its JSON Schema in
-\path{contracts/kafka/}, the source image is pinned by digest, and every bronze append is an Iceberg snapshot tagged
+the match to 22,114 of 22,114. For versioning, the format of \texttt{ct.raw} is fixed by its JSON Schema
+contract, the source image is pinned by digest, and every bronze append is an Iceberg snapshot tagged
 with job, query and batch identifiers (Lesson~11), of which the daily maintenance keeps at least 50.
 
 \textbf{Metrics and results.} The six-hour window cuts inbound traffic from about 177~GB to about 44~GB per day

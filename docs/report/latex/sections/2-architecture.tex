@@ -17,18 +17,16 @@ where their outputs meet.
 \includegraphics[width=\textwidth]{lambda.pdf}
 \caption{Lambda overview. Kafka feeds both layers. The speed layer writes the speed block of each domain
 document in MongoDB and counters in Redis; the daily batch layer writes the batch block of the same
-document. The dashboard shows the batch score once it exists and the speed score until then
-(\protect\path{contracts/mongodb/README.md}).}\label{fig:lambda}
+document. The dashboard shows the batch score once it exists and the speed score until then.}\label{fig:lambda}
 \end{figure}
 
 We did not choose a pure Kappa design (one streaming job, with replay from Kafka), for three reasons that
 come from the measurements in this project. First, Kafka keeps \path{ct.raw} for at most 48 hours and at
-most 768~MiB per partition (\path{ingestion/kafka/topics.yaml}, lines 18--20), so the log cannot serve as
+most 768~MiB per partition, so the log cannot serve as
 the system of record; the immutable record is the Iceberg table \path{bronze.ct_certs}. Second, the campaign
 graph (GraphFrames connected components) and the supervised model need all domains of a day or more at
-once, which is a batch computation (\path{docs/benchmarks/batch.md}, section A). Third, one streaming core
-sustained only about 10--30 certificates per second while the live feed carried about 320 per second
-(\path{docs/benchmarks/streaming.md}; \path{docs/benchmarks/ingestion.md}, collector table), and even after
+once, which is a batch computation. Third, one streaming core
+sustained only about 10--30 certificates per second while the live feed carried about 320 per second, and even after
 scoring each name once, one executor fell behind the feed of about 1,000 per second in December
 (Section~\ref{sec:onesite}). The real-time path is therefore deliberately a lighter approximation that the
 batch layer later corrects.
@@ -59,7 +57,7 @@ Operations & Spark Operator, Airflow, Prometheus, Grafana, continuous integratio
 
 \begin{table}[H]
 \centering\small
-\caption{Node roles of the three-VM demonstration cluster with \texttt{PROFILE=lite} in the measurements of 19 December (label \protect\path{bigd.role/*}; \protect\path{Makefile}, \protect\path{docs/deploy/multinode.md}).}\label{tab:vmroles}
+\caption{Node roles of the three-VM demonstration cluster with \texttt{PROFILE=lite} in the measurements of 19 December (label \protect\path{bigd.role/*}).}\label{tab:vmroles}
 \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
 Node & Labels & What ran there\\
@@ -74,8 +72,8 @@ Serving VM & streaming, serving, kafka & MongoDB, Redis, Streamlit, the \path{st
 \subsection{Components and their roles}
 \label{sec:arch-components}
 
-Every service is pinned to an exact chart and image version in \path{deploy/services.yaml}, which is also
-the single source for the resource figures below. A test (\path{tests/deploy/test_services.py}) fails when a
+Every service is pinned to an exact chart and image version in one service manifest, which is also
+the single source for the resource figures below. A test fails when a
 version is floating, when requests exceed limits, or when the total requests exceed the budget of 26~GiB
 (30~GiB minus 4~GiB reserved for the operating system and kind). Table~\ref{tab:components} lists the
 platform services, their roles, and the requests and limits declared in that file.
@@ -84,7 +82,7 @@ pins one.
 
 \begin{table}[H]
 \centering\small
-\caption{Platform components, pinned versions and declared resources (\protect\path{deploy/services.yaml}).}\label{tab:components}
+\caption{Platform components, pinned versions and declared resources.}\label{tab:components}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.3cm}rr@{}}
 \toprule
 Component & Role & Version & RAM req. & RAM limit\\
@@ -107,12 +105,12 @@ Prometheus + Grafana & Metrics and the operations dashboard & v3.17.0, 13.2.8 & 
 \includegraphics[width=\textwidth]{techstack.pdf}
 \caption{Technology stack by layer. The middle column is the data path from the CT logs to the dashboard;
 orchestration and monitoring span it, and everything runs on Kubernetes. Versions come from
-\protect\path{deploy/services.yaml}, \protect\path{docker/spark/} and \protect\path{uv.lock}.}\label{fig:techstack}
+the service manifest, the Spark image definition and the Python lock file.}\label{fig:techstack}
 \end{figure}
 
 The application components run as Spark jobs~\cite{zaharia2016} (Structured Streaming~\cite{armbrust2018} for
 the two streaming ones) or as plain pods on top of these services. The \path{collector}
-(about 37~MiB and 1--7\% of one core, \path{docs/benchmarks/ingestion.md}) and
+(about 37~MiB and 1--7\% of one core) and
 \path{certstream-server-rust} (25--38~MiB) form the ingestion path. \path{stream_bronze} validates each Kafka
 record against the \path{ct.raw} contract, appends valid rows to Iceberg and sends invalid ones to the
 dead-letter queue (DLQ) \path{ct.dlq}. Its exactly-once guarantee relies on three snapshot properties
@@ -136,7 +134,7 @@ gives, for each arrow, the interface and the contract that both sides rely on.
 
 The flow in Figure~\ref{fig:dataflow} reads as follows.
 \begin{enumerate}
-\item \texttt{certstream-server-rust} reads the CT logs directly and the collector publishes each certificate as a JSON record to \path{ct.raw}, keyed by the certificate SHA-256, with an idempotent producer, \texttt{acks=all} and zstd compression. Collection runs only from 01:00 to 07:00 Vietnam time through two CronJobs that scale the two Deployments between 1 and 0 replicas, which reduces inbound bandwidth from about 177~GB to about 44~GB per day (\path{docs/benchmarks/ingestion.md}, section on scheduled collection; \path{ingestion/k8s/collect-schedule.yaml}).
+\item \texttt{certstream-server-rust} reads the CT logs directly and the collector publishes each certificate as a JSON record to \path{ct.raw}, keyed by the certificate SHA-256, with an idempotent producer, \texttt{acks=all} and zstd compression. Collection runs only from 01:00 to 07:00 Vietnam time through two CronJobs that scale the two Deployments between 1 and 0 replicas, which reduces inbound bandwidth from about 177~GB to about 44~GB per day.
 \item \path{stream_bronze} and \path{stream_detect} are two independent consumers of \path{ct.raw}, each with its own checkpoint on MinIO, so one can be restarted without touching the other.
 \item \path{stream_bronze} appends to the Iceberg table \path{bronze.ct_certs}, partitioned by \texttt{days(seen\_ts)}, through the Lakekeeper REST catalog; Iceberg data and checkpoints live in different MinIO buckets (\texttt{warehouse}, \texttt{checkpoints}).
 \item \path{stream_detect} writes the speed-layer fields of the \path{domains} document in MongoDB and counters in Redis, and publishes alerts keyed by registered domain.
@@ -151,12 +149,12 @@ The flow in Figure~\ref{fig:dataflow} reads as follows.
 \toprule
 Writer $\to$ reader & Interface & Contract and key\\
 \midrule
-collector $\to$ \path{stream_*} & Kafka \path{ct.raw}, 6 partitions & \path{contracts/kafka/ct.raw.schema.json}; key SHA-256; 48 h or 768 MiB per partition\\
-\path{stream_bronze} $\to$ DLQ & Kafka \path{ct.dlq}, 6 partitions & \path{ct.dlq.schema.json}; \texttt{error\_type} one of \texttt{invalid\_json}, \texttt{missing\_field}, \texttt{invalid\_field}, \texttt{other}; 7 days\\
-\path{stream_bronze} $\to$ batch & Iceberg \path{bronze.ct_certs} via REST catalog & \path{contracts/iceberg/bronze.ct_certs.sql}; append-only; UTC timestamps\\
+collector $\to$ \path{stream_*} & Kafka \path{ct.raw}, 6 partitions & JSON Schema; key SHA-256; 48 h or 768 MiB per partition\\
+\path{stream_bronze} $\to$ DLQ & Kafka \path{ct.dlq}, 6 partitions & JSON Schema; \texttt{error\_type} one of \texttt{invalid\_json}, \texttt{missing\_field}, \texttt{invalid\_field}, \texttt{other}; 7 days\\
+\path{stream_bronze} $\to$ batch & Iceberg \path{bronze.ct_certs} via REST catalog & SQL DDL; append-only; UTC timestamps\\
 \path{stream_detect} (score query) $\to$ its alert, count and total queries & Kafka \path{ct.scored}, 6 partitions & key registered domain; scored names only; 24 h, zstd\\
-\path{stream_detect} $\to$ latency probe, Kafka exporter & Kafka \path{alerts.v1}, 3 partitions & \path{alerts.v1.schema.json}; key registered domain (eTLD+1); score 0--100 with \texttt{reasons[]}\\
-\path{stream_detect}, batch $\to$ Streamlit & MongoDB \path{domains}, \path{alerts}, \path{campaigns} & \path{contracts/mongodb/}; speed fields by \path{stream_detect}, batch fields by the batch layer\\
+\path{stream_detect} $\to$ latency probe, Kafka exporter & Kafka \path{alerts.v1}, 3 partitions & JSON Schema; key registered domain (eTLD+1); score 0--100 with \texttt{reasons[]}\\
+\path{stream_detect}, batch $\to$ Streamlit & MongoDB \path{domains}, \path{alerts}, \path{campaigns} & MongoDB contract; speed fields by \path{stream_detect}, batch fields by the batch layer\\
 \path{stream_detect} $\to$ Streamlit & Redis keys with a time to live (TTL) & counters and top-k; every key must carry a TTL because of \texttt{volatile-lru}\\
 Airflow $\to$ Spark Operator & Kubernetes API & DAG \path{scamradar_daily} creates one \texttt{SparkApplication} per step\\
 Drivers, collector $\to$ Prometheus & HTTP \path{/metrics/prometheus}, \path{/metrics} & pod annotations \texttt{prometheus.io/scrape}\\
@@ -167,5 +165,5 @@ Drivers, collector $\to$ Prometheus & HTTP \path{/metrics/prometheus}, \path{/me
 \paragraph{Measured limits of the design.} On test topics, the end-to-end latency from a certificate in
 \path{ct.lat} to its alert in \path{alerts.lat} had a median of 12~s (p95 17~s) at 10 certificates per second
 and 17~s (p95 27~s) at 30 per second. At 100 per second the job was overloaded, with a median of 67~s
-(\path{docs/benchmarks/streaming.md}, latency section). The goal of ``a few seconds'' is therefore not met.
+(Table~\ref{tab:speed-latency}). The goal of ``a few seconds'' is therefore not met.
 \endgroup

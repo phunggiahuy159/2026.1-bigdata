@@ -2,13 +2,13 @@
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} Bronze, silver and gold data are Apache Iceberg v2 tables on MinIO behind a
-Lakekeeper REST catalog (eleven tables in \path{contracts/iceberg/}). They use three layouts: partitioned by
+Lakekeeper REST catalog (eleven tables, each defined in a contract file). They use three layouts: partitioned by
 day, by day and bucket, and by bucket only. All Parquet files use zstd
-(\texttt{write.parquet.compression-codec}, e.g., \path{jobs/batch_silver/ddl.py:36}).
+(\texttt{write.parquet.compression-codec}).
 
 \textbf{Challenges encountered.} No single write method is correct for all tables. A table partitioned only by
 \texttt{bucket(32, registered\_domain)} holds all days in each bucket, so writing one day with
-\texttt{overwritePartitions()} would delete the other days. Also, the image lacks \path{contracts/}, yet each
+\texttt{overwritePartitions()} would delete the other days. Also, the image lacks the contract files, yet each
 job must create its tables as the contract says, and two copies of a table definition (DDL) drift apart.
 
 \textbf{System impact.} A wrong write path either duplicates rows on a re-run or silently deletes history; a
@@ -28,14 +28,13 @@ drifting DDL breaks readers (serving, ML) that rely on the contract.
 \emph{Trade-offs:} two copies exist, but a test keeps them equal.
 
 \lessonpart{Final Solution}
-\textbf{Solution.} The write rule is documented next to the DDL (\path{contracts/iceberg/README.md}).
+\textbf{Solution.} The write rule is documented next to the DDL.
 Day-partitioned tables whose grain stays inside a day (\path{silver.domain_features}, \path{gold.brand_daily},
 \path{gold.vn_daily}, \path{gold.campaigns}) use \texttt{overwritePartitions()}; bucket-only tables
 (\path{gold.domain_history}, \path{silver.enrichment}, \path{silver.labels}) and \path{silver.cert_domains} use
 \texttt{MERGE INTO} on the grain key.
 
-\textbf{Implementation.} Each job embeds its \texttt{CREATE TABLE} statement (\path{jobs/batch_silver/ddl.py},
-\path{jobs/batch_features/ddl_gold.py}), and a test compares it with the file in \path{contracts/iceberg/} after
+\textbf{Implementation.} Each job embeds its \texttt{CREATE TABLE} statement, and a test compares it with the contract file after
 removing leading comments and normalising white space. New columns of \path{silver.domain_features} were added
 as optional (backward-compatible), and \texttt{gold.campaigns.asns} was widened from \texttt{ARRAY<INT>} to
 \texttt{ARRAY<BIGINT>}, because a 32-bit unsigned ASN can exceed \texttt{INT}. A local catalog test checks
@@ -49,7 +48,7 @@ bytes of raw JSON and about 287 bytes in Kafka with zstd (Section~\ref{sec:inges
 \texttt{MERGE} and overwrite. Bucketing the join key (\texttt{registered\_domain}) keeps the merge local and
 enables storage-partitioned joins (Table~\ref{tab:batch-bench}). Compression is zstd in Kafka and in every Parquet
 file; the sizes above combine it with columnar encoding. Hot and cold data are separated by retention: Kafka keeps
-\texttt{ct.raw} for at most 48 hours, bronze keeps 3 days of partitions (\path{jobs/stream_bronze/maintenance.py}),
+\texttt{ct.raw} for at most 48 hours, bronze keeps 3 days of partitions,
 and MongoDB expires alert documents after 30 days; silver and gold (hundreds of thousands of rows) keep everything.
 
 \textbf{Best practices.} When two sources of truth cannot be avoided, add a test that forces them to be equal.

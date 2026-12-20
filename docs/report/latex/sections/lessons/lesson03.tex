@@ -5,7 +5,7 @@
 duplicates (a precertificate and its final certificate, and the same certificate from several CT logs), arrives slightly out of order, and
 has to be reduced to one alert per registered domain unless its score rises. This needs deduplication, a per-domain state,
 a lateness policy, three kinds of output, and a way to restart without writing wrong data twice
-(\path{jobs/stream_detect/}, Section~\ref{sec:speed-pipeline}).
+(Section~\ref{sec:speed-pipeline}).
 
 \textbf{Challenges encountered.} (1) Spark rejects an invalid combination of operator and output mode only when
 a query starts, so the mode of each sink had to be reasoned out first. (2) The first run on the cluster lost its executor, which had 768~MB of heap and 768~MB of overhead,
@@ -43,8 +43,7 @@ per registered domain with \texttt{applyInPandasWithState} and an event-time tim
 \texttt{update} for per-minute counts and \texttt{complete} for a small per-hour table; make every sink idempotent so that a replayed batch
 is harmless; set the shuffle partitions to 6 (the partition count of \texttt{ct.raw}) and the executor to 1~GB heap plus 1~GB overhead.
 
-\textbf{Implementation.} Sections~\ref{sec:speed-pipeline} to~\ref{sec:speed-sinks} describe the code (\path{transform.py}, line 81;
-\path{state.py}, lines 32--84; \path{sink.py}, lines 80--139). The exactly-once effect comes from checkpointed offsets combined with
+\textbf{Implementation.} Sections~\ref{sec:speed-pipeline} to~\ref{sec:speed-sinks} describe the code. The exactly-once effect comes from checkpointed offsets combined with
 idempotent sinks, not from Kafka transactions: alert timestamps come from the data, so a replayed batch yields the same alert with the same
 identifier, and each sink turns a repeated write into a no-op. The partition count is part of the checkpoint, so changing it requires
 deleting the checkpoint; we did this once on the cluster, removing only the directory of this job.

@@ -2,15 +2,14 @@
 \subsubsection{Labels, ML and serving (P5)}
 \label{sec:ml}
 
-This part covers labels (\path{labeling/}, \path{jobs/batch_ml/autolabel.py}), the MLlib model (\path{model.py}), batch
-scoring into MongoDB (\path{score.py}), the time series (\path{jobs/batch_timeseries/}) and Streamlit
-(\path{serving/}); figures are from \path{docs/benchmarks/ml.md} (\texttt{bigd} cluster, 12 December 2026, driver 1 g
+This part covers labels, the MLlib model, batch
+scoring into MongoDB, the time series and Streamlit; figures are from the \texttt{bigd} cluster (12 December 2026, driver 1 g
 and one executor 1 g).
 
 \paragraph{Labels.}\label{sec:ml-labels}
 There is no ground truth, so \texttt{silver.labels} records three sources in \texttt{label\_source}: \texttt{rule}
-(automatic), \texttt{safe\_browsing} (independent, from Google) and \texttt{official} (domains in \path{brands.yaml}).
-The rule labeller (\path{autolabel.py:28-67}) counts three signals (risky TLD, keyword hit, confusable characters): a
+(automatic), \texttt{safe\_browsing} (independent, from Google) and \texttt{official} (official domains in the brand list).
+The rule labeller counts three signals (risky TLD, keyword hit, confusable characters): a
 brand match with at least one signal is \texttt{phishing} (confidence 0.8, or 0.9 with two), an official domain
 \texttt{benign} (1.0), a plain domain with no brand, no signal and normal structure \texttt{benign} (0.6), and every
 other domain gets no label. The rules labelled 177,249 domains benign and 292 phishing, so positives are 0.16\% (292 of 177,541); Safe Browsing benign
@@ -18,9 +17,9 @@ labels (Table~\ref{tab:ml-sb}) have a confidence of 0.7. Labels are merged with 
 CSV through a small in-memory DataFrame (a direct merge failed with ``Couldn't find label\_source'').
 
 \paragraph{Safe Browsing labels.}
-The script \path{labeling/sb_label.py} queried the Lookup API~\cite{safebrowsing} (\texttt{threatMatches:find}) for 8,419 distinct domains with an
+A labelling script queried the Lookup API~\cite{safebrowsing} (\texttt{threatMatches:find}) for 8,419 distinct domains with an
 alert in MongoDB and a fixed-seed sample of 3,000 domains with a low batch score and no alert, in batches of up to 500
-URLs at least one second apart (\path{labeling/safebrowsing.py}). Only the URL string is sent to Google; no domain was
+URLs at least one second apart. Only the URL string is sent to Google; no domain was
 opened, fetched or resolved, the raw replies were not kept, and the key comes from \texttt{SAFE\_BROWSING\_API\_KEY}
 (Table~\ref{tab:ml-sb}).
 
@@ -43,7 +42,7 @@ low-score sample is written as benign. The low flag rate probably reflects that 
 not yet in Google's lists.
 
 \paragraph{MLlib models.}
-\path{model.py} builds an MLlib~\cite{mllib} \texttt{Pipeline} (median \texttt{Imputer}, assembler, scaler, classifier) for
+The \path{batch_ml} job builds an MLlib~\cite{mllib} \texttt{Pipeline} (median \texttt{Imputer}, assembler, scaler, classifier) for
 \texttt{LogisticRegression} (grid \texttt{regParam} $\in\{0.001, 0.01, 0.1\}$) and gradient-boosted trees (GBT,
 30 iterations, grid \texttt{maxDepth} $\in\{3,5\}$). \texttt{CrossValidator} (3 folds) selects by PR-AUC, because with
 0.16\% positives the area under the ROC curve (ROC-AUC) is optimistic; preprocessing inside the Pipeline is re-fitted
@@ -72,11 +71,10 @@ read is the last one: without the rule signals, LR reaches PR-AUC 0.379, while a
 rate, 62/35,559 $=$ 0.0017, so structure and certificate behaviour alone rank about 220 times better than chance.
 The full-feature rows serve only as a leak check (next paragraph). The best model (\texttt{gbt-v1}) scored 282,254
 domains into \texttt{gold.domain\_scores} (score $=$ round(probability $\times 100$)) and the \texttt{batch} block of
-MongoDB \texttt{domains} (``newer wins'', \path{contracts/mongodb/README.md}).
+MongoDB \texttt{domains} (``newer wins'').
 
 \paragraph{Label leak.}
-The rows with full features show that the model reproduces the rules; they are not detection accuracy. Two runs
-(\path{docs/benchmarks/ml.md}) tested whether independent Safe Browsing (SB) labels reduce the leak. With
+The rows with full features show that the model reproduces the rules; they are not detection accuracy. Two runs tested whether independent Safe Browsing (SB) labels reduce the leak. With
 \emph{SB held out} (training on rule and official labels without the 3,008 SB domains; test = the 3,000 SB-labelled
 rows with features, 3 positives), GBT found 0 of 3 positives (ROC-AUC 0.33) and logistic
 regression (LR) without rule signals 0 of 3 with 27 false positives (ROC-AUC 0.53). With \emph{combined labels} (rule
@@ -88,12 +86,12 @@ the combined run the SB part of the test set has 621 rows and 0 positives. The L
 was not recorded, so it is not reported.
 
 \paragraph{Labelled alert sample.}
-To measure the alerts themselves, \path{labeling/eval_alerts.py} uses 200 domains drawn with a fixed seed from the
+To measure the alerts themselves, an evaluation script uses 200 domains drawn with a fixed seed from the
 MongoDB snapshot of 12 December 2026: stratum S has 120 random domains among the 8,419 with a speed alert, and stratum B
 has 80 random domains among the 664 that have both a speed and a batch score. Labels follow
-\path{labeling/RULES.md} and were assigned by an LLM (Claude Sonnet) from the domain name only, without the system's
+the written labelling rules and were assigned by an LLM (Claude Sonnet) from the domain name only, without the system's
 scores; no domain was opened. A team member reviewed all 200 and changed none, and there is no second independent
-annotator, so no agreement score is given. The labels are in \path{data/labels/manual_labels.csv}, defanged
+annotator, so no agreement score is given. The labels are stored in the repository, defanged
 (Table~\ref{tab:ml-sample}).
 
 \begin{table}[H]
@@ -121,15 +119,15 @@ score ranks phishing far above chance and the batch model is not better than the
 values are rough.
 
 \paragraph{Time series.}
-\path{jobs/batch_timeseries/} counts alerts per brand and hour from MongoDB \texttt{alerts} (30-day TTL), fills gaps
+The \path{batch_timeseries} job counts alerts per brand and hour from MongoDB \texttt{alerts} (30-day TTL), fills gaps
 with 0, takes a rolling baseline over the previous 24 hours and flags a spike when $z \ge 3$, count $\ge 5$ and at
 least 6 hours of history. Over the last 30 days it wrote 269 brand-hour rows to \texttt{gold.alert\_hourly} and found
 0 spikes; the alerts cover only days the collector ran.
 
 \paragraph{Streamlit application and tests.}
-\path{serving/app/} is a multipage Streamlit application that reads MongoDB through a \texttt{Repository} (with a
+The dashboard is a multipage Streamlit application that reads MongoDB through a \texttt{Repository} (with a
 sample-data implementation for tests): alert feed with brand and score filters, alert detail, domain detail,
-Vietnamese domains, merged speed and batch score, and campaigns. \path{defang.py} defangs every domain, name server, IP
+Vietnamese domains, merged speed and batch score, and campaigns. One module defangs every domain, name server, IP
 and URL, output uses \texttt{st.text}, and nothing links to a suspicious domain. The container runs as non-root
 (requests 128 MiB, limits 384 MiB). Tests cover the label rules, the Safe Browsing
 client (retry; only \texttt{SOCIAL\_\allowbreak ENGINEERING} and \texttt{MALWARE} count as phishing), the model
