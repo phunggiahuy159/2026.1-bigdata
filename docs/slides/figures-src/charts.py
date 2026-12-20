@@ -28,7 +28,7 @@ MONO = "DejaVu Sans Mono"
 
 
 def _font() -> str:
-    """TeX Gyre Heros (the slide font) if TeX can find it, else DejaVu Sans."""
+    """TeX Gyre Heros if TeX can find it, else DejaVu Sans."""
     found = []
     for name in ("texgyreheros-regular.otf", "texgyreheros-bold.otf"):
         try:
