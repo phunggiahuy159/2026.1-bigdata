@@ -80,7 +80,8 @@ nên node có thể mang nhiều vai (VM2 vừa `streaming` vừa `serving`). Ka
 | --- | --- | --- |
 | `bigd.role/storage` | Kafka (1 broker, kafkaExporter), MinIO, Lakekeeper, PostgreSQL catalog | `affinity` trong KafkaNodePool/kafkaExporter (Strimzi không có nodeSelector); `deploy/pin/minio.yaml`, `deploy/pin/iceberg-catalog.yaml` |
 | `bigd.role/kafka` | Kafka broker khi `KAFKA_REPLICAS>1` và `NODE_PIN=on` (gắn cho cả 3 VM; thay `storage` cho broker, kafkaExporter vẫn ở `storage`) | `affinity` trong KafkaNodePool: `nodeAffinity` theo nhãn và `podAntiAffinity` bắt buộc theo `kubernetes.io/hostname` |
-| `bigd.role/serving` | MongoDB, Redis, collector, Streamlit | `deploy/pin/mongodb.yaml`, `redis.yaml`; collector qua `PIN_SERVING_POD` |
+| `bigd.role/serving` | MongoDB, Redis, Streamlit | `deploy/pin/mongodb.yaml`, `redis.yaml` |
+| (không nhãn) | collector | không ghim cứng: `podAffinity` preferred cạnh `certstream-server` và toleration 30 giây, xem "Chuyển node khi VM chết" |
 | `bigd.role/streaming` | SparkApplication stream (`stream-detect`, `stream-bronze`) | `driver.nodeSelector` và `executor.nodeSelector` qua `PIN_STREAM` (không dùng `spec.nodeSelector`, xem bên dưới) |
 | `bigd.role/batch` | SparkApplication batch/ML, smoke, Airflow | `spec.nodeSelector` qua `PIN_BATCH`; Airflow qua `PIN_BATCH_POD` |
 
@@ -549,7 +550,7 @@ Thay đổi so với `demo`, mỗi thay đổi nằm ở một chỗ trong `Make
 | Executor `stream-detect` | `executor.nodeSelector` `streaming` và `stream-exec`; `driver.nodeSelector` `streaming` và `serving` | `PIN_STREAM` (`stream-exec` chỉ khi `PROFILE=lite`; cần `NODE_PIN=on`) |
 | MinIO, MongoDB, Redis, Lakekeeper, PostgreSQL | chỉ hạ CPU request (100m, 100m, 50m, 50m, 50m); memory như demo | `deploy/profile/lite/*.yaml` |
 | Spark Operator, Strimzi operator | lên VM lưu trữ (`nodeSelector`), CPU request 50m; limit bộ nhớ giữ | `deploy/profile/lite/spark-operator.yaml`, `strimzi-operator.yaml` |
-| certstream-server | ghim VM lưu trữ để VM 2 CPU đỡ tải | `CERTSTREAM_LITE_SED` |
+| certstream-server | ưu tiên VM lưu trữ (`nodeAffinity` preferred) để VM 2 CPU đỡ tải | `CERTSTREAM_LITE_SED` |
 
 `stream-detect` không đặt `spec.nodeSelector`; VM3 mang cả `streaming` và `stream-exec` nên executor lên VM3, driver (cần `streaming` và `serving`) chỉ lên VM2. `SPARK_EXECUTORS` giữ 1.
 
@@ -720,3 +721,13 @@ Archive nằm ngoài repo (chứa domain thật, không commit). `mongorestore` 
 - Prometheus, Grafana, Spark Operator, Strimzi operator chưa ghim (chạy ở node nào cũng được); quyết định đặt ở VM1.
 - Cập nhật `docs/benchmarks/scaling.md` bằng số đo trên cụm mới; đo độ trễ mạng Tailscale giữa các VM.
 - Ngân sách RAM 26 GiB (test trong `tests/deploy`) tách thành ngân sách theo VM.
+
+## Chuyển node khi VM chết (collector và certstream-server)
+
+Tối 19/12 (cụm 2 site) collector bị ghim vào VM `serving` ở xa nên đẩy cả luồng chứng chỉ qua relay khoảng 25 KiB/s: `ct.raw` tụt từ 602 xuống 48 bản ghi/giây, và phải `kubectl patch` tay collector sang VM lưu trữ (sau đó xả backlog khoảng 1.977 bản ghi/giây). Không còn phải patch tay:
+
+- collector không có `nodeSelector`; `podAffinity` preferred (cùng hostname) với `certstream-server` đặt nó cạnh server khi có thể;
+- `certstream-server` dùng `nodeAffinity` preferred cho `bigd.role/storage` (lite, `NODE_PIN=on`) thay cho `nodeSelector`;
+- hai pod có toleration `not-ready` và `unreachable` với `tolerationSeconds: 30` thay cho 300 giây mặc định.
+
+Đã có cấu hình và test (`tests/ingestion/test_failover.py`), **chưa chạy lại trên cụm**. Kiểm khi có cụm: tắt VM của pod, đo thời gian pod chạy lại ở node khác và tốc độ `ct.raw`. Chi tiết: `docs/benchmarks/ingestion.md`.
