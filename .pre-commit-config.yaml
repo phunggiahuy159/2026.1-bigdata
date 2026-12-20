@@ -4,6 +4,7 @@ repos:
     hooks:
       - id: check-added-large-files
         args: ["--maxkb=1024"]
+        exclude: ^docs/report/ScamRadarVN-report\.pdf$
       - id: check-merge-conflict
       - id: end-of-file-fixer
       - id: trailing-whitespace
