@@ -1,83 +1,114 @@
 \subsection{Selected problem}
-Phishing sites that imitate Vietnamese banks, e-wallets and online shops usually obtain a TLS
-certificate before they go live, and every publicly trusted certificate is appended to a Certificate
+\label{sec:problem}
+Phishing sites that imitate Vietnamese banks, e-wallets and online shops usually obtain a TLS certificate
+before they go live, and every publicly trusted certificate is appended to a public Certificate
 Transparency (CT) log. A new name such as \texttt{hxxps://abc-bank[.]top} (defanged on purpose; no
 suspicious domain in this report was ever opened) therefore appears in the public stream hours before
-victims see the site. ScamRadar VN reads that stream, reduces every name to its registered domain
-(eTLD+1), scores it against the list of Vietnamese brands in \path{data/reference/brands.yaml}, and
-raises an alert within seconds (speed layer). A nightly batch layer re-scores all known domains with a
-model that also uses history and infrastructure (domain age, repeated issuance, shared hosting). The
-two scores are merged in MongoDB and shown to an analyst in a Streamlit dashboard.
+victims see the site. The CT stream is the earliest public sign that a fake site is being prepared, and
+anyone can read it.
+
+Turning this sign into useful alerts is hard, because the requirements pull against each other. An alert
+helps only if it arrives within seconds, yet the best evidence that a domain is malicious (its age,
+repeated issuance, hosting shared with other suspicious domains) needs days of history. The stream is also
+large while the signal is tiny: about 320 certificates arrive per second, and the positives are a fraction
+of a percent (Section~\ref{sec:suitability}). A per-certificate model that also needs history cannot keep
+up on one machine, and a scorer that looks at one name at a time misses the context. Finally, the project
+had to run on one shared server, and later on three small virtual machines (VMs), not on a cluster sized
+for the feed.
+
+ScamRadar VN resolves this tension with two layers. The speed layer reads the stream, reduces every name to
+its registered domain (eTLD+1: the public suffix, such as \texttt{.com.vn}, plus one label), scores it
+against a list of Vietnamese brands and is designed to raise an alert within seconds; the measured median is
+12~s at light load (Section~\ref{sec:speed}). A nightly batch layer re-scores all known domains with a model
+that also uses history and infrastructure (domain age, repeated issuance, shared hosting). The two scores
+are merged in MongoDB and shown to an analyst in a Streamlit dashboard.
+
+This report makes three contributions:
+\begin{itemize}
+\item An end-to-end Lambda pipeline on Kubernetes (Kafka, Spark Structured Streaming, Iceberg on MinIO,
+MongoDB, Redis and Streamlit), developed on a single-node kind cluster and demonstrated on a three-VM k3s
+cluster (Sections~\ref{sec:architecture} and~\ref{sec:implementation}).
+\item Measured evidence for the Spark techniques that the course requires: exactly-once ingestion tested by
+killing the driver, a watermark experiment, a benchmark of joins, bucketing, partition pruning and caching,
+GraphFrames campaigns and MLlib models. Appendix~\ref{app:spark-checklist} maps each technique to code and
+numbers.
+\item An explicit account of what does not work yet: the latency goal is missed, model scores reflect label
+leakage rather than detection accuracy, and several failure cases are untested (Section~\ref{sec:scope}).
+Eleven lessons (Section~\ref{sec:lessons}) record how the main problems were found and handled.
+\end{itemize}
 
 \subsection{Analysis of suitability for big data}
+\label{sec:suitability}
 The three Vs are measured on the \texttt{bigd} cluster in December 2026 (sources:
 \path{docs/benchmarks/ingestion.md} and \path{docs/report/data-source.md}); extrapolations are marked.
+Table~\ref{tab:three-vs} summarises them.
 
 \begin{table}[H]
 \centering
-\caption{Volume, velocity and variety of the CT source.}
+\caption{Volume, velocity and variety of the CT source.}\label{tab:three-vs}
 \begin{tabularx}{\textwidth}{@{}l X X@{}}
 \toprule
-\textbf{Dimension} & \textbf{Measurement} & \textbf{Source / note}\\
+Dimension & Measurement & Source or note\\
 \midrule
-Velocity & about 320 certificates/s (3.5-minute run); 367 cert/s in a 60-second run on the hosted feed & \path{docs/benchmarks/ingestion.md}\\
+Velocity & about 320 certificates/s (3.5-minute run); 367 certificates/s in a 60-second run on the hosted feed & \path{docs/benchmarks/ingestion.md}\\
 Velocity (daily) & about 27.6 million certificates/day if run around the clock & computed: $320\times 86{,}400$\\
 Volume (inbound) & about 2.05 MB/s, about 177 GB/day, because the server downloads about 3 log entries per delivered certificate & \path{docs/benchmarks/ingestion.md}\\
-Volume (stored) & raw JSON about 1,457 B/cert; Kafka (zstd) about 287 B/cert; Bronze Parquet (zstd) about 126 B/row, about 3.5 GB/day at full rate & extrapolated from minutes of data\\
+Volume (stored) & raw JSON about 1,457 B/certificate; Kafka (zstd) about 287 B/certificate; bronze Parquet (zstd) about 126 B/row, about 3.5 GB/day at full rate & extrapolated from minutes of data\\
 Variety & CT JSON with nested X.509 fields, DNS records, ASN tables, brand list, rule and Safe Browsing labels, alert documents & \path{data/reference/}, \path{contracts/}\\
 Sparsity & 20 of 22,114 certificates (0.09\%) in the 60-second sample had a \texttt{.vn} name; 292 of 177,541 rule-labelled domains (0.16\%) are positives & \path{docs/benchmarks/ml.md}\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Velocity.} A single machine cannot keep up with a per-certificate model if it also needs
-history: at about 320 cert/s the stream is continuous, and the speed layer has to deduplicate, window and
-score it with bounded state. \textbf{Volume.} The inbound traffic alone (about 177 GB/day) is the reason
-the collector runs only 01:00--07:00 Vietnam time, which lowers it to about 44 GB/day
-(\path{ingestion/k8s/collect-schedule.yaml}); stored data are small per row but grow without bound, so
-columnar tables (Iceberg on MinIO) with partitioning by day are needed. \textbf{Variety.} The inputs
-mix streaming JSON, reference tables and graph-shaped relations between domains, which is why the
-design uses Kafka, Iceberg, MongoDB and Spark together rather than one store.
+Each V shapes the design. At about 320 certificates per second the stream never pauses, so the speed layer
+has to deduplicate, window and score it with bounded state. The inbound traffic alone (about 177 GB/day) is
+the reason the collector runs only 01:00--07:00 Vietnam time, which lowers it to about 44 GB/day
+(\path{ingestion/k8s/collect-schedule.yaml}). Stored data are small per row but grow without bound, so they
+need columnar tables (Iceberg on MinIO) partitioned by day. The inputs mix streaming JSON, reference tables
+and graph-shaped relations between domains, which is why the design combines Kafka, Iceberg, MongoDB and
+Spark instead of one store.
 
-\textbf{Two time scales.} An alert has to be fast, but the best evidence needs days of history. This is
-the argument for a Lambda architecture: the speed layer answers in seconds from a rule score, the batch
-layer re-computes features, campaign graphs and the model, and MongoDB merges both scores
-(\path{contracts/mongodb/README.md}). The data are needle-in-a-haystack: the positives are a fraction of
-a percent, so volume is high while the useful signal is tiny, which also makes labels scarce (see
-Section~\ref{sec:ml-labels}).
+The two time scales of Section~\ref{sec:problem} are the argument for a Lambda architecture: the speed layer gives a fast answer
+from a rule score, the batch layer recomputes features, campaign graphs and the model over days of data, and
+MongoDB merges both scores (\path{contracts/mongodb/README.md}). Sparsity matters as much as size. Because
+the positives are a fraction of a percent, the volume is high while the useful signal is tiny, and labels
+are scarce (Section~\ref{sec:ml-labels}).
 
 \subsection{Scope and limitations}
-\textbf{In scope:} certificates for registered domains, the Vietnamese brands listed in
-\path{data/reference/brands.yaml}, alerts, a batch model and an analyst dashboard.
-\textbf{Out of scope:} opening or fetching any suspicious site, take-down, content analysis of pages,
-and e-mail or SMS phishing.
+\label{sec:scope}
+The project covers certificates for registered domains, the Vietnamese brands listed in
+\path{data/reference/brands.yaml}, alerts, a batch model and an analyst dashboard. It does not cover opening
+or fetching any suspicious site, take-down, content analysis of pages, or e-mail and SMS phishing.
 
 The limitations below are stated as measured; each comes from \path{docs/report/report.md}, Section 7.
 
 \begin{itemize}
 \item \textbf{Label leak.} Training labels come from rules over the same features the full model sees, so
-PR-AUC 0.997--1.000 shows that the model reproduces the rules, not that it detects real phishing. The
-more honest row (rule signals removed) reaches recall 0.21 (13 of 62 positives) at precision 0.93, and is
-still a rule-label result. The test set has only 62 positives, and the rule baseline of the speed layer
-has not been compared on the same split.
+an area under the precision-recall curve (PR-AUC) of 0.997--1.000 shows that the model reproduces the rules, not that it
+detects real phishing. The more honest row (rule signals removed) reaches recall 0.21 (13 of 62 positives)
+at precision 0.93, and is still a rule-label result. The test set has only 62 positives, and the rule
+baseline of the speed layer has not been compared on the same split.
 \item \textbf{Safe Browsing.} 11,419 domains were queried; Google flagged 11. The rule-trained model
 missed 0 of 3 flagged positives that have features (recall 0/3), so the leak is not fixed and no
 accuracy against real phishing is claimed. There are no hand labels yet; re-querying after a few days and a
 cross-annotated sample are the planned correction.
-\item \textbf{Short history.} Collection runs six hours a day and the batch tables hold a few days; the
+\item \textbf{Short history.} Collection runs six hours a day and the batch tables hold a few days. The
 train/test split falls back to a domain hash because only one feature date exists. The event of 11 November
 could not be analysed because no data exist around that date.
-\item \textbf{Speed layer.} End-to-end latency is p50 12 s at 10 cert/s, not ``a few seconds''; one core
-sustains 10--30 cert/s against about 320 cert/s in reality. The watermark table uses an artificial delay.
+\item \textbf{Speed layer.} End-to-end latency is p50 12 s at 10 certificates/s, not ``a few seconds''; one
+core sustains 10--30 certificates/s against about 320 certificates/s in reality. On the three VMs the alert
+latency was p50 567~s before the changes of pull requests \#84 and \#85, which are not measured yet
+(Section~\ref{sec:env}). The watermark table uses an artificial delay.
 \item \textbf{Batch and orchestration.} Airflow is off by default (replicas 0) and only a 6-minute slice
 has run end to end; batch jobs were not measured on a whole day of bronze data. Enrichment is merged
 but has not run on the cluster, so \texttt{silver.enrichment} is empty and the campaign graph falls back
-to a token-based link (same brand, CA, first-seen day) instead of NS/IP/ASN links.
-\item \textbf{Brand matching noise.} Short keywords (\texttt{namabank}, \texttt{timo}) match wrongly and
+to a token-based link (same brand, certificate authority (CA), first-seen day) instead of links by name
+server (NS), IP address or autonomous system number (ASN).
+\item \textbf{Brand matching noise.} Short keywords (\texttt{namabank}, \texttt{timo}) match wrongly, and
 two of the three largest campaigns come from this.
-\item \textbf{Fault tolerance.} Only one failure case is proven (killing the \texttt{stream\_bronze}
-driver four times, 240,000 rows equal 240,000 Kafka records). Executor, broker and MinIO failures, and a
+\item \textbf{Fault tolerance.} Only one failure case is proven: killing the \texttt{stream\_bronze}
+driver four times (240,000 rows equal 240,000 Kafka records). Executor, broker and MinIO failures, and a
 driver kill for \texttt{stream\_detect}, are not tested.
-\item \textbf{Monitoring.} Grafana has 10 panels but there is no Alertmanager and no alert rule; Trino is
+\item \textbf{Monitoring.} Grafana has 10 panels, but there is no Alertmanager and no alert rule; Trino is
 not used.
 \end{itemize}

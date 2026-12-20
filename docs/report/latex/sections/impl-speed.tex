@@ -1,4 +1,7 @@
 % P3: speed layer. Sources: jobs/stream_detect, docs/benchmarks/streaming.md, docs/report/speed-layer.md.
+\subsubsection{Speed layer (P3)}
+\label{sec:speed}
+
 The speed layer is the Spark Structured Streaming job \path{jobs/stream_detect/}. It reads the Kafka topic
 \texttt{ct.raw}, scores every certificate name with the shared library \path{libs/scamradar_core/}, and
 publishes an alert when a registered domain is new or when its score rises. Alerts are written to the Kafka topic
