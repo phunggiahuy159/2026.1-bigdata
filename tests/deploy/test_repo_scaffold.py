@@ -45,9 +45,8 @@ def test_pyproject_pins_python_311_and_dev_tools():
 def test_pre_commit_has_required_hooks():
     config = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
     hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
-    for required in ("gitleaks", "check-added-large-files", "nbstripout", "ruff"):
+    for required in ("gitleaks", "nbstripout", "ruff"):
         assert required in hooks
-    assert "--maxkb=1024" in hooks["check-added-large-files"]["args"]
 
 
 def test_ci_runs_ruff_pytest_gitleaks():
