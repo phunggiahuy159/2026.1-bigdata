@@ -13,12 +13,12 @@ Two further problems appeared: a result that depended on set ordering, and a tes
 makes failures impossible to reproduce.
 
 \lessonpart{Approaches Tried}
-\textbf{Approach 1: raise the alert threshold.} A higher \texttt{MIN\_SCORE} would remove the weak false alerts.\\
-\emph{Trade-offs:} it is a one-line change but it hides the symptom and also removes true phishing that scores 45.
+\textbf{Approach 1: raise the alert threshold (\texttt{MIN\_SCORE}).}\\
+\emph{Trade-offs:} a one-line change that would remove the weak false alerts, but it hides the symptom and also removes true phishing that scores 45.
 
 \textbf{Approach 2: fix the matching rules and measure with a benign set.} We wrote 131 benign domains by hand, chosen to target the known failure modes, and measured how many scored at or above the
 threshold of 40.\\
-\emph{Trade-offs:} it needs care in tightening rules without losing typosquats, and the set is small and aimed at known failures, so a score of zero is a regression guard, not an estimate of live accuracy.
+\emph{Trade-offs:} the rules must be tightened without losing typosquats, and the set is small and aimed at known failures, so a score of zero is a regression guard, not an estimate of live accuracy.
 
 \textbf{Approach 3: assert the allowed set of fields.} The first contract test checked that the keys of an alert document were a subset of the allowed keys.\\
 \emph{Trade-offs:} it catches extra fields but not missing ones.
@@ -32,19 +32,15 @@ fields and values in the contract tests.
 boundary; fuzzy windows over a joined label are accepted only when the rest of the label is a scam keyword (\texttt{\_rest\_ok}); and distance 2 is allowed only for names of 12 or more characters. In \path{data/reference/brands.yaml}, two generic keywords were removed and one short name was
 restricted to whole-token matches. Ties between modes of the same keyword are broken by a fixed order and the index is sorted, because the winner used to depend on the iteration order of a set; we confirmed it by running
 the suite with several \texttt{PYTHONHASHSEED} values. In \path{tests/stream_detect/test_sink.py} the contract test now asserts that \texttt{alert\_ts} and \texttt{brand\_id} have the expected values.
-
-Unit tests
-cover pure functions (the state function with a fake state object, the sink functions with fake MongoDB and Redis clients, the scoring library); integration tests run whole streaming queries over a file source with an \texttt{availableNow} trigger on a local
-SparkSession (\path{tests/stream_detect/test_streaming.py}); and the performance and late-data experiments of Lesson~3 are scripts in \path{jobs/stream_detect/bench/}. Spark Python workers are separate processes, so the test fixture sets \texttt{PYTHONPATH} for them.
+Section~\ref{sec:speed-tests} lists the unit and integration tests of the streaming job; the performance and late-data experiments of Lesson~3 are scripts in \path{jobs/stream_detect/bench/}.
 
 \textbf{Metrics and results.} On the 131 benign domains, the fraction scoring at or above 40 went from 23 of 131 (17.6\%) before the change to 0 of 131 afterwards. The 18 brand-mention names are still flagged, and
 seven typosquat or keyword-joined cases are still caught; the original 50 samples and all earlier tests still pass. After the change the repository suite had 570 tests passing under two different hash seeds.
-The corrupted alert document was found by reading a diff, not by a test; after the stronger assertion the same corruption fails the test. The \texttt{datetime.UTC} import that fails on the image's Python 3.10 was found only on the cluster, because tests run on
-Python 3.11. We did not measure the false-positive rate on live traffic, so 0\% is not a claim about production.
+The corrupted alert document was found by reading a diff, not by a test; after the stronger assertion the same corruption fails the test. We did not measure the false-positive rate on live traffic, so 0\% is not a claim about production.
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} A test set of things that must be caught says nothing about false alarms; the set of things that must stay quiet needs its own file. ``Only allowed keys'' is not the same as ``all required keys''. If a result can depend on set or dictionary
-ordering, one run is not enough. Test and production interpreters can differ.
+ordering, one run is not enough. Test and production interpreters can differ: the \texttt{datetime.UTC} import of Lesson~2 failed only on the image's Python 3.10, because tests run on Python 3.11.
 
 \textbf{Best practices.} Keep a benign regression set and a brand-mention set next to the positive samples. Assert required fields and their values in contract tests. Run the suite with more than one hash seed once. Make streaming logic a function from DataFrame to DataFrame, and the stateful part a plain function that takes the state as an argument, so that both can be tested locally.
 
