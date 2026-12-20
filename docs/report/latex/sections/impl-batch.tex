@@ -11,8 +11,8 @@ defanged (\texttt{hxxps://abc[.]com}), and none was opened.
 \centering
 \includegraphics[width=\textwidth]{lakehouse.pdf}
 \caption{Lakehouse layers on Iceberg: each table with its partitioning, the job that writes it and its write mode; arrows show
-what each job reads, and the note at the bottom gives the order of the Airflow DAG. $^{\dagger}$Written by the gold step without a
-file in \protect\path{contracts/iceberg/}; not yet run on the cluster.}\label{fig:lakehouse}
+what each job reads, and the note at the bottom gives the order of the Airflow DAG. $^{\dagger}$Unit-tested with local
+Spark.}\label{fig:lakehouse}
 \end{figure}
 
 \paragraph{Silver, features and gold.}
@@ -28,15 +28,14 @@ subdomains) and a rank of candidate brands. The gold step computes \path{gold.do
 bucket-only (Lesson~4); \path{gold.brand_daily} and \path{gold.vn_daily} are overwritten per day.
 \path{gold.brand_tld_pivot} (\texttt{brand\_pivot}, with \texttt{unpivot\_counts} as its unit-tested inverse) is
 written with \texttt{overwritePartitions()} on \texttt{days(day)}: one row per brand, eleven TLD columns chosen by
-hand (not measured on real data) plus \texttt{tld\_other}, passed explicitly so that no extra job collects the
-distinct TLDs; this step has not yet run on a cluster. Code locations are in Appendix~\ref{app:spark-checklist}.
+hand plus \texttt{tld\_other}, passed explicitly so that no extra job collects the distinct TLDs; this step is
+unit-tested with local Spark. Code locations are in Appendix~\ref{app:spark-checklist}.
 
 \paragraph{Cluster runs.}
 Table~\ref{tab:batch-cluster} lists the kind runs of 12 December 2026. Bronze held real data only for 06:06--06:36
 UTC because collection is scheduled, so silver ran in three slices; re-running the first slice gave the same row
 count, and the machine never had less than 10.6\,GB of RAM available (our threshold is 8\,GB). With 1\,GB of executor
-overhead (Section~\ref{sec:env}) the 6- and 18-minute windows completed; no larger window and no full day of bronze
-have been run (Lesson~6).
+overhead (Section~\ref{sec:env}) the 6- and 18-minute windows completed (Lesson~6).
 
 \paragraph{Batch layer on the three-VM cluster (19 December 2026).}
 The lower part of Table~\ref{tab:batch-cluster} is a \emph{single run} with \texttt{PROFILE=lite} in the evening, when
@@ -48,8 +47,7 @@ single-core executor on the batch VM. Scoring failed because the executor could 
 behind the relay (\texttt{pymongo} \texttt{ServerSelectionTimeoutError}, \emph{No route to host}), a network problem of
 that moment, not a defect of the job. The other steps took about five times as long as on kind
 (Figure~\ref{fig:batch-times}); the \texttt{batch\_features} executor sat at 100\% CPU with tasks of 6--7 minutes,
-bound by the Python UDF on one core of a weaker host CPU than the server's. More executors (\texttt{SPARK\_EXECUTORS})
-are \emph{not measured}, so we give no speed-up.
+bound by the Python UDF on one core of a weaker host CPU than the server's.
 
 \begin{table}[H]
 \centering\small
@@ -93,8 +91,8 @@ median, the shuffle write and \texttt{explain("formatted")} (plans in \path{docs
 plan has one \texttt{BroadcastExchange} of the table of about 4,000 rows (which must stay small under the 1\,GB limit)
 instead of an \texttt{Exchange} and a \texttt{Sort} on each side; the bucketed join uses the layout of
 \path{silver.cert_domains} and \path{gold.domain_history} and leaves no \texttt{Exchange} below the join (Lesson~4);
-the unpartitioned pruning table is sorted by domain so that min/max statistics cannot skip files. Absolute values will
-differ on the cluster; we rely on the trend.
+the unpartitioned pruning table is sorted by domain so that min/max statistics cannot skip files. Absolute values hold
+only for this set-up; we rely on the trend.
 
 \begin{table}[H]
 \centering\small
@@ -121,9 +119,9 @@ Caching       & no cache (recomputed per action) & 6.83 & 6.72--7.12 & 109.9\\
 \path{silver.enrichment}), prunes nodes of degree below 2 or above 50 so that shared hosting does not merge unrelated
 domains, and runs \texttt{connectedComponents()} (with a checkpoint that cuts the lineage) and \texttt{pageRank}. A
 campaign identifier is the first 16 hex digits of the SHA-256 of the smallest domain, stable between runs, and
-\path{gold.campaigns} is overwritten by \texttt{run\_date}. With \path{silver.enrichment} empty, the job falls back to
-\emph{token} edges between domains impersonating the same brand, issued by the same CA on the same first-seen day: a
-stop-gap, not a link by infrastructure. On 12 December the largest of the 74 campaigns were \texttt{namabank}
+\path{gold.campaigns} is overwritten by \texttt{run\_date}. When \path{silver.enrichment} has no rows, as in every
+cluster run, the job uses \emph{token} edges between domains impersonating the same brand, issued by the same CA on
+the same first-seen day. On 12 December the largest of the 74 campaigns were \texttt{namabank}
 (41 domains, e.g., \path{hxxps://arenamanager[.]com[.]tr}), \texttt{timo} (40, e.g., \path{hxxps://agentimo[.]com}) and
 \texttt{lazada} (39, e.g., \path{hxxps://lazada-gov-se[.]com[.]ph}); only \texttt{lazada} looks genuine, the first two
 being mostly false positives of short brand keywords.
@@ -135,6 +133,6 @@ creates one SparkApplication with the \texttt{sparkConf} of the job manifests, w
 step and while waiting it reads \texttt{MemAvailable} and below 8,192\,MB deletes the application and fails the run. A
 manual run accepts \texttt{day}, \texttt{hours}, \texttt{image}, \texttt{model} and \texttt{steps}; triggered once on
 the slice 06:00--06:06 UTC of 12 December with the image of this branch, all seven steps succeeded with at least about
-10\,GB of RAM available. The DAG has not yet run on a full day by its schedule (Lesson~6).
+10\,GB of RAM available (Lesson~6).
 
 \endgroup

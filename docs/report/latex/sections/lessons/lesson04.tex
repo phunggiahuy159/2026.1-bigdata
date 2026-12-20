@@ -47,11 +47,13 @@ bytes of raw JSON and about 287 bytes in Kafka with zstd (Section~\ref{sec:inges
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} The safe write method is a property of the table layout: the grain decides between
 \texttt{MERGE} and overwrite. Bucketing the join key (\texttt{registered\_domain}) keeps the merge local and
-enables storage-partitioned joins (Table~\ref{tab:batch-bench}). We compared no codecs, so zstd is not shown to be the best. No hot/cold tiering exists beyond bronze maintenance (\path{jobs/stream_bronze/maintenance.py}); silver and
-gold (hundreds of thousands of rows) did not need it.
+enables storage-partitioned joins (Table~\ref{tab:batch-bench}). Compression is zstd in Kafka and in every Parquet
+file; the sizes above combine it with columnar encoding. Hot and cold data are separated by retention: Kafka keeps
+\texttt{ct.raw} for at most 48 hours, bronze keeps 3 days of partitions (\path{jobs/stream_bronze/maintenance.py}),
+and MongoDB expires alert documents after 30 days; silver and gold (hundreds of thousands of rows) keep everything.
 
 \textbf{Best practices.} When two sources of truth cannot be avoided, add a test that forces them to be equal.
 Compute cumulative values from the past, not from the row being written (Section~\ref{sec:batch}).
 
-\textbf{Recommendations.} Add only optional columns to a contract. Once data cover several days, compare codecs
-and define retention for silver and gold (half an hour of bronze was too little).
+\textbf{Recommendations.} Add only optional columns to a contract. Define retention for every layer when its
+table is created, not only for the raw layer.

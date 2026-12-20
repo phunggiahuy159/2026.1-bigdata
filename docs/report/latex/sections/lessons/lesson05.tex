@@ -52,7 +52,7 @@ pipeline, and \texttt{write\_partition} writes from the executors with pymongo (
 nothing is collected to the driver. The dashboard computes the effective score at read time (batch if present,
 else speed) in \path{serving/app/data.py} (\texttt{effective}, line 144) and shows both scores side by side
 (\texttt{merge\_page} in \path{serving/app/pages.py}, line 115). The dashboard image runs as user 10002
-(\path{serving/k8s/serving.yaml}, lines 49--50).
+(\path{serving/Dockerfile}, line 11).
 
 \textbf{Metrics and results.} With the tag \texttt{3.5.9-p5ml}, labelling, training and scoring ran on the
 cluster (label counts and scores in Section~\ref{sec:ml}). After two \texttt{OOMKilled} pods, the third training
@@ -61,13 +61,14 @@ score floor. The dashboard image is 843~MB (mostly pandas and pyarrow pulled in 
 384~MiB limit.
 
 \textbf{Service discovery, error handling, circuit breaker and load balancing.} Inside the cluster the
-dashboard and the jobs find MongoDB through a connection URI held in a Secret (\texttt{MONGODB\_URI}), not
+dashboard and the jobs find MongoDB through a connection URI held in a Secret (\texttt{MONGODB\_URI}), and Spark
+finds MinIO and the catalog through Kubernetes service names (\path{minio.minio.svc}; Section~\ref{sec:env}), not
 through addresses written in code. The Safe Browsing client (\path{labeling/safebrowsing.py}) retries on
 network errors and on HTTP 429, 500, 502, 503 and 504 (up to 3 retries, waits of $2^{n}$ seconds, lines 23 and
-113--119), and the dashboard shows an error by exception class instead of crashing. A full circuit breaker is
-\emph{not} implemented: the retry limit and the 3-second MongoDB connection timeout (\path{serving/app/data.py},
-line 85) are the only guard. Load balancing is also absent: the dashboard is a single replica and each Spark job
-has one executor, because the machine is shared and small.
+113--119), and the dashboard shows an error by exception class instead of crashing. In place of a circuit breaker,
+the retry limit and the 3-second MongoDB connection timeout (\path{serving/app/data.py}, line 85) bound each call.
+Load is spread by Kafka partitions (six for \texttt{ct.raw}, so up to six tasks read in parallel); the dashboard runs
+as a single replica and each Spark job ran with one executor, because the machine is shared and small.
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} Exit 137 without a stack trace points at the container limit, so look at \texttt{memoryOverhead} before the heap: model fitting
@@ -79,6 +80,5 @@ the effective score when reading so there is no third writer. Give experimental 
 bad build cannot stop the jobs of others.
 
 \textbf{Recommendations.} Write only domains above a score floor to MongoDB; add a bounded timeout and a circuit
-breaker to calls that leave the cluster; run MongoDB as a replica set on one LAN (configured with
-\texttt{MONGO\_MODE=replicaset}, not yet run on a cluster; Section~\ref{sec:ml}) so the dashboard no longer
-depends on one pod; add a second dashboard replica if the dashboard must stay up during a rollout.
+breaker to calls that leave the cluster; add a second dashboard replica if the dashboard must stay up during a
+rollout.

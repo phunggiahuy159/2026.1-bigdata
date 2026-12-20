@@ -27,7 +27,6 @@ with diagram("lakehouse", ranksep="0.55", nodesep="0.10", label=FOOT, labelloc="
     with layer("Silver", "store"):
         cd = table("silver.cert_domains", "days(cert_ts), bucket(32)", "batch_silver, MERGE")
         feat = table("silver.domain_features", "feature_date", "batch_features, overwrite")
-        enr = table("silver.enrichment", "bucket(32), empty so far", "enrichment, MERGE")
         lab = table("silver.labels", "bucket(32), for training", "batch_ml label, MERGE")
     with layer("Gold", "store"):
         g1 = table("gold.domain_history", job="gold step (gold_job.py)")
@@ -43,14 +42,10 @@ with diagram("lakehouse", ranksep="0.55", nodesep="0.10", label=FOOT, labelloc="
         md = box("domains\n(batch block)")
         ma = box("alerts")
     inv = dict(style="invis")
-    alerts = topic("Kafka alerts.v1", width="1.3")
     raw >> bronze >> cd
     cd >> link(constraint="false") >> feat
     raw >> link(**inv) >> maint
-    alerts >> link(**inv) >> bronze
-    alerts >> link(constraint="false") >> enr
-    for t_ in (enr, lab):
-        bronze >> link(**inv) >> t_
+    bronze >> link(**inv) >> lab
     bronze >> link(**inv) >> feat
     cd >> [g1, g2, g3, g4]
     feat >> [g5, g6]

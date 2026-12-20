@@ -12,11 +12,9 @@ with diagram("dataflow", ranksep="0.45", nodesep="0.25"):
         dlq = topic("ct.dlq\n6 partitions", width="1.5")
         ice = logo("Iceberg on MinIO\n(Lakekeeper)\nbronze/silver/gold", "iceberg")
         bat = logo("silver, features,\ngold, graph, ML", "spark")
-        enr = logo("enrichment\nDNS, ASN", "python")
         sb >> link("invalid", style="dashed") >> dlq
         sb >> ice
         ice >> link(dir="both") >> bat
-        enr >> link(constraint="false") >> ice
     with layer("Speed layer: stream_detect", "speed"):
         score = logo("score query\nonce per name", "spark")
         scored = topic("ct.scored\n6 partitions\nkey eTLD+1", width="1.5")
@@ -25,7 +23,6 @@ with diagram("dataflow", ranksep="0.45", nodesep="0.25"):
         score >> scored >> q >> alerts
     raw >> score
     raw >> sb
-    alerts >> enr
     with layer("Serving", "serve"):
         rd = logo("Redis\ncounters, top-k", "redis")
         mg = logo("MongoDB\ndomains, alerts,\ncampaigns", "mongodb")

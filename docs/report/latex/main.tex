@@ -43,8 +43,6 @@
   \addcontentsline{toc}{subsection}{Lesson #1: #2}}
 % \lessonpart{Name}: one of the four mandatory parts.
 \newcommand{\lessonpart}[1]{\medskip\par\noindent{\large\bfseries #1}\par\nopagebreak\smallskip}
-% \todo{Px}: placeholder shown in the PDF until the owner fills the section.
-\newcommand{\todo}[1]{\textcolor{red}{\textbf{TODO (#1)}}}
 
 \begin{document}
 
@@ -90,7 +88,7 @@ recompute features, campaign graphs and models; MongoDB, Redis and Streamlit ser
 developed the system on a single-node Kubernetes (kind) cluster and demonstrated it on a k3s cluster of three
 virtual machines on two laptops. Measured results: the bronze table lost and duplicated nothing across four
 driver kills (240,000 rows equal 240,000 Kafka records); a 1, 5 and 15 minute watermark drops 4.46\%,
-2.17\% and 0.23\% of injected late records; GraphFrames groups domains into 74 campaigns. Two targets are
+2.17\% and 0.23\% of 1.3 million replayed records with injected lateness; GraphFrames groups domains into 74 campaigns. Two targets are
 missed: end-to-end alert latency is p50 12 s at 10 certificates per second, and one core sustains only
 10--30 certificates per second. Model scores are near perfect only because the weak labels come from the
 same rules as the features (label leakage), so we claim no detection accuracy. Eleven lessons learned

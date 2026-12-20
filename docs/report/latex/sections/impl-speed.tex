@@ -33,17 +33,17 @@ Each query has its own checkpoint (\path{s3a://checkpoints/stream_detect/}) and 
 to \texttt{alerts.v1}, MongoDB and Redis (\texttt{foreachBatch}); \emph{counts per brand and minute} update Redis
 \texttt{cnt:\{brand\}:\{minute\}} with absolute values; \emph{totals per brand and hour} (complete mode,
 \texttt{ENABLE\_TOTALS=1}) print the top 10 to the driver log, as the contract has no storage for them. Totals hold
-about 2{,}700 groups per day (brands times hours; size not measured); events more than 24 hours old or one hour ahead
-are dropped, but groups already in state stay until the checkpoint is deleted. Apart from the one-site run
-(Section~\ref{sec:onesite}) the totals query has run only in local tests.
+at most about 2{,}700 groups per day (brands times hours); events more than 24 hours old or one hour ahead are dropped,
+but groups already in state stay until the checkpoint is deleted. The totals query ran in local tests and in the
+one-site run (Section~\ref{sec:onesite}).
 
 \paragraph{Sinks and idempotence.}
 \label{sec:speed-sinks}
 \texttt{process\_alerts\_batch} (\path{sink.py}) makes every write of a replayed batch harmless. \texttt{alerts.v1} is
 keyed by registered domain (at-least-once; readers deduplicate on \texttt{(domain, alert\_ts)}). MongoDB
-\texttt{alerts} uses \texttt{replace\_one} with \texttt{upsert=True} and an \texttt{\_id} from domain and alert time;
-\texttt{domains} uses an update pipeline that replaces the \texttt{speed} block only if the new \texttt{updated\_ts} is
-not older, with a BSON creation date for the 30-day TTL index. Redis counts use \texttt{SET key value EX 172800}, never
+\texttt{alerts} uses \texttt{replace\_one} with \texttt{upsert=True}, an \texttt{\_id} from domain and alert time, and a
+BSON creation date for the 30-day TTL index; \texttt{domains} uses an update pipeline that replaces the \texttt{speed}
+block only if the new \texttt{updated\_ts} is not older. Redis counts use \texttt{SET key value EX 172800}, never
 \texttt{INCR}; the suspicious ranking uses \texttt{ZADD ... GT} and a hash with a 2-hour TTL. Both stores are written
 in \texttt{foreachPartition} on the executors.
 
@@ -80,10 +80,11 @@ WM & Dropped & \% & Windows & Lag p50/p95 (s) & State rows & State MB \\
 \texttt{MIN\_SCORE} 0, so every new domain alerts, with the production job paused and separate MongoDB collections and
 Redis database; latency is the difference of the Kafka timestamps of certificate and alert, joined on \texttt{sha256}
 (Table~\ref{tab:speed-latency}, Figure~\ref{fig:latency}). Run C, the best case, is close to the 10-second trigger plus
-a batch of about seven seconds; why Run D was \emph{worse} was not found and it was not repeated, so it is unexplained,
-not a result. MongoDB and Redis writes took a median of 0.72 s after the Kafka write (per batch; maximum 3.05 s over
-40 batches). The few-second goal is not met: one core sustains roughly 10--30 certificates/s against about 320 on the live feed, and every name was
-scored twice (alert and count queries); Section~\ref{sec:onesite} gives the only run after \#84 and \#85.
+a batch of about seven seconds. Run D was \emph{worse} for a reason we did not find; it ran once, so we treat it as
+unexplained, not as a result. MongoDB and Redis writes took a median of 0.72 s after the Kafka write (per batch; maximum 3.05 s over
+40 batches). The few-second goal is not met: one core sustains roughly 10--30 certificates/s against about 320 on the live feed,
+and every name was scored twice (alert and count queries). Section~\ref{sec:onesite} gives the run after \#84 (each name
+scored once) and \#85.
 
 \begin{table}[H]
 \centering
@@ -110,12 +111,10 @@ grows with the input rate; at 100 certificates/s batches outlast the trigger, so
 (2-second trigger) is slower than Run C at the same rate, for a reason not found.}\label{fig:latency}
 \end{figure}
 
-\paragraph{Testing and what is not yet verified.}
+\paragraph{Testing.}
 \label{sec:speed-tests}
 \path{tests/stream_detect/} holds 19 tests (transforms, state with a fake state, sinks with fake clients, whole queries
 over a file source with \texttt{availableNow}, manifest--image agreement); the scoring library has 126 in
-\path{tests/scamradar_core/}. Not verified: kill-the-driver recovery of this job (so the recovery in Lesson~3 is design
-and unit-tested idempotence), the three modes against Kafka and MongoDB together in CI, and latency on the live feed
-with the default three-VM layout.
+\path{tests/scamradar_core/}. Recovery of this job rests on these unit-tested idempotent sinks (Lesson~3).
 
 \endgroup

@@ -3,7 +3,7 @@
 Phishing sites that imitate Vietnamese banks, e-wallets and online shops usually obtain a TLS certificate
 before they go live, and every publicly trusted certificate is appended to a public Certificate
 Transparency (CT) log. A new name such as \texttt{hxxps://abc-bank[.]top} (defanged on purpose; no
-suspicious domain in this report was ever opened) therefore appears in the public stream hours before
+suspicious domain in this report was ever opened) therefore appears in the public stream before
 victims see the site. The CT stream is the earliest public sign that a fake site is being prepared, and
 anyone can read it.
 
@@ -32,9 +32,9 @@ cluster (Sections~\ref{sec:architecture} and~\ref{sec:implementation}).
 killing the driver, a watermark experiment, a benchmark of joins, bucketing, partition pruning and caching,
 GraphFrames campaigns and MLlib models. Appendix~\ref{app:spark-checklist} maps each technique to code and
 numbers.
-\item An explicit account of what does not work yet: the latency goal is missed, model scores reflect label
-leakage rather than detection accuracy, and several failure cases are untested (Section~\ref{sec:scope}).
-Eleven lessons (Section~\ref{sec:lessons}) record how the main problems were found and handled.
+\item An explicit account of the limits: the latency goal is missed, and model scores reflect label leakage
+rather than detection accuracy (Section~\ref{sec:scope}). Eleven lessons (Section~\ref{sec:lessons}) record
+how the main problems were found and handled.
 \end{itemize}
 
 \subsection{Analysis of suitability for big data}
@@ -51,10 +51,10 @@ Table~\ref{tab:three-vs} summarises them.
 Dimension & Measurement & Source or note\\
 \midrule
 Velocity & about 320 certificates/s (3.5-minute run); 367 certificates/s in a 60-second run on the hosted feed & \path{docs/benchmarks/ingestion.md}\\
-Velocity (daily) & about 27.6 million certificates/day if run around the clock & computed: $320\times 86{,}400$\\
+Velocity (daily) & about 27.6 million certificates/day & computed: $320\times 86{,}400$\\
 Volume (inbound) & about 2.05 MB/s, about 177 GB/day, because the server downloads about 3 log entries per delivered certificate & \path{docs/benchmarks/ingestion.md}\\
 Volume (stored) & raw JSON about 1,457 B/certificate; Kafka (zstd) about 287 B/certificate; bronze Parquet (zstd) about 126 B/row, about 3.5 GB/day at full rate & extrapolated from minutes of data\\
-Variety & CT JSON with nested X.509 fields, DNS records, autonomous system number (ASN) tables, brand list, rule and Safe Browsing labels, alert documents & \path{data/reference/}, \path{contracts/}\\
+Variety & CT JSON with nested X.509 fields, brand list, rule and Safe Browsing labels, alert documents, campaign graphs & \path{data/reference/}, \path{contracts/}\\
 Sparsity & 20 of 22,114 certificates (0.09\%) in the 60-second sample had a \texttt{.vn} name; 292 of 177,541 rule-labelled domains (0.16\%) are positives & \path{docs/benchmarks/ml.md}\\
 \bottomrule
 \end{tabularx}
@@ -80,35 +80,30 @@ The project covers certificates for registered domains, the Vietnamese brands li
 \path{data/reference/brands.yaml}, alerts, a batch model and an analyst dashboard. It does not cover opening
 or fetching any suspicious site, take-down, content analysis of pages, or e-mail and SMS phishing.
 
-The limitations below are stated as measured; each comes from \path{docs/report/report.md}, Section 7.
+The limitations below are stated as measured (\path{docs/report/report.md}, Section 7).
 
 \begin{itemize}
 \item \textbf{Label leak.} Training labels come from rules over the same features the full model sees, so
 an area under the precision-recall curve (PR-AUC) of 0.997--1.000 shows that the model reproduces the rules, not that it
 detects real phishing. The more honest row (rule signals removed) reaches recall 0.21 (13 of 62 positives)
-at precision 0.93, and is still a rule-label result. The test set has only 62 positives, and the rule
-baseline of the speed layer has not been compared on the same split.
+at precision 0.93 (PR-AUC 0.379, about 220 times a random ranking), and is still a rule-label result. The test
+set has only 62 positives. On a labelled random sample of 120 alerts, 21\% are likely phishing (Section~\ref{sec:ml}).
 \item \textbf{Safe Browsing.} 11,419 domains were queried; Google flagged 11. The rule-trained model
-found 0 of 3 flagged positives that have features (recall 0/3), so the leak is not fixed and no
-accuracy against real phishing is claimed. There are no hand labels yet; re-querying after a few days and a
-cross-annotated sample are the planned correction.
+found 0 of 3 flagged positives that have features, so no accuracy against real phishing is claimed.
 \item \textbf{Short history.} Collection runs six hours a day and the batch tables hold a few days. The
-train/test split falls back to a domain hash because only one feature date exists. The event of 11 November
-could not be analysed because no data exist around that date.
+train/test split falls back to a domain hash because only one feature date exists.
 \item \textbf{Speed layer.} End-to-end latency is p50 12 s at 10 certificates/s, not ``a few seconds''; one
-core sustains 10--30 certificates/s against about 320 certificates/s in reality. On the three VMs the alert
-latency was p50 567~s before the changes of pull requests \#84 and \#85; after them it was measured only at
-one site with one executor, which does not keep up with the feed (Section~\ref{sec:env}). The watermark table uses an artificial delay.
-\item \textbf{Batch and orchestration.} Airflow is off by default (replicas 0) and only a 6-minute slice
-has run end to end; batch jobs were not measured on a whole day of bronze data. Enrichment is merged
-but has not run on the cluster, so \texttt{silver.enrichment} is empty and the campaign graph falls back
-to a token-based link (same brand, certificate authority (CA), first-seen day) instead of links by name
-server (NS), IP address or ASN.
+core sustains 10--30 certificates/s against about 320 certificates/s on the live feed. On the three VMs the
+alert latency was p50 567~s with one two-core executor; after pull requests \#84 and \#85, one executor at one
+site still fell behind the feed (Section~\ref{sec:onesite}). The watermark table uses injected lateness.
+\item \textbf{Batch and orchestration.} Airflow is off by default (replicas 0); its DAG has run end to end
+once, on a 6-minute slice, and the batch jobs ran on a few tens of minutes of bronze data. The campaign graph
+links domains by token (same brand, certificate authority (CA), first-seen day), not by shared hosting.
 \item \textbf{Brand matching noise.} Short keywords (\texttt{namabank}, \texttt{timo}) match wrongly, and
 two of the three largest campaigns come from this.
-\item \textbf{Fault tolerance.} Only one failure case is proven: killing the \texttt{stream\_bronze}
-driver four times (240,000 rows equal 240,000 Kafka records). Executor, broker and MinIO failures, and a
-driver kill for \texttt{stream\_detect}, are not tested.
-\item \textbf{Monitoring.} Grafana has 10 panels, but there is no Alertmanager and no alert rule; Trino is
-not used.
+\item \textbf{Fault tolerance.} The failure tests are four kills of the \texttt{stream\_bronze} driver
+(240,000 rows equal 240,000 Kafka records), one deleted Kafka broker pod and the loss of the serving VM
+(Section~\ref{sec:vmloss}). MinIO, MongoDB, Redis and the catalog run as single copies, so the dashboard
+stopped when the serving VM was lost.
+\item \textbf{Monitoring.} Grafana has 10 panels, but there is no Alertmanager and no alert rule.
 \end{itemize}

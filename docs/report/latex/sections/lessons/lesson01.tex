@@ -28,7 +28,7 @@ Rejected at once.
 
 \textbf{Approach 2: read the CT logs directly.} This removes every middleman and lets us choose logs and rates.\\
 \emph{Trade-offs:} too much code for the available week (tile parsing, per-log rate limits, resuming
-positions); it remains the route for a historical backfill, which is not built.
+positions).
 
 \textbf{Approach 3: run \texttt{certstream-server-rust} in the cluster.} It speaks the same lite format, so
 \texttt{ct.raw} and the parser did not change.\\
@@ -43,7 +43,8 @@ concentrated in Let's Encrypt and Google, and cutting deeper loses coverage.
 
 \textbf{Approach 5: keep the rule ``an empty \texttt{all\_domains} is invalid''.}\\
 \emph{Trade-offs:} the schema looks tidy, but the rule drops valid CT records from bronze (client-authentication
-and S/MIME certificates have an empty common name (CN) and SAN) and turns the DLQ into noise.
+and S/MIME certificates have an empty common name (CN) and subject alternative name (SAN)) and turns the DLQ
+into noise.
 
 \lessonpart{Final Solution}
 \textbf{Solution.} Self-host the source and collect in a window, size retention by bytes, and treat a
@@ -56,15 +57,17 @@ SHA-256 key.
 \texttt{test\_cert\_without\_names\_is\_kept\_in\_bronze} (\path{tests/stream_bronze/test_stream_bronze.py:188}).
 The table is partitioned by the collector time \texttt{days(seen\_ts)}, so a certificate that arrives late is
 stored under the day it was received, not under its CT timestamp. The schema fix for the poison flag raised
-the match to 22,114 of 22,114.
+the match to 22,114 of 22,114. For versioning, the format of \texttt{ct.raw} is fixed by its JSON Schema in
+\path{contracts/kafka/}, the source image is pinned by digest, and every bronze append is an Iceberg snapshot tagged
+with job, query and batch identifiers (Lesson~11), of which the daily maintenance keeps at least 50.
 
 \textbf{Metrics and results.} The six-hour window cuts inbound traffic from about 177~GB to about 44~GB per day
 (computed), and the 5.25~GiB cap of \texttt{ct.raw} is full after about 17 hours at the full rate. The first
 three batches sent 0.9--1.2\% of records to the DLQ (600, 232 and 184 records); batches 7--27 had no bad
 records. Bronze takes about 126~B per row, against an estimate of 57~B (Section~\ref{sec:ingestion}). In the exactly-once run, 513 of 240,000 rows
 (0.2\%) were source duplicates; bronze keeps them (append only), and the speed layer removes them by its
-watermark deduplication on SHA-256. No long-running measurement of late-arriving certificates exists; the
-lateness in the streaming benchmarks is injected, not observed.
+watermark deduplication on SHA-256. In a 30,000-record sample of \texttt{ct.raw}, certificates arrived at
+most about two minutes late (Section~\ref{sec:speed-watermark}).
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} A free hosted feed is a single point of failure. Measure the \emph{network} cost of
@@ -78,8 +81,7 @@ consumers do not move. Accept duplicates at the edge and deduplicate downstream 
 first real batches put into the dead-letter queue before trusting a validation rule written from a schema.
 Keep everything valid in bronze and filter only in silver.
 
-\textbf{Recommendations.} Build the CT-tile backfill to remove the dependence on one live feed and to obtain
-the seven days of history that the bronze table still lacks. Measure the share of \texttt{.vn} names on the
-self-hosted source over a full day (only a 60-second sample on the hosted feed exists). Record observed, not
-injected, lateness before choosing a watermark.
+\textbf{Recommendations.} Keep a second route to the data (for CT, reading the log tiles directly), so that one
+live feed is not the only input. Measure the useful share of a source (here \texttt{.vn} names) over a full day,
+not a short sample. Record observed, not injected, lateness before choosing a watermark.
 \endgroup

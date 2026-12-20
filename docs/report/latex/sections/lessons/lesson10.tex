@@ -53,21 +53,21 @@ were written from it (Table~\ref{tab:ml-sb}). The structure-only control reached
 
 \textbf{Access control, encryption, audit logging and compliance.} \emph{Access control:} the dashboard user
 \texttt{scamradar\_app} can read only the \texttt{scamradar} database, and the dashboard only reads; batch jobs
-read a Secret that is optional and absent from manifests; pull requests are reviewed by another member.
-\emph{Encryption:} our manifests in \path{serving/} and \path{jobs/batch_ml/} set no TLS or encryption-at-rest
-option for MongoDB and MinIO; this is a stated gap, not a feature. \emph{Audit logging:} history of changes
-lives in Git and PRs; there is no application audit log of who viewed which alert. \emph{Compliance:} the data
+read \texttt{MONGODB\_URI} from a Secret, never from a manifest; pull requests are reviewed by another member.
+\emph{Encryption:} on the three VMs, pod traffic between nodes crosses Tailscale, which encrypts it; the
+manifests set no TLS or encryption-at-rest option for MongoDB and MinIO. \emph{Audit logging:} changes are
+recorded in Git history and reviewed pull requests; the dashboard does not log who viewed which alert. \emph{Compliance:} the data
 are public CT records; we respect Safe Browsing rate limits and do not redistribute its responses.
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} Defang close to the data and test the output, not the helper. ``Not flagged'' by
 Google is not ``clean'': a flagged-only label would invent negatives, so only a low-score sample is written as
-benign. Google flagged 0.10\% of what we asked, because new certificate domains are not yet in its lists.
+benign. Google flagged 0.10\% of what we asked, probably because domains with new certificates are not yet in its lists.
 
 \textbf{Best practices.} Pass secrets through files and Secret references and report errors by class name; make
 ``no password in argv'' a test. Report the leak next to the metric, and keep a \texttt{label\_source} column so
 independent labels replace rule labels without a schema change.
 
-\textbf{Recommendations.} Re-query Safe Browsing after a few days, add a hand-labelled CSV with a second
-annotator, enable TLS and access logs for MongoDB and MinIO, and add an audit trail for dashboard access before
-any real use.
+\textbf{Recommendations.} Re-query a lookup service such as Safe Browsing after some days, since new domains
+may reach its lists late; use hand labels checked by a second annotator before claiming accuracy; enable TLS, access
+logs and an audit trail for dashboard access before any real use.

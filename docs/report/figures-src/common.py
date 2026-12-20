@@ -36,7 +36,6 @@ KAFKA = "#F6C77A"
 BUILTIN = {
     "kafka": "onprem/queue/kafka.png",
     "spark": "onprem/analytics/spark.png",
-    "trino": "onprem/analytics/trino.png",
     "mongodb": "onprem/database/mongodb.png",
     "postgresql": "onprem/database/postgresql.png",
     "redis": "onprem/inmemory/redis.png",

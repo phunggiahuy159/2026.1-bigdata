@@ -60,15 +60,16 @@ without look-back, one UDF call per domain instead of per certificate), not from
 \emph{Memory management:} Python workers of a UDF live outside the Java virtual machine (JVM) heap, so executor
 \texttt{memoryOverhead} matters as much as \texttt{memory} (Lesson~6). \emph{Partition tuning:} the manifests
 set \texttt{spark.sql.shuffle.partitions} to 4 for the small one-executor jobs; 8 and 16 on the silver job
-changed nothing, so we kept the small value. \emph{Cost-based optimisation:} we did not enable
-\texttt{spark.sql.cbo.enabled} or collect column statistics, so we have no measurement of it. We chose join
-strategies by hint and measured them in a fixed-plan benchmark (adaptive query execution is on in the cluster
-manifests and off in the benchmark, so that the plan does not change by itself).
+changed nothing, so we kept the small value. \emph{Cost-based optimisation:} we left
+\texttt{spark.sql.cbo.enabled} at its default (off), chose join strategies by hint and measured them in a
+fixed-plan benchmark (adaptive query execution is on in the cluster manifests and off in the benchmark, so that
+the plan does not change by itself).
 
 \textbf{Best practices.} For \texttt{MERGE}, read old rows by the merge key, not by the partition column.
 Test the write path as well as the DataFrame logic. Treat the Python version of the image as part of the
 contract, and check the \texttt{PYTHONPATH} of the workers, not only of the driver.
 
-\textbf{Recommendations.} Enable and measure cost-based optimisation once a full day of data is available;
-today the data are too small (a few tens of minutes of bronze) to show a difference.
+\textbf{Recommendations.} Keep a regression test that fails when the merge filter is narrowed again. With
+small inputs (here a few tens of minutes of bronze), choose joins by hint and check the plan; collect column
+statistics before relying on the cost-based optimiser.
 \endgroup
