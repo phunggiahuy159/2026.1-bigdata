@@ -20,6 +20,8 @@ Ghi chú:
 - Executor 1g + overhead 512m bị `OOMKilled` (exit 137) ở cửa sổ 1 giờ, 30 phút, 9 phút và cả 6 phút (một lần 6 phút chạy xong, lần khác không); đặt overhead 1g (heap vẫn 1g) thì chạy được cửa sổ 6 và 18 phút. Chưa thử cửa sổ lớn hơn 18 phút. Chi tiết trong Lesson 6.
 - Chưa đo trên cả một ngày bronze; với tốc độ trên (khoảng 800–1.600 dòng silver mỗi giây) một ngày đầy đủ cần chia thành nhiều lát cắt.
 
+Ghi chú về pivot: từ nhánh `p4/gold-pivot`, `brand_pivot` chạy trong gold job thật (`jobs/batch_features/gold_job.py:64`) và ghi bảng `gold.brand_tld_pivot` (mỗi ngày một partition, một dòng mỗi thương hiệu, 11 cột TLD cố định + `tld_other`; giá trị pivot truyền sẵn nên không tốn job lấy distinct). Bảng này **chưa được chạy trên cụm**, nên các số của bảng trên (batch_gold 71 giây, số dòng) chưa gồm bước pivot và chưa có số đo riêng cho nó.
+
 ### Ví dụ chiến dịch (nguồn `token`, kiểm bằng `jobs/batch_graph/report.py`)
 
 | campaign_id | Số domain | Thương hiệu | Nút trung tâm | Ví dụ domain (vô hiệu hoá) |

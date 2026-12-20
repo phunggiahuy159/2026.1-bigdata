@@ -5,6 +5,8 @@ Mỗi hàm nhận và trả DataFrame cho đúng một ngày UTC `D`, để test
     kết quả vì cộng dồn tính từ các ngày TRƯỚC `D` trong bảng, không từ chính dòng của `D`.
   * `brand_daily_rows`, `vn_daily_rows`: ghi bằng overwritePartitions() theo days(day).
   * `brand_pivot` / `unpivot_counts`: pivot thương hiệu x TLD (hoặc x CA) cho báo cáo và dashboard.
+  * `brand_tld_pivot_rows`: gọi `brand_pivot` với danh sách TLD cố định, ghi gold.brand_tld_pivot
+    bằng overwritePartitions() theo days(day).
 """
 
 from __future__ import annotations
@@ -125,6 +127,21 @@ def vn_daily_rows(features: DataFrame, history_day: DataFrame, day: date) -> Dat
     )
 
 
+# TLD cố định cho gold.brand_tld_pivot: truyền vào pivot() để Spark khỏi chạy thêm một job lấy
+# distinct và để cột ổn định giữa các ngày. Là danh sách TLD hay gặp của domain đăng ký rẻ/mạo danh
+# (chọn tay, chưa đo trên dữ liệu thật); TLD khác gom vào cột "other".
+PIVOT_TLDS = ["com", "net", "org", "info", "xyz", "top", "online", "site", "shop", "vn", "com.vn"]
+OTHER = "other"
+
+
+def pivot_column(tld: str) -> str:
+    """Tên cột của một TLD trong gold.brand_tld_pivot: 'com.vn' -> 'tld_com_vn'."""
+    return "tld_" + tld.replace(".", "_")
+
+
+PIVOT_COLUMNS = [pivot_column(t) for t in [*PIVOT_TLDS, OTHER]]
+
+
 def brand_pivot(features: DataFrame, by: str = "tld", values: list[str] | None = None) -> DataFrame:
     """Pivot số domain mạo danh: một dòng cho mỗi brand_id, một cột cho mỗi giá trị của `by`.
 
@@ -139,3 +156,19 @@ def unpivot_counts(wide: DataFrame, id_col: str = "brand_id", name: str = "categ
     """Ngược lại của pivot: (brand_id, category, domain_count), bỏ ô 0, cho biểu đồ dashboard."""
     cols = [c for c in wide.columns if c != id_col]
     return wide.unpivot(id_col, cols, name, "domain_count").where(F.col("domain_count") > 0)
+
+
+def brand_tld_pivot_rows(features: DataFrame, day: date) -> DataFrame:
+    """gold.brand_tld_pivot: mỗi (day, brand_id) một dòng, mỗi TLD trong PIVOT_TLDS một cột đếm.
+
+    Gọi `brand_pivot(by="tld", values=...)` với giá trị cố định nên không tốn job lấy distinct.
+    TLD ngoài danh sách được gom vào `tld_other`. Bảng rất nhỏ (số brand x 12 cột).
+    """
+    known = F.col("tld").isin(PIVOT_TLDS)
+    bucketed = features.withColumn("tld", F.when(known, F.col("tld")).otherwise(F.lit(OTHER)))
+    wide = brand_pivot(bucketed, "tld", [*PIVOT_TLDS, OTHER])
+    return wide.select(
+        F.lit(day).cast("date").alias("day"),
+        "brand_id",
+        *[F.col(f"`{t}`").cast("long").alias(pivot_column(t)) for t in [*PIVOT_TLDS, OTHER]],
+    )

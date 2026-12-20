@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from pyspark.sql import SparkSession
 
+from jobs.batch_features.gold import PIVOT_COLUMNS
+
 CREATE_NAMESPACE = "CREATE NAMESPACE IF NOT EXISTS gold"
 
 DOMAIN_HISTORY = """
@@ -60,6 +62,16 @@ TBLPROPERTIES (
 )
 """
 
+# Bảng nội bộ của P4 (chưa có người đọc khác nên không nằm trong contracts/): pivot brand x TLD.
+BRAND_TLD_PIVOT = (
+    "\nCREATE TABLE IF NOT EXISTS gold.brand_tld_pivot (\n"
+    "  day               DATE      NOT NULL COMMENT 'UTC',\n"
+    "  brand_id          STRING    NOT NULL,\n"
+    + "".join(f"  {c} BIGINT NOT NULL,\n" for c in PIVOT_COLUMNS)[:-2]
+    + "\n)\nUSING iceberg\nPARTITIONED BY (days(day))\n"
+    "TBLPROPERTIES (\n  'format-version' = '2',\n  'write.parquet.compression-codec' = 'zstd'\n)\n"
+)
+
 TABLES = {
     "gold.domain_history": DOMAIN_HISTORY,
     "gold.brand_daily": BRAND_DAILY,
@@ -67,7 +79,11 @@ TABLES = {
 }
 
 
+INTERNAL_TABLES = {"gold.brand_tld_pivot": BRAND_TLD_PIVOT}
+
+
 def ensure_tables(spark: SparkSession, tables: list[str] | None = None) -> None:
     spark.sql(CREATE_NAMESPACE)
-    for name in tables or TABLES:
-        spark.sql(TABLES[name])
+    all_tables = {**TABLES, **INTERNAL_TABLES}
+    for name in tables or all_tables:
+        spark.sql(all_tables[name])
