@@ -2,7 +2,7 @@
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The speed layer must turn the certificate stream into alerts within seconds. The stream carries
-duplicates (a pre-certificate and its final certificate, and entries sent by two collectors), arrives slightly out of order, and
+duplicates (a precertificate and its final certificate, and entries sent by two collectors), arrives slightly out of order, and
 has to be reduced to one alert per registered domain unless its score rises. This needs deduplication, a per-domain state,
 a lateness policy, three kinds of output, and a way to restart without writing wrong data twice
 (\path{jobs/stream_detect/}, Section~\ref{sec:speed-pipeline}).

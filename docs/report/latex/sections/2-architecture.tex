@@ -32,7 +32,7 @@ how they are deployed and monitored.
 \caption{Lambda layers and the components that implement them.}\label{tab:layers}
 \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Layer} & \textbf{Components} & \textbf{Where in the repository}\\
+Layer & Components & Where in the repository\\
 \midrule
 Source & CT logs read by \path{certstream-server-rust}; \path{collector} publishes to Kafka & \path{ingestion/}\\
 Transport & Kafka topics \path{ct.raw}, \path{ct.dlq}, \path{alerts.v1} & \path{ingestion/kafka/topics.yaml}, \path{contracts/kafka/}\\
@@ -47,10 +47,10 @@ Operations & Spark Operator, Airflow, Prometheus, Grafana, continuous integratio
 
 \begin{table}[H]
 \centering\small
-\caption{Node roles of the three-VM demonstration cluster (label \texttt{bigd.role/*}; \texttt{docs/deploy/multinode.md}).}\label{tab:vmroles}
+\caption{Node roles of the three-VM demonstration cluster (label \protect\path{bigd.role/*}; \protect\path{docs/deploy/multinode.md}).}\label{tab:vmroles}
 \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Node} & \textbf{Labels} & \textbf{What runs there}\\
+Node & Labels & What runs there\\
 \midrule
 Storage VM & storage, kafka & MinIO, Lakekeeper and PostgreSQL, \texttt{certstream-server}, the operators, one Kafka broker\\
 Batch VM & batch, streaming, stream-exec, kafka & Spark executors of the streaming jobs, the batch jobs, one Kafka broker\\
@@ -70,10 +70,10 @@ platform services, their roles, and the requests and limits declared in that fil
 
 \begin{table}[H]
 \centering\small
-\caption{Platform components, pinned versions and declared resources (\texttt{deploy/services.yaml}).}\label{tab:components}
+\caption{Platform components, pinned versions and declared resources (\protect\path{deploy/services.yaml}).}\label{tab:components}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.3cm}rr@{}}
 \toprule
-\textbf{Component} & \textbf{Role} & \textbf{Version} & \textbf{RAM req.} & \textbf{RAM limit}\\
+Component & Role & Version & RAM req. & RAM limit\\
 \midrule
 Strimzi operator & Manages the Kafka cluster as a Kubernetes resource & chart 1.3.0 & 384 MiB & 384 MiB\\
 Kafka (KRaft) & Durable log between collector and Spark, in KRaft mode (no ZooKeeper); one node is controller and broker on kind; three brokers on the VM cluster & Kafka 4.2.2 & 3.25 GiB & 3.25 GiB\\
@@ -118,7 +118,7 @@ The flow in Figure~\ref{fig:dataflow} reads as follows.
 \item \path{stream_bronze} appends to the Iceberg table \path{bronze.ct_certs}, partitioned by \texttt{days(seen\_ts)}, through the Lakekeeper REST catalog; Iceberg data and checkpoints live in different MinIO buckets (\texttt{warehouse}, \texttt{checkpoints}).
 \item \path{stream_detect} writes the speed-layer fields of the \path{domains} document in MongoDB and counters in Redis, and publishes alerts keyed by registered domain.
 \item The batch layer reads bronze day by day, rewrites whole partitions so a run can be repeated, and writes silver and gold tables. Its model score is written to the batch block of the same MongoDB document and overrides the speed score.
-\item Streamlit only reads MongoDB and Redis; it never opens a suspicious domain. Only the Safe Browsing API is queried, from the labeling code, for ground truth.
+\item Streamlit only reads MongoDB and Redis; it never opens a suspicious domain. Only the Safe Browsing API is queried, from the labelling code, for ground truth.
 \end{enumerate}
 
 \begin{table}[H]
@@ -126,7 +126,7 @@ The flow in Figure~\ref{fig:dataflow} reads as follows.
 \caption{Component interactions and the contracts they depend on.}\label{tab:interactions}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Writer $\to$ reader} & \textbf{Interface} & \textbf{Contract and key}\\
+Writer $\to$ reader & Interface & Contract and key\\
 \midrule
 collector $\to$ \path{stream_*} & Kafka \path{ct.raw}, 6 partitions & \path{contracts/kafka/ct.raw.schema.json}; key SHA-256; 48 h or 768 MiB per partition\\
 \path{stream_bronze} $\to$ DLQ & Kafka \path{ct.dlq}, 6 partitions & \path{ct.dlq.schema.json}; \texttt{error\_type} one of \texttt{invalid\_json}, \texttt{missing\_field}, \texttt{invalid\_field}, \texttt{other}; 7 days\\

@@ -54,7 +54,7 @@ Velocity & about 320 certificates/s (3.5-minute run); 367 certificates/s in a 60
 Velocity (daily) & about 27.6 million certificates/day if run around the clock & computed: $320\times 86{,}400$\\
 Volume (inbound) & about 2.05 MB/s, about 177 GB/day, because the server downloads about 3 log entries per delivered certificate & \path{docs/benchmarks/ingestion.md}\\
 Volume (stored) & raw JSON about 1,457 B/certificate; Kafka (zstd) about 287 B/certificate; bronze Parquet (zstd) about 126 B/row, about 3.5 GB/day at full rate & extrapolated from minutes of data\\
-Variety & CT JSON with nested X.509 fields, DNS records, ASN tables, brand list, rule and Safe Browsing labels, alert documents & \path{data/reference/}, \path{contracts/}\\
+Variety & CT JSON with nested X.509 fields, DNS records, autonomous system number (ASN) tables, brand list, rule and Safe Browsing labels, alert documents & \path{data/reference/}, \path{contracts/}\\
 Sparsity & 20 of 22,114 certificates (0.09\%) in the 60-second sample had a \texttt{.vn} name; 292 of 177,541 rule-labelled domains (0.16\%) are positives & \path{docs/benchmarks/ml.md}\\
 \bottomrule
 \end{tabularx}
@@ -103,7 +103,7 @@ latency was p50 567~s before the changes of pull requests \#84 and \#85, which a
 has run end to end; batch jobs were not measured on a whole day of bronze data. Enrichment is merged
 but has not run on the cluster, so \texttt{silver.enrichment} is empty and the campaign graph falls back
 to a token-based link (same brand, certificate authority (CA), first-seen day) instead of links by name
-server (NS), IP address or autonomous system number (ASN).
+server (NS), IP address or ASN.
 \item \textbf{Brand matching noise.} Short keywords (\texttt{namabank}, \texttt{timo}) match wrongly, and
 two of the three largest campaigns come from this.
 \item \textbf{Fault tolerance.} Only one failure case is proven: killing the \texttt{stream\_bronze}

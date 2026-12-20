@@ -21,10 +21,10 @@ exist yet. Table~\ref{tab:ml-labels} counts the labels.
 
 \begin{table}[H]
 \centering
-\caption{Labels in \texttt{silver.labels} (\texttt{docs/benchmarks/ml.md}).}\label{tab:ml-labels}
+\caption{Labels in \texttt{silver.labels} (\protect\path{docs/benchmarks/ml.md}).}\label{tab:ml-labels}
 \begin{tabular}{@{}llr@{}}
 \toprule
-\textbf{label\_source} & \textbf{label} & \textbf{Domains}\\
+label\_source & label & Domains\\
 \midrule
 rule & benign & 177,249\\
 rule & phishing & 292\\
@@ -53,7 +53,7 @@ environment variable \texttt{SAFE\_BROWSING\_API\_KEY}. Table~\ref{tab:ml-sb} gi
 \caption{Safe Browsing lookup (12 December 2026).}\label{tab:ml-sb}
 \begin{tabular}{@{}lr@{}}
 \toprule
-\textbf{Result} & \textbf{Count}\\
+Result & Count\\
 \midrule
 Domains queried & 11,419\\
 Flagged \texttt{SOCIAL\_\allowbreak ENGINEERING} & 11 (0.10\%)\\
@@ -70,7 +70,7 @@ certificate domains are usually not in Google's lists yet.
 \paragraph{MLlib models.}
 \path{jobs/batch_ml/model.py} builds a \texttt{Pipeline} (median \texttt{Imputer}, assembler, scaler,
 classifier; lines 74--88) for \texttt{LogisticRegression} (grid \texttt{regParam} $\in\{0.001, 0.01, 0.1\}$)
-and \texttt{GBTClassifier} (30 iterations, grid \texttt{maxDepth} $\in\{3,5\}$). \texttt{CrossValidator}
+and gradient-boosted trees (GBT; \texttt{GBTClassifier}, 30 iterations, grid \texttt{maxDepth} $\in\{3,5\}$). \texttt{CrossValidator}
 (3 folds, line 90) selects by PR-AUC (\texttt{areaUnderPR}), because with positives at 0.16\% the area under the receiver
 operating characteristic curve (ROC-AUC) is optimistic. All preprocessing is inside the Pipeline, so it is re-fitted on the training part of each fold.
 Training used 141,982 labelled domain-days and testing 35,559 (62 positives). Only one feature date exists,
@@ -83,7 +83,7 @@ Table~\ref{tab:ml-models} compares the models.
 \caption{Model comparison on the 35,559-row test set (62 positives, split mode \texttt{domain\_hash}). P and R are precision and recall at threshold 0.5; P@50 is the precision of the 50 highest-scored domains.}\label{tab:ml-models}
 \begin{tabular}{@{}llrrrrr@{}}
 \toprule
-\textbf{Model} & \textbf{Features} & \textbf{PR-AUC} & \textbf{ROC-AUC} & \textbf{P@0.5} & \textbf{R@0.5} & \textbf{P@50}\\
+Model & Features & PR-AUC & ROC-AUC & P@0.5 & R@0.5 & P@50\\
 \midrule
 LogisticRegression & full & 0.997 & 1.000 & 1.000 & 1.000 & 1.00\\
 GBT & full & 1.000 & 1.000 & 1.000 & 1.000 & 1.00\\
@@ -104,14 +104,14 @@ using the ``newer wins'' update pipeline of \path{contracts/mongodb/README.md}
 \paragraph{Label leak.}
 The rows with full features show that the model reproduces the rules; they are not detection accuracy. We
 tested whether independent Safe Browsing (SB) labels reduce the leak with two runs of the same pipeline,
-using gradient-boosted trees (GBT) and logistic regression (LR) (Table~\ref{tab:ml-leak}).
+using GBT and logistic regression (LR) (Table~\ref{tab:ml-leak}).
 
 \begin{table}[H]
 \centering
-\caption{Does Safe Browsing reduce the leak? (\texttt{docs/benchmarks/ml.md})}\label{tab:ml-leak}
+\caption{Two runs that test whether Safe Browsing labels reduce the leak (\protect\path{docs/benchmarks/ml.md}).}\label{tab:ml-leak}
 \begin{tabularx}{\textwidth}{@{}l X X r@{}}
 \toprule
-\textbf{Run} & \textbf{Training labels / test} & \textbf{Result} & \textbf{Test pos.}\\
+Run & Training labels / test & Result & Test pos.\\
 \midrule
 Rule only, SB held out & rule + official without the 3,008 SB domains; test = SB-labelled domains with features (3,000 rows) & GBT recall 0/3, ROC-AUC 0.33; LR no rule signals recall 0/3, 27 false positives, ROC-AUC 0.53 & 3\\
 Combined labels & rule + official + SB (142,872 train rows); domain-hash split, 35,785 test rows & GBT PR-AUC 1.000, precision 0.984, recall 1.0; LR 0.997; LR no rule signals PR-AUC 0.262, precision 0.80, recall 0.19 & 62\\

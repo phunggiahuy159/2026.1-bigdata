@@ -23,7 +23,7 @@ a local SparkSession (\path{jobs/stream_detect/transform.py}):
   \item \texttt{dedupe\_certs} (line 66) calls \texttt{withWatermark} on the event time and then
         \texttt{dropDuplicates\allowbreak WithinWatermark} on \texttt{sha256}. The watermark comes \emph{before} the
         deduplication, so the deduplication state only keeps keys inside the watermark window. This step
-        merges a pre-certificate with its final certificate, and also removes duplicates sent by two
+        merges a precertificate with its final certificate, and also removes duplicates sent by two
         collectors.
   \item \texttt{explode\_names} (line 74) yields one row per name, in lower case, with the trailing dot and a
         leading wildcard label removed; it discards IPv4 literals and names that are not host names.
@@ -33,10 +33,10 @@ a local SparkSession (\path{jobs/stream_detect/transform.py}):
 \end{enumerate}
 
 \paragraph{UDF and broadcast.}
-The driver reads the brand catalogue \path{data/reference/brands.yaml} once and broadcasts it as
+The driver reads the brand catalog \path{data/reference/brands.yaml} once and broadcasts it as
 \emph{text} (\path{jobs/stream_detect/job.py}, line 117). Each Python worker builds its \texttt{Scorer} from
 that text on first use and caches it for the life of the process (\texttt{\_scorer}, \path{transform.py}
-line 85). The catalogue is therefore shipped once per executor, and tasks never read it from disk; the
+line 85). The catalog is therefore shipped once per executor, and tasks never read it from disk; the
 library function \texttt{load\_brands\_text} was added to \path{libs/scamradar_core/brands.py} for this
 purpose. The UDF is a row-at-a-time Python UDF, which is the main cost of the job
 (see the latency experiment below).

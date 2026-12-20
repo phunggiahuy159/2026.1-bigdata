@@ -36,7 +36,7 @@ Table~\ref{tab:ingest-measured} summarises the measurements.
 
 \begin{table}[H]
 \centering
-\caption{Collector and server measurements (\texttt{docs/benchmarks/ingestion.md}).}
+\caption{Collector and server measurements (\protect\path{docs/benchmarks/ingestion.md}).}
 \label{tab:ingest-measured}
 \small
 \begin{tabularx}{\textwidth}{@{}lXl@{}}
@@ -110,7 +110,7 @@ We tested the guarantee by killing the driver. A test application
 (\path{jobs/stream_bronze/k8s/eos-test.yaml}) ran the same \path{job.py} against a fixed range of 240,000
 records in \texttt{ct.raw} (40,000 per partition). It wrote to a separate table
 \texttt{bronze\_test.ct\_certs\_eos} with its own checkpoint, so the real bronze table was not touched. The
-script \path{jobs/stream_bronze/eos_kill.sh} deleted the driver pod with \texttt{--grace-period=0 --force}
+script \path{jobs/stream_bronze/eos_kill.sh} deleted the driver pod with \texttt{-{}-grace-period=0 -{}-force}
 four times, each immediately after the log line of an Iceberg commit, that is, in the window between the
 Iceberg commit and the checkpoint commit. After each kill the operator restarted the driver from the same
 checkpoint, and the sink logged that the replayed batch was skipped. \path{jobs/stream_bronze/eos_check.py}
@@ -119,7 +119,7 @@ nothing lost and nothing written twice.
 
 \begin{table}[H]
 \centering
-\caption{Kill-driver experiment, 12 December 2026 (\texttt{docs/benchmarks/ingestion.md}).}
+\caption{Kill-driver experiment, 12 December 2026 (\protect\path{docs/benchmarks/ingestion.md}).}
 \label{tab:eos}
 \small
 \begin{tabular}{@{}lrr@{}}
@@ -168,7 +168,7 @@ never opens an HTTP connection to a domain or an IP address, and logs only defan
 (\texttt{ip2asn-combined}, version of 1 November 2026, 719,149 rows of which 579,453 have an ASN), downloaded
 once and pinned by date and SHA-256 (\path{enrichment/asn-version.txt}); it loads in 3.4 s with 56~MB of peak
 RAM. Results are written to \texttt{silver.enrichment} with \texttt{MERGE INTO} on
-(\texttt{registered\_domain}, \texttt{lookup\_ts}), so rerunning a batch does not create duplicates.
+(\texttt{registered\_domain}, \texttt{lookup\_ts}), so re-running a batch does not create duplicates.
 
 A local test lookup of an IANA example domain (4 queries) took 0.18~s and mapped both addresses to the
 expected provider; at 20 queries/s a batch of 2,000 domains takes at most about 400~s. The job is merged but

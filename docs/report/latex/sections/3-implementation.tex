@@ -42,10 +42,10 @@ partitions older than three days.
 
 \begin{table}[H]
 \centering\small
-\caption{Namespaces, contents and nominal volume sizes (\texttt{deploy/namespaces.yaml}, \texttt{deploy/services.yaml}).}\label{tab:namespaces}
+\caption{Namespaces, contents and nominal volume sizes (\protect\path{deploy/namespaces.yaml}, \protect\path{deploy/services.yaml}).}\label{tab:namespaces}
 \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{4cm}@{}}
 \toprule
-\textbf{Namespace} & \textbf{Contents} & \textbf{Volume (nominal)}\\
+Namespace & Contents & Volume (nominal)\\
 \midrule
 \texttt{kafka} & Strimzi operator, Kafka broker, entity operator, Kafka exporter & 60 GiB\\
 \texttt{minio} & MinIO (buckets \texttt{warehouse}, \texttt{checkpoints}, \texttt{models}) & 150 GiB\\
@@ -72,10 +72,10 @@ splitting them into per-bucket accounts is planned for the security work.
 
 \begin{table}[H]
 \centering\small
-\caption{Kubernetes Secrets created from \texttt{.env}.}\label{tab:secrets}
+\caption{Kubernetes Secrets created from \protect\path{.env}.}\label{tab:secrets}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}l>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Secret} & \textbf{Namespace} & \textbf{Used by}\\
+Secret & Namespace & Used by\\
 \midrule
 \texttt{minio-credentials} & \texttt{minio} & MinIO root user\\
 \texttt{catalog-postgres}, \texttt{catalog-encryption} & \texttt{iceberg} & Lakekeeper database and secret-store key\\
@@ -97,7 +97,7 @@ copied to \path{/opt/app} and placed on \texttt{PYTHONPATH}. The image is loaded
 (\texttt{kind load docker-image}), so jobs use \texttt{imagePullPolicy: Never}.
 
 The location of the Spark configuration also depends on the environment. In cluster mode Kubernetes mounts
-a ConfigMap over \path{/opt/spark/conf} and the driver starts with \texttt{--properties-file}, so a
+a ConfigMap over \path{/opt/spark/conf} and the driver starts with \texttt{-{}-properties-file}, so a
 \path{spark-defaults.conf} baked into the image is ignored. The first smoke test failed with ``iceberg is not
 a valid Spark SQL Data Source'' for exactly this reason (Lesson~7). The catalog and storage settings are
 therefore part of the \texttt{sparkConf} block of every \texttt{SparkApplication};
@@ -127,9 +127,9 @@ minutes (\path{docs/benchmarks/batch.md}, notes of section A).
 \caption{Configured memory of the Spark pods (heap + overhead).}\label{tab:sparksizes}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Job} & \textbf{Driver} & \textbf{Executor (1 instance)} & \textbf{Notes}\\
+Job & Driver & Executor (1 instance) & Notes\\
 \midrule
-\path{stream_bronze} & 768 MiB + 256 MiB & 1536 MiB + 512 MiB & trigger 30 s, at most 20\,000 offsets per batch\\
+\path{stream_bronze} & 768 MiB + 256 MiB & 1536 MiB + 512 MiB & trigger 30 s, at most 20,000 offsets per batch\\
 \path{stream_detect} & 768 MiB + 384 MiB & 1 GiB + 1 GiB & scores each name in two queries\\
 Batch jobs & 1 GiB & 1 GiB + 1 GiB overhead & shuffle partitions 8, one job at a time\\
 \bottomrule
@@ -145,7 +145,7 @@ from \texttt{docker stats}; they are not averages.
 \caption{Planned requests against measured use (single measurements, 12--13 December 2026).}\label{tab:budget}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{4.6cm}@{}}
 \toprule
-\textbf{Item} & \textbf{Planned} & \textbf{Measured}\\
+Item & Planned & Measured\\
 \midrule
 Platform requests, whole term & 5.25 CPU, 16.9 GiB (budget 26 GiB) & ---\\
 kind node with speed layer running & --- & 9.2 GiB of 30.6 GiB (\texttt{docker stats})\\
@@ -173,11 +173,11 @@ image, sends only the layers that changed, and limits the transfer rate.
 \caption{Requests per VM with \texttt{PROFILE=lite} (\protect\path{docs/deploy/multinode.md}; computed from manifests, not measured).}\label{tab:vmbudget}
 \begin{tabularx}{\textwidth}{@{}lrrX@{}}
 \toprule
-\textbf{Node} & \textbf{CPU (m)} & \textbf{RAM (MiB)} & \textbf{Main pods}\\
+Node & CPU (m) & RAM (MiB) & Main pods\\
 \midrule
-Storage VM & 900 & 2\,752 & broker, MinIO, Lakekeeper, PostgreSQL, operators, \texttt{certstream-server}\\
-Batch VM & 1\,200 & 4\,864 & broker, two \path{stream_detect} executors (2\,048 MiB each)\\
-Serving VM & 1\,250 & 4\,480 & broker, MongoDB, Redis, collector, Streamlit, \path{stream_detect} driver, one executor\\
+Storage VM & 900 & 2,752 & broker, MinIO, Lakekeeper, PostgreSQL, operators, \texttt{certstream-server}\\
+Batch VM & 1,200 & 4,864 & broker, two \path{stream_detect} executors (2,048 MiB each)\\
+Serving VM & 1,250 & 4,480 & broker, MongoDB, Redis, collector, Streamlit, \path{stream_detect} driver, one executor\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -189,7 +189,7 @@ p50 567~s, p95 785~s and maximum 835~s. The cause is that one executor with two 
 both read \path{ct.raw} and scored it again. Two changes address this: scoring once into a topic
 \path{ct.scored} (pull request \#84) and several executors (\#85). The figures after these changes have not
 been measured yet; they are being measured and will be added later. In a failover test we deleted the broker
-pod on the serving VM. The collector did not restart and \path{ct.raw} kept growing (24\,773 records in
+pod on the serving VM. The collector did not restart and \path{ct.raw} kept growing (24,773 records in
 76~s), \path{stream_detect} stayed \texttt{RUNNING}, and the in-sync replicas were complete again after
 137~s.
 
@@ -198,13 +198,13 @@ pod on the serving VM. The collector did not restart and \path{ct.raw} kept grow
 \caption{Three-VM run on one LAN, 19 December 2026, 12 minutes (single run).}\label{tab:vmrun}
 \begin{tabularx}{\textwidth}{@{}Xr@{}}
 \toprule
-\textbf{Quantity} & \textbf{Value}\\
+Quantity & Value\\
 \midrule
 \path{ct.raw} rate & 602.7 records/s (before: about 320)\\
 \path{alerts.v1} rate; DLQ & 0.26 records/s; 0\\
 RAM used, storage / batch / serving VM (of 4.9 GB; no swap) & 3.0 / 3.3 / 2.3 GB\\
 CPU, batch / storage / serving VM & 2.5 / 1.8 / 0.3 cores\\
-\path{stream_detect} executor & 1996m CPU, 1\,887 MiB\\
+\path{stream_detect} executor & 1996m CPU, 1,887 MiB\\
 Alert latency p50 / p95 / max (n = 378) & 567 s / 785 s / 835 s\\
 \bottomrule
 \end{tabularx}
@@ -219,7 +219,7 @@ selected with the label \texttt{bigd.role/minio}. Each pod requests 256~MiB of R
 from a measured working set of 156~MiB for the standalone pod and has not been measured in distributed mode.
 
 The extra pod does not fit on the batch VM next to the previous layout, whose requests were already
-4\,864 of 4\,900~MiB, so the default for the lite profile becomes two \path{stream_detect} executors, one per
+4,864 of 4,900~MiB, so the default for the lite profile becomes two \path{stream_detect} executors, one per
 VM; whether two executors keep up with the feed is not measured. Writes are synchronous between the pods, so
 the three-pod mode is meant for VMs on one LAN; with two sites, only the VMs of one site should carry MinIO
 (two pods, four drives). This configuration has been validated by rendering and unit tests only; it has not
@@ -237,7 +237,7 @@ with \texttt{actions/setup-java} pinned by commit SHA (\path{.github/workflows/c
 
 \paragraph{Deployment strategy.} Deployment is scripted, so any member can reproduce it without asking the
 platform owner. Every step is a \texttt{make} target that can be repeated safely (Helm
-\texttt{upgrade --install}, \texttt{kubectl apply}, Secrets that are never overwritten). The order matters
+\texttt{upgrade -{}-install}, \texttt{kubectl apply}, Secrets that are never overwritten). The order matters
 because later steps depend on earlier ones: the catalog needs MinIO and PostgreSQL, the warehouse must be
 bootstrapped before any Spark job writes, and topics must exist because the broker has automatic topic
 creation turned off. Table~\ref{tab:order} gives the order; \texttt{make deploy-core} chains steps 1 to 7.
@@ -246,10 +246,10 @@ announced to the whole team.
 
 \begin{table}[H]
 \centering\small
-\caption{Deployment order (\texttt{deploy/README.md}).}\label{tab:order}
+\caption{Deployment order (\protect\path{deploy/README.md}).}\label{tab:order}
 \begin{tabularx}{\textwidth}{@{}r>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{\#} & \textbf{Command} & \textbf{Result}\\
+\# & Command & Result\\
 \midrule
 1--2 & \texttt{make deploy-storage secrets} & namespaces, StorageClass and volumes; Secrets from \texttt{.env}\\
 3--4 & \texttt{make deploy-kafka deploy-minio} & Strimzi and Kafka 4.2.2 (KRaft); MinIO with three buckets\\
@@ -266,8 +266,8 @@ announced to the whole team.
 \end{table}
 
 Code reaches \texttt{main} through pull requests: one branch per task, a review by another member, and CI.
-The CI workflow has two jobs: \texttt{lint-test} (locked \texttt{uv sync --all-packages},
-\texttt{ruff check}, \texttt{ruff format --check}, \texttt{pytest}) and \texttt{gitleaks}, which scans for
+The CI workflow has two jobs: \texttt{lint-test} (locked \texttt{uv sync -{}-all-packages},
+\texttt{ruff check}, \texttt{ruff format -{}-check}, \texttt{pytest}) and \texttt{gitleaks}, which scans for
 secrets because the repository is public. Pre-commit hooks run the same lint, a secret scan and a 1~MB
 file-size check. Branches that conflict with \texttt{main} show no CI result at all; the usual cause was the
 shared \path{Makefile}, when several pull requests added targets at once.
@@ -294,10 +294,10 @@ dashboard panels and their sources.
 
 \begin{table}[H]
 \centering\small
-\caption{Panels of the dashboard ``ScamRadar -- operations'' (\texttt{deploy/monitoring/dashboards/bigd-ops.json}).}\label{tab:panels}
+\caption{Panels of the dashboard ``ScamRadar -- operations'' (\protect\path{deploy/monitoring/dashboards/bigd-ops.json}).}\label{tab:panels}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Panel} & \textbf{Source metric}\\
+Panel & Source metric\\
 \midrule
 Certificates per second into the collector; DLQ rate & \texttt{ct\_collector\_certs\_total}, \texttt{ct\_collector\_dlq\_total}\\
 Write rate of \path{ct.raw} against processing rate & Kafka exporter offsets; streaming \texttt{processingRate\_total}\\
@@ -313,7 +313,7 @@ Consumer-group lag & \texttt{kafka\_consumergroup\_lag} (empty for Spark, see be
 exporter, which returned values. The collector panels could not be checked because collection was off at
 the time, and both streaming jobs showed series with value zero for the same reason. There is no
 Alertmanager, so no alert rule fires: failures are found by reading the dashboard or \texttt{kubectl}. Logs
-are not aggregated; they are read with \texttt{kubectl logs}, including \texttt{--previous} for a crashed
+are not aggregated; they are read with \texttt{kubectl logs}, including \texttt{-{}-previous} for a crashed
 container. The panel for consumer-group lag stays empty, because the Kafka source of Spark tracks offsets in
 its checkpoint and does not commit them to Kafka; the dashboard compares the write rate of \path{ct.raw} with
 each job's processing rate instead. Recovery times after killing a Kafka, Spark or MongoDB pod have not been

@@ -46,7 +46,7 @@ at 287 B per certificate and 320 certificates/s.\\
 
 \textbf{Approach 5: keep the rule ``an empty \texttt{all\_domains} is invalid''.}\\
 \emph{Trade-offs:} the schema looks tidy, but it drops valid CT records from bronze (client-authentication
-and S/MIME certificates have empty CN and SAN) and turns the DLQ into noise.
+and S/MIME certificates have an empty common name (CN) and SAN) and turns the DLQ into noise.
 
 \lessonpart{Final Solution}
 \textbf{Solution.} Self-host the source and collect in a window, size retention by bytes, and treat a
@@ -73,7 +73,7 @@ the match to 22,114 of 22,114.
 
 \begin{table}[H]
 \centering
-\caption{Lesson 1 measurements (\texttt{docs/benchmarks/ingestion.md}).}
+\caption{Lesson 1 measurements (\protect\path{docs/benchmarks/ingestion.md}).}
 \label{tab:l1}
 \small
 \begin{tabularx}{\textwidth}{@{}Xll@{}}

@@ -8,7 +8,7 @@ presented as a detector. Sources: \path{docs/lessons/10-security-governance.md} 
 
 \textbf{Challenges encountered.} (1) \texttt{st.write} and \texttt{st.markdown} turn URL-like strings into
 links, and raw \texttt{\_id} values appear in selectbox options and JSON blocks. (2) The MongoDB password is
-needed by the dashboard and by the Spark scorer; \texttt{kubectl create secret --from-literal} puts it in the
+needed by the dashboard and by the Spark scorer; \texttt{kubectl create secret -{}-from-literal} puts it in the
 process list, and an exception message can print the URI. (3) Rule labels give PR-AUC 1.000, which is easy to
 quote as a result. (4) The Safe Browsing key must come from an environment variable and requests must respect rate limits.
 
@@ -19,7 +19,7 @@ cannot be undone in a public repository. An overclaimed metric would mislead the
 \textbf{Approach 1: defang only in tables.} This leaves holes: auto-linking in \texttt{st.write}, raw IDs in widgets.\\
 \emph{Trade-offs:} quick, but not complete.
 
-\textbf{Approach 2: \texttt{--from-literal} secrets and error text shown to the user.}\\
+\textbf{Approach 2: \texttt{-{}-from-literal} secrets and error text shown to the user.}\\
 \emph{Trade-offs:} simple, but exposes the password in argv and possibly on the page.
 
 \textbf{Approach 3: report the near-perfect score and move on.}\\
@@ -36,7 +36,7 @@ a domain; commit no raw Safe Browsing response, model file or key.
 \texttt{st.text}. \path{tests/serving/test_app.py} renders every page with Streamlit's AppTest on sample and
 empty data and fails if the text contains a raw domain, an IP or \texttt{http(s)://}.
 \path{serving/scripts/serving-secret.sh} copies values from the existing Secret into a 0600 temporary file and
-uses \texttt{--from-env-file}; a test asserts there is no \texttt{--from-literal}. The app user
+uses \texttt{-{}-from-env-file}; a test asserts there is no \texttt{-{}-from-literal}. The app user
 \texttt{scamradar\_app} is limited to the \texttt{scamradar} database and the dashboard only reads. The page error is a short
 ``cannot read data'' message followed by the exception class name only; a test checks that the URI is not on the page. Spark jobs read
 \texttt{MONGODB\_URI} from a Secret in namespace \texttt{spark} (\texttt{optional: true}). The Safe Browsing key is read
@@ -50,10 +50,10 @@ of up to 500, only the URL string is sent to Google (\texttt{lookup\_url}, line 
 \caption{Security and governance outcomes.}\label{tab:l10}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{7.2cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Check} & \textbf{Result}\\
+Check & Result\\
 \midrule
 Raw domains or links on pages, real MongoDB data (about 1,000 alerts and domains) & 0 raw values, 0 links\\
-\texttt{--from-literal} in the secret script & 0 (asserted by test)\\
+\texttt{-{}-from-literal} in the secret script & 0 (asserted by test)\\
 Domains opened or fetched by the team & 0; only the Safe Browsing API client in \path{labeling/} checks a domain\\
 Safe Browsing: domains queried / flagged & 11,419 / 11 (all \texttt{SOCIAL\_\allowbreak ENGINEERING})\\
 Labels written to \texttt{silver.labels} from Safe Browsing & 3,008 (11 phishing, 2,997 benign, confidence 0.7)\\

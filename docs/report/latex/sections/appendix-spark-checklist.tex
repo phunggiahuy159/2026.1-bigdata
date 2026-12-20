@@ -1,12 +1,13 @@
-\section{Appendix A: Spark Checklist}
+\section{Spark checklist}
 \label{app:spark-checklist}
 
-Table~\ref{tab:spark-checklist} maps every item of the course's Spark checklist to the place in
-the code where we use it (path and line at the time of writing) and to the measurement, where we
-have one. Technique benchmarks (broadcast, bucketing, pruning, caching) ran on synthetic data
-(3\,million rows, \texttt{local[2]}, AQE off), so the trend is reliable while the absolute values
-on the cluster will differ. Details are in \path{docs/benchmarks/batch.md},
-\path{docs/benchmarks/streaming.md} and \path{docs/benchmarks/ingestion.md}.
+Table~\ref{tab:spark-checklist} maps every item of the Spark checklist of the course to the place in the
+code where we use it (path and line at the time of writing) and to the measurement, where we have one.
+Section~\ref{sec:source} explains each technique in the context of its layer. The technique benchmarks
+(broadcast, bucketing, pruning, caching) ran on synthetic data (3\,million rows, \texttt{local[2]}, AQE
+off), so the trend is reliable, while the absolute values on the cluster will differ. Details are in
+\path{docs/benchmarks/batch.md}, \path{docs/benchmarks/streaming.md} and
+\path{docs/benchmarks/ingestion.md}.
 
 {\small
 \begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{6.0cm}>{\raggedright\arraybackslash}p{6.2cm}@{}}
@@ -24,7 +25,7 @@ Item & Where (file:line) & Measurement / note\\
 Window (time windows) & \path{jobs/stream_detect/job.py:66} (1 minute), \path{:80} (1 hour) & Per-brand alert counts.\\
 Window functions (lag, rolling) & \path{jobs/batch_features/transforms.py:90-103} (\texttt{rangeBetween} 1\,h/24\,h/7\,d, \texttt{lag}); \path{jobs/batch_timeseries/transforms.py:52} (\texttt{rowsBetween}) & 24-hour baseline for the time-series spike detector.\\
 Pivot & \path{jobs/batch_features/gold.py:145-158} (\texttt{brand\_pivot}, \texttt{unpivot\_counts}); called by \path{jobs/batch_features/gold_job.py:64} & Brand by TLD wide table \path{gold.brand_tld_pivot} with fixed pivot values; unit tested, not yet run on the cluster.\\
-UDF & \path{jobs/batch_features/transforms.py:50-58} (\texttt{analyze\_udf}) & One call per registered domain per day: 282,254 calls on 12 Dec 2026.\\
+UDF & \path{jobs/batch_features/transforms.py:50-58} (\texttt{analyze\_udf}) & One call per registered domain per day: 282,254 calls on 12 December 2026.\\
 Custom aggregation & \path{jobs/stream_detect/state.py:29-84} (\texttt{applyInPandasWithState}, per-domain state); \path{jobs/batch_features/transforms.py:78,116,120} (\texttt{max\_by}, \texttt{approx\_count\_distinct}) & No user-defined aggregate function (UDAF) was written.\\
 Broadcast and sort-merge join & \path{jobs/batch_maintenance/benchmark.py:162-180}; broadcast variable \path{jobs/stream_detect/job.py:117} & 0.47\,s against 1.79\,s (3.8 times faster); shuffle 0.1\,MB against 26.7\,MB.\\
 Partition pruning & \path{jobs/batch_silver/ddl.py:33} (\texttt{days(cert\_ts)}); \path{jobs/batch_features/transforms.py:70}; \path{jobs/batch_maintenance/benchmark.py:227} & Reads 1 of 14 files against 32 of 32; 0.08\,s against 0.16\,s.\\
@@ -35,7 +36,7 @@ Output modes & \path{jobs/stream_detect/job.py:182} (append), \path{:194} (updat
 Watermark & \path{jobs/stream_detect/transform.py:71}; benchmark \path{jobs/stream_detect/bench/watermark.py} & 1/5/15 min: late rows dropped 4.46\%/2.17\%/0.23\%; state 70.5/230.4/304.5\,MB (lateness injected on purpose).\\
 State & \path{jobs/stream_detect/state.py:29-84} (state and timeout) & Per-domain alert state in \texttt{applyInPandasWithState}.\\
 Exactly-once & \path{jobs/stream_bronze/sink.py:27-60} (snapshot key); \path{jobs/stream_bronze/eos_check.py:38} & Four driver kills: 240,000 table rows = 240,000 Kafka records, 0 duplicates, 0 missing.\\
-MLlib & \path{jobs/batch_ml/model.py:74} (\texttt{Pipeline}, \texttt{LogisticRegression}, \texttt{GBTClassifier}, \texttt{CrossValidator}) & Model scores are affected by label leakage; see the ML section.\\
+MLlib & \path{jobs/batch_ml/model.py:74} (\texttt{Pipeline}, \texttt{LogisticRegression}, \texttt{GBTClassifier}, \texttt{CrossValidator}) & Model scores are affected by label leakage; see Section~\ref{sec:ml}.\\
 GraphFrames & \path{jobs/batch_graph/transforms.py:84-96} (\texttt{connectedComponents}, \texttt{pageRank}) & 74 campaigns, 773 domains, 116\,s (token source).\\
 Time series & \path{jobs/batch_timeseries/transforms.py:18-52} & 269 hourly rows, 0 spikes.\\
 \end{longtable}

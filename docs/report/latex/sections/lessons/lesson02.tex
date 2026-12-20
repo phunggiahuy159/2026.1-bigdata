@@ -58,7 +58,7 @@ features job produced 282,254 rows in 353\,s with the UDF called once per domain
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} \emph{Job optimisation:} the biggest saving came from reading less (hourly slices
 without look-back, one UDF call per domain instead of per certificate), not from tuning inside the UDF.
-\emph{Memory management:} Python workers of a UDF live outside the JVM heap, so executor
+\emph{Memory management:} Python workers of a UDF live outside the Java virtual machine (JVM) heap, so executor
 \texttt{memoryOverhead} (1\,GB) matters as much as \texttt{memory} (Lesson~6). \emph{Partition tuning:} the
 manifests set \texttt{spark.sql.shuffle.partitions} to 4 for the small one-executor jobs; we also tried 8 and 16 on
 the silver job and saw no change, so we kept the small value; the tables are laid out with

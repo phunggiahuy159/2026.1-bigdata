@@ -21,8 +21,8 @@ SparkApplications.
 whole day).\\
 \emph{Trade-offs:} none; it only shortened the run.
 
-\textbf{Approach 2: read only \texttt{[h0, h1)} for an hourly slice.} Precerts written in an earlier slice are merged by
-key, so no look-back is needed. Fractional \texttt{--hours} such as \texttt{6-6.25} were added. The 6-minute
+\textbf{Approach 2: read only \texttt{[h0, h1)} for an hourly slice.} Precertificates written in an earlier slice are merged by
+key, so no look-back is needed. Fractional \texttt{-{}-hours} such as \texttt{6-6.25} were added. The 6-minute
 window then completed in some runs, but 30 minutes still failed.\\
 \emph{Trade-offs:} correct because the merge is by key; still not enough for 1\,GB.
 
@@ -64,7 +64,7 @@ was removed by hand.
 
 \begin{table}[H]
 \centering\small
-\caption{Benchmark summary (median of 3, 3\,M rows, \texttt{local[2]}, AQE off); details in \texttt{docs/benchmarks/batch.md}.}
+\caption{Benchmark summary (median of 3, 3\,M rows, \texttt{local[2]}, AQE off); details in \protect\path{docs/benchmarks/batch.md}.}
 \label{tab:l6-bench}
 \begin{tabular}{@{}llrr@{}}
 \toprule

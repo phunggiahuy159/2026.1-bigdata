@@ -11,7 +11,7 @@ no domain from the certificate stream was ever opened.
 
 \paragraph{Silver: \texttt{silver.cert\_domains}.}
 \path{jobs/batch_silver/transforms.py} explodes the certificate names of each bronze row, normalises them
-to ASCII (IDNA), keeps valid fully qualified domain names (FQDNs) and adds the registered domain (eTLD+1).
+to ASCII (IDNA, the encoding of internationalised domain names), keeps valid fully qualified domain names (FQDNs) and adds the registered domain (eTLD+1).
 A precertificate and its final certificate share one \texttt{cert\_key}, so \texttt{regroup} (line 147)
 merges them into one row per \texttt{(cert\_key, fqdn)}: flags are OR-ed, and the earliest
 \texttt{cert\_ts} and the latest \texttt{last\_seen\_ts} are kept. The table is partitioned by
@@ -19,7 +19,7 @@ merges them into one row per \texttt{(cert\_key, fqdn)}: flags are OR-ed, and th
 Writes use \texttt{MERGE INTO} on the grain key (\path{jobs/batch_silver/job.py:46-62}).
 \texttt{compute\_updates} (line 63) semi-joins the existing silver rows on the same key, not on a date, so a
 late final certificate never overwrites an older row with less information (Lesson~2). To fit into 1\,GB the
-job accepts \texttt{--hours H0-H1} (fractions allowed, e.g., \texttt{6-6.25}); an hourly slice reads only that
+job accepts \texttt{-{}-hours H0-H1} (fractions allowed, e.g., \texttt{6-6.25}); an hourly slice reads only that
 interval from bronze (\path{jobs/batch_silver/transforms.py:41-57}) and filters directly on
 \texttt{seen\_ts}, so that Iceberg day-partition pruning applies.
 
@@ -64,7 +64,7 @@ above the 8\,GB safety threshold we set.
 
 \begin{table}[H]
 \centering\small
-\caption{Batch jobs on the cluster (driver 1\,GB, one 1\,GB executor), 12 Dec 2026.}
+\caption{Batch jobs on the kind cluster, 12 December 2026 (driver 1\,GB, one 1\,GB executor).}
 \label{tab:batch-cluster}
 \begin{tabularx}{\textwidth}{@{}lllXr@{}}
 \toprule
