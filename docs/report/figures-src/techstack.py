@@ -50,7 +50,6 @@ ROWS = [
         "serve",
         [
             ("streamlit", "Streamlit 1.66.1\n(reads MongoDB and Redis only)"),
-            ("trino", "Trino 484: listed in services.yaml\nas an estimate, not deployed"),
         ],
     ),
     (
@@ -84,12 +83,11 @@ ROWS = [
 ]
 
 
-def item(icon: str, text: str, grey: bool = False) -> str:
-    colour = ' COLOR="#777777"' if grey else ""
+def item(icon: str, text: str) -> str:
     lines = "".join(f'{escape(line)}<BR ALIGN="LEFT"/>' for line in text.split("\n"))
     return (
         f'<TABLE BORDER="0" CELLSPACING="0" CELLPADDING="3"><TR>{img(icon, 0.42)}'
-        f'<TD ALIGN="LEFT" BALIGN="LEFT"><FONT POINT-SIZE="15"{colour}>{lines}</FONT></TD>'
+        f'<TD ALIGN="LEFT" BALIGN="LEFT"><FONT POINT-SIZE="15">{lines}</FONT></TD>'
         "</TR></TABLE>"
     )
 
@@ -101,7 +99,7 @@ for name, kind, items in ROWS:
     cells = "".join(
         f'<TD COLSPAN="{span}" BGCOLOR="white" STYLE="rounded" BORDER="1" '
         'COLOR="#9AA3AE" ALIGN="LEFT">'
-        f"{item(i, t, grey=i == 'trino')}</TD>"
+        f"{item(i, t)}</TD>"
         for i, t in items
     )
     rows.append(

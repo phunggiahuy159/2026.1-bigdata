@@ -33,8 +33,7 @@ with diagram(
         with layer("Batch VM (k3s agent)\nlabels: batch, streaming,\nstream-exec, kafka", "host"):
             b = [
                 card("Kafka broker (2 of 3)", "kafka", LAYER["kafka"]),
-                card("stream_detect executor", "spark", LAYER["speed"]),
-                card("stream_detect executor", "spark", LAYER["speed"]),
+                card("stream_detect executor\n(two cores)", "spark", LAYER["speed"]),
                 card(
                     "batch job driver and executor\n(stream_detect paused first)",
                     "spark",
@@ -42,16 +41,13 @@ with diagram(
                 ),
             ]
     with layer("Laptop B (Windows, VirtualBox)", "plat"):
-        with layer(
-            "Serving VM (k3s agent)\nlabels: streaming, serving,\nstream-exec, kafka", "host"
-        ):
+        with layer("Serving VM (k3s agent)\nlabels: streaming, serving,\nkafka", "host"):
             v = [
                 card("Kafka broker (3 of 3)", "kafka", LAYER["kafka"]),
                 card("MongoDB", "mongodb", LAYER["store"]),
                 card("Redis", "redis", LAYER["store"]),
                 card("Streamlit (NodePort 30851)", "streamlit", LAYER["serve"]),
                 card("stream_detect driver", "spark", LAYER["speed"]),
-                card("stream_detect executor", "spark", LAYER["speed"]),
             ]
     for col in (s, b, v):  # mỗi VM một cột
         for a, c in zip(col, col[1:], strict=False):

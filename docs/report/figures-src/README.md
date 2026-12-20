@@ -33,7 +33,7 @@ table in `impl-batch.tex`; change both together.
 
 ## Icons
 
-- Built into the `diagrams` package: Kafka, Spark, Trino, MongoDB, PostgreSQL, Redis, Airflow, Grafana,
+- Built into the `diagrams` package: Kafka, Spark, MongoDB, PostgreSQL, Redis, Airflow, Grafana,
   Prometheus, Python, Rust, k3s, Kubernetes, GitHub Actions.
 - `icons/`: the GitHub organisation avatars of MinIO, Streamlit, Tailscale, Strimzi and Lakekeeper
   (`https://github.com/<org>.png`), and the Apache Iceberg logo from `iceberg.apache.org`.
