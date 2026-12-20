@@ -188,8 +188,11 @@ def test_serving_secret_uri_standalone_and_replicaset(tmp_path):
         "MONGODB_URI=mongodb://user:secretpw@mongodb.data.svc:27017/scamradar?authSource=scamradar\n"
         in cap
     )
+    assert "REDIS_URL=redis://:rw@redis.data.svc:6379/0\n" in cap
     calls, cap = _run_secret(tmp_path, script, "replicaset")
-    uri = cap.strip().removeprefix("MONGODB_URI=")
+    uri = next(x for x in cap.splitlines() if x.startswith("MONGODB_URI=")).removeprefix(
+        "MONGODB_URI="
+    )
     assert "mongodb.data.svc" not in uri
     assert uri.startswith(
         "mongodb://user:secretpw@mongodb-0.mongodb-internal.data.svc.cluster.local:27017,"

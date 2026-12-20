@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tạo Secret `serving` (namespace serving) chứa MONGODB_URI cho ứng dụng Streamlit.
-# Giá trị lấy từ Secret mongodb-app ở namespace data (ứng dụng ở namespace khác không mount được).
+# Tạo Secret `serving` (namespace serving) chứa MONGODB_URI (và REDIS_URL, tuỳ chọn) cho ứng dụng Streamlit.
+# Giá trị lấy từ Secret mongodb-app và redis-auth ở namespace data (ứng dụng ở namespace khác không mount được).
 # Không in giá trị ra màn hình, không để mật khẩu trong argv (qua file tạm 0600), không ghi đè Secret đã có.
 set -euo pipefail
 KUBECTL="${KUBECTL:-kubectl}"
@@ -27,8 +27,13 @@ mongo_uri() {
   fi
 }
 
+# Redis chỉ phục vụ phần live của dashboard: không đọc được thì bỏ qua REDIS_URL, không làm hỏng Secret.
+redis_pass="$("$KUBECTL" get secret redis-auth -n data -o 'jsonpath={.data.auth\.conf}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+redis_pass="${redis_pass#requirepass }"
+
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 chmod 600 "$tmp"
 printf 'MONGODB_URI=%s\n' "$(mongo_uri "$user" "$pass")" > "$tmp"
+[[ -z "$redis_pass" ]] || printf 'REDIS_URL=redis://:%s@redis.data.svc:6379/0\n' "$redis_pass" >> "$tmp"
 "$KUBECTL" create secret generic serving -n serving --from-env-file="$tmp"
