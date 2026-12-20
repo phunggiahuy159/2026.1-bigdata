@@ -9,7 +9,17 @@ within seconds or minutes of a suspicious certificate appearing; this is the \em
 must keep every certificate and recompute, for each registered domain, features, campaign graphs and a model
 score over a history that a streaming job cannot hold in state; this is the \emph{batch layer}. A
 \emph{serving layer} (MongoDB, Redis and a Streamlit application) merges the two views, and once a batch
-score exists for a domain it overrides the speed score.
+score exists for a domain it overrides the speed score. Figure~\ref{fig:lambda} shows the three layers and
+where their outputs meet.
+
+\begin{figure}[tb]
+\centering
+\input{figures/lambda}
+\caption{Lambda overview. Kafka feeds both layers. The speed layer writes the speed block of each domain
+document in MongoDB and counters in Redis; the daily batch layer writes the batch block of the same
+document. The dashboard shows the batch score once it exists and the speed score until then
+(\protect\path{contracts/mongodb/README.md}).}\label{fig:lambda}
+\end{figure}
 
 We did not choose a pure Kappa design (one streaming job, with replay from Kafka), for three reasons that
 come from the measurements in this project. First, Kafka keeps \path{ct.raw} for at most 48 hours and at
@@ -70,14 +80,6 @@ platform services, their roles, and the requests and limits declared in that fil
 Figure~\ref{fig:techstack} places every technology in its layer, with a version only where the repository
 pins one.
 
-\begin{figure}[tb]
-\centering
-\input{figures/techstack}
-\caption{Technology stack by layer. The middle column is the data path from the CT logs to the dashboard;
-orchestration and monitoring span it, and everything runs on Kubernetes. Versions come from
-\protect\path{deploy/services.yaml}, \protect\path{docker/spark/} and \protect\path{uv.lock}.}\label{fig:techstack}
-\end{figure}
-
 \begin{table}[H]
 \centering\small
 \caption{Platform components, pinned versions and declared resources (\protect\path{deploy/services.yaml}).}\label{tab:components}
@@ -97,6 +99,14 @@ Prometheus + Grafana & Metrics and the operations dashboard & v3.17.0, 13.2.8 & 
 \bottomrule
 \end{tabularx}
 \end{table}
+
+\begin{figure}[tb]
+\centering
+\input{figures/techstack}
+\caption{Technology stack by layer. The middle column is the data path from the CT logs to the dashboard;
+orchestration and monitoring span it, and everything runs on Kubernetes. Versions come from
+\protect\path{deploy/services.yaml}, \protect\path{docker/spark/} and \protect\path{uv.lock}.}\label{fig:techstack}
+\end{figure}
 
 The application components run as Spark jobs or plain pods on top of these services. The \path{collector}
 (about 37~MiB and 1--7\% of one core, \path{docs/benchmarks/ingestion.md}) and
