@@ -3,7 +3,7 @@
 \lessonpart{Problem Description}
 \textbf{Context and background.} The scoring library \path{libs/scamradar_core/} decides which certificate names become alerts, and the streaming job
 \path{jobs/stream_detect/} must write documents that follow the data contracts. Quality has two sides: whether the alerts are correct (few false alarms, phishing still caught),
-and whether the code and its output are what the contracts say. The tests are \path{tests/scamradar_core/} (126 tests) and \path{tests/stream_detect/} (19 tests).
+and whether the code and its output are what the contracts say. The tests are \path{tests/scamradar_core/} (126 tests) and \path{tests/stream_detect/} (28 tests).
 
 \textbf{Challenges encountered.} Real alerts exposed false positives that the first 50 sample domains never showed: a name containing \texttt{breweries} was matched to one
 brand, one containing \texttt{payments} to another, and \texttt{hazel-otter} to a retail brand. The 50 samples had been chosen to be caught, not to be left alone, so the library tests were green.

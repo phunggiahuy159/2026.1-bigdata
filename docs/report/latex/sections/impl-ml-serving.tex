@@ -18,7 +18,7 @@ labels (Table~\ref{tab:ml-sb}) have a confidence of 0.7. Labels are merged with 
 CSV through a small in-memory DataFrame (a direct merge failed with ``Couldn't find label\_source'').
 
 \paragraph{Safe Browsing labels.}
-The script \path{labeling/sb_label.py} queried the Lookup API (\texttt{threatMatches:find}) for 8,419 distinct domains with an
+The script \path{labeling/sb_label.py} queried the Lookup API~\cite{safebrowsing} (\texttt{threatMatches:find}) for 8,419 distinct domains with an
 alert in MongoDB and a fixed-seed sample of 3,000 domains with a low batch score and no alert, in batches of up to 500
 URLs at least one second apart (\path{labeling/safebrowsing.py}). Only the URL string is sent to Google; no domain was
 opened, fetched or resolved, the raw replies were not kept, and the key comes from \texttt{SAFE\_BROWSING\_API\_KEY}
@@ -43,7 +43,7 @@ low-score sample is written as benign. The low flag rate probably reflects that 
 not yet in Google's lists.
 
 \paragraph{MLlib models.}
-\path{model.py} builds a \texttt{Pipeline} (median \texttt{Imputer}, assembler, scaler, classifier) for
+\path{model.py} builds an MLlib~\cite{mllib} \texttt{Pipeline} (median \texttt{Imputer}, assembler, scaler, classifier) for
 \texttt{LogisticRegression} (grid \texttt{regParam} $\in\{0.001, 0.01, 0.1\}$) and gradient-boosted trees (GBT,
 30 iterations, grid \texttt{maxDepth} $\in\{3,5\}$). \texttt{CrossValidator} (3 folds) selects by PR-AUC, because with
 0.16\% positives the area under the ROC curve (ROC-AUC) is optimistic; preprocessing inside the Pipeline is re-fitted
@@ -85,7 +85,7 @@ precision 0.984 and recall 1.0, LR 0.997, and LR without rule signals PR-AUC 0.2
 The leak is not fixed: SB added 11 positives to 292 rule positives, so the combined training set is almost the
 rule-labelled one, and 3 positives cannot estimate recall or PR-AUC, so the 0 of 3 must not be quoted as accuracy; in
 the combined run the SB part of the test set has 621 rows and 0 positives. The LR ``full'' row of the SB-held-out run
-was lost when the driver was \texttt{OOMKilled}.
+was not recorded, so it is not reported.
 
 \paragraph{Labelled alert sample.}
 To measure the alerts themselves, \path{labeling/eval_alerts.py} uses 200 domains drawn with a fixed seed from the
@@ -99,7 +99,7 @@ annotator, so no agreement score is given. The labels are in \path{data/labels/m
 \begin{table}[H]
 \centering
 \caption{Labelled sample of 200 alerted domains (31 phishing, 34 suspicious, 135 clean). Intervals are 95\% Wilson
-intervals; AP is average precision.}\label{tab:ml-sample}
+intervals~\cite{wilson1927}; AP is average precision.}\label{tab:ml-sample}
 \begin{tabular}{@{}lr@{}}
 \toprule
 Measure & Result\\

@@ -7,9 +7,9 @@ Numbers come from \path{docs/benchmarks/ingestion.md} (kind cluster \texttt{bigd
 run is named; extrapolations are marked, and certificate names are only counted and matched in memory, never opened.
 
 \paragraph{Source and collector.}
-In a 60-second run of the hosted CertStream.dev feed on 24 October 2026, 20 of 22,114 certificates (0.09\%) had a
+In a 60-second run of the hosted CertStream.dev feed~\cite{certstream} on 24 October 2026, 20 of 22,114 certificates (0.09\%) had a
 \texttt{.vn} name. On 11 December that feed answered \texttt{HTTP 401} and announced its closure on 13 December 2026,
-so the pipeline reads from \texttt{certstream-server-rust} in the cluster (image pinned by digest,
+so the pipeline reads from \texttt{certstream-server-rust}~\cite{certstream-rust} in the cluster (image pinned by digest,
 \path{ingestion/k8s/certstream-server.yaml:57}), which speaks the same ``lite'' format
 (Table~\ref{tab:ingest-measured}). The collector (\path{ingestion/certstream/}) parses each message with one function
 (\path{parse.py:42}) and writes it keyed by certificate SHA-256 with an idempotent producer, \texttt{acks=all} and

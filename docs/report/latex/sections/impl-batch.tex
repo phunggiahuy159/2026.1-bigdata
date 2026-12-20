@@ -115,7 +115,7 @@ Caching       & no cache (recomputed per action) & 6.83 & 6.72--7.12 & 109.9\\
 \end{table}
 
 \paragraph{Campaigns with GraphFrames.}
-\path{jobs/batch_graph/transforms.py} links domains to infrastructure nodes (name server, IP and ASN from
+\path{jobs/batch_graph/transforms.py} uses GraphFrames~\cite{graphframes}. It links domains to infrastructure nodes (name server, IP and ASN from
 \path{silver.enrichment}), prunes nodes of degree below 2 or above 50 so that shared hosting does not merge unrelated
 domains, and runs \texttt{connectedComponents()} (with a checkpoint that cuts the lineage) and \texttt{pageRank}. A
 campaign identifier is the first 16 hex digits of the SHA-256 of the smallest domain, stable between runs, and
