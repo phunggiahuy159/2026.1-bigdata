@@ -16,8 +16,8 @@ OUT = HERE.parent / "latex" / "figures"
 
 # name: (source, (left, top, right, bottom) in pixels of the source image)
 CROPS = {
-    # alert feed: header and first five rows; columns domain, brand, score, reasons
-    "sl-dash-feed": ("dash-feed.png", (512, 968, 3080, 1585)),
+    # alert feed: header and first four rows; columns domain, brand, score, reasons
+    "sl-dash-feed": ("dash-feed.png", (512, 968, 3080, 1480)),
     # domain detail: the defanged domain and its effective, speed and batch scores
     "sl-dash-domain": ("dash-domain.png", (60, 720, 1880, 1080)),
 }

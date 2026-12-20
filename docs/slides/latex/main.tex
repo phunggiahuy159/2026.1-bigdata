@@ -28,8 +28,25 @@ Phung Gia Huy \textperiodcentered{} Chu Xuan Minh \textperiodcentered{} Nguyen D
 \vspace{1mm}
 \end{plainslide}
 
+% ====================================================================== executive summary
+\begin{slide}{Executive summary: what we built and what we measured}
+\stat{0.3\linewidth}{0 / 0}{rows lost / duplicated in bronze over four driver kills}\hfill
+\stat{0.3\linewidth}{2 of 3}{brokers kept Kafka writable when a whole VM was lost}\hfill
+\stat{0.3\linewidth}{2--12.6\texorpdfstring{$\times$}{x}}{faster on synthetic data: broadcast, bucketing,
+  pruning, caching}
+\par\vspace{2.5mm}
+\stat{0.3\linewidth}{5.2\texorpdfstring{$\times$}{x}}{faster scoring with a prefilter; 0 of 862 brand
+  matches lost}\hfill
+\stat{0.3\linewidth}{0.379}{PR-AUC without rule signals, about 220 times random}\hfill
+\stat{0.3\linewidth}{3 VMs}{k3s on two laptops ran every layer; developed on one kind node}
+\par\vspace{3mm}
+\takeaway{\textbf{Not yet proven:} detection quality (precision 0.21 on 120 labelled alerts), alerts
+within seconds (p50 12\,s at 10 certificates/s), and following the live feed with one executor.}
+\source{Report: abstract, Sections 3.1--3.2, Tables 7, 11, 13, 14; docs/benchmarks/}
+\end{slide}
+
 % ====================================================================== 1 Problem
-\srsection{Problem}{Why public certificate logs, and why this is a big data problem}
+\srsection{Problem}
 
 \begin{slide}{Phishing sites get a TLS certificate before they go live, and every certificate is public}
 \newlength\stepw\setlength\stepw{\dimexpr(\linewidth-18mm)/4\relax}%
@@ -54,7 +71,7 @@ Phung Gia Huy \textperiodcentered{} Chu Xuan Minh \textperiodcentered{} Nguyen D
   e.g.\ \code{hxxps://abc-bank[.]top}
 \end{points}
 \end{minipage}
-\source{Report, Section 1.1; data/reference/brands.yaml (114 entries, 3 of them optional international)}
+\source{Report, Section 1.1; data/reference/brands.yaml (114 entries, 3 optional, foreign)}
 \end{slide}
 
 \begin{slide}{The stream is fast and large, while the useful signal is a fraction of a percent}
@@ -68,26 +85,18 @@ repeated issuance, shared hosting) needs days of history, and a history-aware mo
 keep up on one machine.}
 \par\vspace{2.5mm}
 \muted{The feed has grown since: 760--1,300 records/s on 20 December.}
-\source{Report, Section 1.2 and Table 1; docs/benchmarks/ingestion.md; 27.6\,M = 320 $\times$ 86,400}
+\source{Report, Section 1.2, Table 1; docs/benchmarks/ingestion.md; 27.6\,M = 320 $\times$ 86,400}
 \end{slide}
 
 % ====================================================================== 2 Architecture
-\srsection{Architecture}{Lambda on Kubernetes: what runs where, and why}
+\srsection{Architecture}
 
-\begin{slide}{We chose Lambda over Kappa for three measured reasons}
-\centering\includegraphics[width=0.92\linewidth]{sl-lambda.pdf}\par
-\vspace{2.5mm}\raggedright
-\begin{minipage}[t]{0.315\linewidth}
-\hl{1}\enspace Kafka keeps \code{ct.raw} 48\,h at most; the Iceberg bronze table is the system of
-record.
-\end{minipage}\hfill
-\begin{minipage}[t]{0.315\linewidth}
-\hl{2}\enspace Campaign graphs and the supervised model need all domains of a day at once.
-\end{minipage}\hfill
-\begin{minipage}[t]{0.315\linewidth}
-\hl{3}\enspace One core scores 10--30 certificates/s of about 320/s: the speed path is approximate.
-\end{minipage}
-\source{Report, Section 2.1; ingestion/kafka/topics.yaml; docs/benchmarks/streaming.md and batch.md}
+\begin{slide}{Lambda: a speed layer for minutes, a batch layer for history}
+\centering\includegraphics[width=0.95\linewidth]{sl-lambda.pdf}\par
+\vspace{2mm}\raggedright
+\textbf{Why not Kappa:} Kafka keeps \code{ct.raw} 48\,h at most \textperiodcentered{} campaign graphs and
+the model need a whole day \textperiodcentered{} one core scores only 10--30 of about 320 certificates/s.
+\source{Report, Section 2.1 and Figure 1; ingestion/kafka/topics.yaml; docs/benchmarks/}
 \end{slide}
 
 \begin{slide}{Each required technology has one clear job}
@@ -107,39 +116,19 @@ Serving, operations & Streamlit 1.66.1, Airflow 3.2.2, Prometheus, Grafana & Das
 \end{slide}
 
 \begin{slide}{Three VMs on two laptops; node labels pin every pod}
-\centering\includegraphics[width=0.88\linewidth]{sl-topology.pdf}\par
-\vspace{2.5mm}\raggedright
-\begin{minipage}[t]{0.485\linewidth}
-\begin{points}
-\item \code{PROFILE=lite} fits each VM in about 4.9\,GB of RAM; development ran on one shared kind node
-\end{points}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.485\linewidth}
-\begin{points}
-\item Kafka: replication factor 3, \code{min.insync.replicas} 2; MinIO, MongoDB, Redis: single copies
-\end{points}
-\end{minipage}
-\source{Report, Section 3.2, Table 3 and Figure 8; node labels bigd.role/*; k3s v1.37.4+k3s1}
+\centering\includegraphics[width=0.97\linewidth]{sl-topology.pdf}
+\source{Report, Section 3.2, Table 3 and Figure 8; labels bigd.role/*; k3s v1.37.4+k3s1}
 \end{slide}
 
 % ====================================================================== 3 Implementation
-\srsection{Implementation}{How each layer works, and the decisions behind it}
+\srsection{Implementation}
 
-\begin{slide}{Ingestion: we self-host the feed and bound Kafka by bytes}
-\begin{tabularx}{\linewidth}{@{}P{54mm}LP{30mm}@{}}
-\toprule
-\textbf{Problem} & \textbf{Decision} & \textbf{Effect}\\
-\midrule
-Hosted feed: HTTP 401 on 11 Dec, closed 13 Dec & Self-host \code{certstream-server-rust} & Same wire format\\
-177\,GB/day inbound: 3 log entries read per certificate & Collect only 01:00--07:00 Vietnam time & About 44\,GB/day\\
-Small shared disk & \code{ct.raw}: 6 $\times$ (768 + 128)\,MiB, 48\,h & At most 5.25\,GiB\\
-First 3 batches: 0.9--1.2\% to the DLQ, all without names & Keep them in bronze; filter in silver & About 126\,B per row\\
-\bottomrule
-\end{tabularx}
-\par\vspace{4mm}
-\takeaway{Measure the network cost of a source, not only its rate; on a small disk, bytes and not hours
-decide retention (Lesson 1).}
-\source{Report, Section 3.1.1 and Lesson 1; docs/benchmarks/ingestion.md; 44\,GB/day is computed}
+\begin{slide}{Ingestion: a self-hosted feed, bounded by bytes}
+\centering\includegraphics[width=\linewidth]{sl-ingestion.pdf}\par
+\vspace{3mm}\raggedright
+\takeaway{The hosted feed closed on 13 December, so we self-host it. Collecting 01:00--07:00 cuts 177 to
+about 44\,GB/day, and on a small disk bytes, not hours, decide retention (Lesson 1).}
+\source{Report, Section 3.1.1, Tables 6--7 and Lesson 1; docs/benchmarks/ingestion.md}
 \end{slide}
 
 \begin{slide}{Speed layer: score once, pick the mode per consumer}
@@ -166,21 +155,11 @@ query and sinks that make a replay harmless (upsert, ``newer wins'').}
 \source{Report, Section 3.1.2 and Lesson 3; ct.scored since pull request \#84}
 \end{slide}
 
-\begin{slide}{Batch: the table layout decides merge or overwrite}
-\centering\includegraphics[width=0.95\linewidth]{sl-lakehouse.pdf}\par
-\vspace{3mm}\raggedright
-\begin{minipage}[t]{0.485\linewidth}
-\begin{points}
-\item Day-partitioned tables: \code{overwritePartitions()}; bucket-only tables and \code{cert\_domains}:
-  \code{MERGE INTO} on the grain key
-\end{points}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.485\linewidth}
-\begin{points}
-\item Airflow DAG: 7 steps, one \code{SparkApplication} each, stops below 8,192\,MB of free RAM; ran once
-  end to end
-\end{points}
-\end{minipage}
+\begin{slide}{Batch: the table layout decides MERGE or overwrite}
+\centering\includegraphics[width=\linewidth]{sl-lakehouse.pdf}\par
+\vspace{1.5mm}\raggedright
+Airflow DAG, daily: silver $\rightarrow$ features $\rightarrow$ gold $\rightarrow$ graph $\rightarrow$
+score $\rightarrow$ campaigns $\rightarrow$ timeseries
 \source{Report, Section 3.1.3, Figure 5 and Lesson 4; contracts/iceberg/README.md}
 \end{slide}
 
@@ -206,33 +185,30 @@ lazada & 39 & Let's Encrypt & \code{lazada-gov-se[.]com[.]ph}\\
 \takeaway{Of these three, only \code{lazada} looks genuine (same name pattern, same \code{.com.ph} suffix); \code{namabank}
 and \code{timo} are mostly false matches of short keywords.}
 \end{minipage}
-\source{Report, Section 3.1.3; docs/benchmarks/batch.md (section A); all first seen on 12 Dec 2026}
+\source{Report, Section 3.1.3; docs/benchmarks/batch.md (A); first seen on 12 Dec 2026}
 \end{slide}
 
 \begin{slide}{One MongoDB document per domain merges both layers}
-\centering
 \setlength\fboxsep{0pt}\setlength\fboxrule{0.4pt}%
-\fcolorbox{srgrid}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-feed.png}}\par
-\vspace{3mm}\raggedright
-\begin{minipage}[t]{0.45\linewidth}\vspace{0pt}
-\fcolorbox{srgrid}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-domain.png}}\par
-\vspace{1mm}
-{\scriptsize\muted{Alert feed (top) and domain page, 12 December 2026}\par}
+\fcolorbox{srgrid}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-feed.png}}
+\par\vspace{3mm}
+\begin{minipage}[t]{0.56\linewidth}\vspace{0pt}
+\fcolorbox{srgrid}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-domain.png}}
 \end{minipage}\hfill
-\begin{minipage}[t]{0.5\linewidth}\vspace{0pt}
-\begin{points}
-\item Shown score = batch score if present, else speed score, computed when read
-\item Every domain defanged; tests check that no raw domain or link is rendered
-\item 12 Dec data: 8,424 alerts, 290,009 domains
+\begin{minipage}[t]{0.4\linewidth}\vspace{0pt}
+\begin{points}[1.6mm]
+\item Shown score = batch score if present, else speed score
+\item Every domain defanged; tests check that none is a link
+\item 12 Dec: 8,424 alerts, 290,009 domains
 \end{points}
 \end{minipage}
-\source{Report, Section 3.1.4 and Figure 7; contracts/mongodb/README.md}
+\source{Report, Section 3.1.4 and Figure 7; alert feed and domain page, 12 Dec 2026}
 \end{slide}
 
 % ====================================================================== 4 Evaluation
-\srsection{Evaluation}{What we measured, including the targets we missed}
+\srsection{Evaluation}
 
-\begin{slide}{Exactly-once into Iceberg held through four kills}
+\begin{slide}{Exactly-once into Iceberg held through four driver kills}
 \setlength\stepw{\dimexpr(\linewidth-18mm)/4\relax}%
 \step{srkafka}{\stepw}{14mm}{Read micro-batch \textit{N} from Kafka}\stepto
 \step{srstore}{\stepw}{14mm}{Append; tag the snapshot (job, query id, \textit{N})}\stepto
@@ -248,7 +224,7 @@ and \code{timo} are mostly false matches of short keywords.}
   silently: rejected in review
 \item One run, four kills, static data; the DLQ path stays at-least-once
 \end{points}
-\source{Report, Section 3.1.1, Table 7 and Lesson 11; jobs/stream\_bronze/sink.py, eos\_check.py}
+\source{Report, Section 3.1.1, Table 7, Lesson 11; jobs/stream\_bronze/sink.py}
 \end{slide}
 
 \begin{slide}{The 5-minute watermark drops 2.2\% and waits 5 minutes}
@@ -270,10 +246,10 @@ and \code{timo} are mostly false matches of short keywords.}
 \item Target ``within a few seconds'': \hl{not met}
 \item 12\,s p50 = 10\,s trigger + a batch of about 7\,s
 \item One core sustains 10--30 certificates/s; the feed carries about 320/s
-\item MongoDB and Redis add 0.72\,s per batch (median)
+\item A JVM prefilter scores 5.2 times faster and loses 0 of 862 brand matches (off by default)
 \end{points}
 \end{minipage}
-\source{Report, Section 3.1.2 and Table 9; docs/benchmarks/streaming.md; test topics}
+\source{Report, Section 3.1.2 and Table 9; docs/benchmarks/streaming.md (latency, prefilter)}
 \end{slide}
 
 \begin{slide}{Removing shuffles and scans made queries 2--12.6\texorpdfstring{$\times$}{x} faster}
@@ -313,7 +289,7 @@ and \code{timo} are mostly false matches of short keywords.}
 \item Speed scores of 60+: 0 of 6 phishing
 \end{points}
 \end{minipage}
-\source{Report, Section 3.1.4 and Table 14; data/labels/manual\_labels.csv; 95\% Wilson intervals}
+\source{Report, Section 3.1.4, Table 14; data/labels/manual\_labels.csv; 95\% Wilson}
 \end{slide}
 
 \begin{slide}{Three VMs made Kafka fault tolerant, but not the serving layer, and not faster}
@@ -325,64 +301,87 @@ Broker pod deleted (19 Dec) & Collector kept writing (24,773 records in 76\,s); 
   running; replicas in sync after 137\,s\\
 Serving VM lost (19 Dec) & Kafka writable on 2 of 3 brokers, about 1,050 records/s; MongoDB, Redis and Streamlit down
   (single copies)\\
-Batch jobs (19 Dec) & About 5 times slower than on the kind node (features 1,816\,s vs 353\,s)\\
+Batch jobs (19 Dec) & About 5 times slower than on kind (features 1,816\,s vs 353\,s); ML scoring could not reach MongoDB at the other site\\
 Speed layer, one site (20 Dec) & One executor scored 640--878 records/s of 904--1,097/s; p50 latency 4,055.6\,s
   after 2\,h\,54\,min\\
 \bottomrule
 \end{tabularx}
 \par\vspace{4mm}
 \takeaway{More nodes gave the log availability, not throughput.}
-\source{Report, Section 3.2, Tables 10 and 17; docs/benchmarks/batch.md (A2) and streaming.md}
+\source{Report, Sections 3.1.3 and 3.2, Tables 10, 17; docs/benchmarks/batch.md (A2)}
+\end{slide}
+
+\begin{slide}{Every item of the Spark checklist maps to code and evidence}
+\renewcommand\arraystretch{1.1}%
+\begin{minipage}[t]{0.485\linewidth}
+\begin{tabularx}{\linewidth}{@{}P{27mm}L@{}}
+\toprule
+\textbf{Item} & \textbf{Evidence}\\
+\midrule
+Time windows & per brand, 1\,min and 1\,h\\
+Window functions & 1\,h, 24\,h, 7\,d; \code{lag}\\
+Pivot & brand by TLD, unit-tested\\
+Multi-stage UDF & 282,254 calls on 12 Dec\\
+Custom aggregation & state per domain\\
+Broadcast join & 0.47\,s vs 1.79\,s\\
+Partition pruning & 1 of 14 files read\\
+Bucketing & 0.53\,s vs 1.04\,s\\
+\bottomrule
+\end{tabularx}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.485\linewidth}
+\begin{tabularx}{\linewidth}{@{}P{27mm}L@{}}
+\toprule
+\textbf{Item} & \textbf{Evidence}\\
+\midrule
+Caching, explain & 0.54\,s vs 6.83\,s\\
+Output modes & append, update, complete\\
+Watermark & 2.17\% late rows at 5\,min\\
+State & 24\,h timeout per domain\\
+Exactly-once & 240,000 rows = 240,000 records\\
+MLlib & LR and GBT, 3-fold CV\\
+GraphFrames & 74 campaigns\\
+Time series & 269 rows, 0 spikes\\
+\bottomrule
+\end{tabularx}
+\end{minipage}
+\source{Report, Appendix A and Table 22 (file and line of each item under jobs/)}
 \end{slide}
 
 % ====================================================================== 5 Lessons
-\srsection[Lessons]{Lessons learned}{Eleven lessons, three patterns, and what we would do next}
+\srsection{Lessons}
 
-\begin{slide}{Eleven lessons, one per course category}
-\renewcommand\arraystretch{1.06}%
-\begin{tabularx}{\linewidth}{@{}r@{\hspace{2.5mm}}P{38mm}P{9mm}L@{}}
-\toprule
-& \textbf{Category} & \textbf{Role} & \textbf{Key takeaway}\\
-\midrule
-1 & Data ingestion & P2 & Measure a source's network cost, not only its rate\\
-2 & Spark processing & P4 & Read less: hourly slices, one UDF call per domain\\
-3 & Stream processing & P3 & An output mode per consumer; replays are no-ops\\
-4 & Data storage & P4 & The table layout decides MERGE or overwrite\\
-5 & System integration & P5 & Exit 137 is the container limit: size the overhead first\\
-6 & Performance & P4 & A too-good benchmark hides reused shuffle files\\
-7 & Monitoring \& debugging & P1 & A metric exists only if the producer supplies it\\
-8 & Scaling & P1 & Keep the heavy data path together; measure first\\
-9 & Data quality \& testing & P3 & Keep a set of names that must stay quiet\\
-10 & Security \& governance & P5 & Defang near the data; ``not flagged'' is not ``clean''\\
-11 & Fault tolerance & P2 & Kill on purpose in the most dangerous window\\
-\bottomrule
-\end{tabularx}
-\source{Report, Section 4 (Problem, Approaches, Final Solution, Key Takeaways for each lesson)}
-\end{slide}
-
-\begin{slide}{Three patterns behind most incidents}
+\begin{slide}{Three engineering lessons behind most of our incidents}
 \begin{minipage}[t]{0.31\linewidth}
-\kicker{Memory limits}
-Executors, drivers and the Spark Operator were killed with exit 137 until memory was sized from
-measurements; the batch executor needed 1\,GiB of overhead.\par
+\kicker{Size memory from measurements}
+Exit 137 killed executors, drivers and the Spark Operator; the batch executor needed 1\,GiB of
+overhead.\par
 \vspace{1.5mm}{\scriptsize\muted{Lessons 2, 3, 5, 6, 7, 8, 11}}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.31\linewidth}
 \kicker{Replays are normal}
-Every write path must be idempotent, and the check must be tested where it would lose data silently.\par
+Every write path must be idempotent, and tested where it would lose data silently.\par
 \vspace{1.5mm}{\scriptsize\muted{Lessons 2, 3, 4, 11}}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.31\linewidth}
-\kicker{Placement}
-Behind a relay of about 25\,KiB/s, \code{ct.raw} fell from 602 to 48 records/s; a driver far from its
-executor gave no alert in 10 minutes.\par
+\kicker{Keep the heavy path together}
+Behind a 25\,KiB/s relay, \code{ct.raw} fell from 602 to 48 records/s; the collector moved next to
+Kafka.\par
 \vspace{1.5mm}{\scriptsize\muted{Lessons 8, 11}}
 \end{minipage}
 \par\vspace{6mm}
-\takeaway{On one shared server the levers are memory per pod, batch size and data volume; across sites,
-the heavy data path has to stay on one network.}
+\kicker{Eleven lessons, one per course category (report, Section 4)}
+\renewcommand\arraystretch{1.05}%
+\begin{tabularx}{\linewidth}{@{}LLLL@{}}
+1 Data ingestion & 4 Data storage & 7 Monitoring, debugging & 10 Security, governance\\
+2 Spark processing & 5 System integration & 8 Scaling & 11 Fault tolerance\\
+3 Stream processing & 6 Performance & 9 Data quality, testing & \\
+\end{tabularx}
 \source{Report, Section 4 (introduction) and Lessons 6, 8, 11}
 \end{slide}
+
+% ====================================================================== 6 Conclusion
+\srsection{Conclusion}
 
 \begin{slide}{Five roles, one layer each}
 \begin{tabularx}{\linewidth}{@{}P{46mm}LP{14mm}@{}}
@@ -410,18 +409,18 @@ Repository: \url{https://github.com/phunggiahuy159/2026.1-bigdata}
 \begin{minipage}[t]{0.31\linewidth}
 \kicker{Works, measured}
 \begin{points}
-\item Lambda pipeline on three VMs
-\item Bronze exactly-once through four kills
-\item Kafka survives a lost broker and a lost VM
+\item End to end on one kind node; every layer deployed on three VMs
+\item Bronze exactly-once through four driver kills
+\item Kafka kept writing through a lost broker and a lost VM
 \item 74 campaigns; dashboard on real data
 \end{points}
 \end{minipage}\hfill
 \begin{minipage}[t]{0.31\linewidth}
 \kicker{Not yet}
 \begin{points}
-\item Latency 12\,s at 10/s; one core cannot follow the feed
+\item Latency 12\,s at 10/s; one executor cannot follow the feed
 \item Alert precision 0.21 (0.15--0.29)
-\item Batch model no better than the rules
+\item Batch score ranks no better than the rule score
 \item Serving stores are single copies
 \end{points}
 \end{minipage}\hfill
@@ -434,162 +433,7 @@ Repository: \url{https://github.com/phunggiahuy159/2026.1-bigdata}
 \item Measure 1, 2, 3 executors before promising a rate
 \end{points}
 \end{minipage}
-\source{Report, Sections 3--4; recommendations of Lessons 5, 8 and 10}
-\end{slide}
-
-% ====================================================================== backup
-\srappendix
-
-\begin{slide}{Spark checklist (1/2): transformations, joins, layout}
-\begin{tabularx}{\linewidth}{@{}P{30mm}P{65mm}L@{}}
-\toprule
-\textbf{Item} & \textbf{Where (under jobs/)} & \textbf{Evidence}\\
-\midrule
-Time windows & \code{stream\_detect/job.py:93, 122} & Per brand, 1\,min, 1\,h\\
-Window functions & \code{batch\_features/transforms.py:90} & 1\,h, 24\,h, 7\,d; \code{lag}\\
-Pivot, unpivot & \code{batch\_features/gold.py:145} & Brand by TLD, tested\\
-Multi-stage, UDF & \code{batch\_features/transforms.py:50} & 282,254 calls, 12 Dec\\
-Custom aggregate & \code{stream\_detect/state.py:29} & State per domain\\
-Broadcast join & \code{batch\_maintenance/benchmark.py:162} & 0.47\,s vs 1.79\,s\\
-Partition pruning & \code{batch\_silver/ddl.py:33} & 1 of 14 files read\\
-Bucketing & \code{batch\_features/ddl\_gold.py:23} & 0.53\,s vs 1.04\,s\\
-\bottomrule
-\end{tabularx}
-\source{Report, Appendix A and Table 22 (line numbers at the time of writing)}
-\end{slide}
-
-\begin{slide}{Spark checklist (2/2): caching, streaming, ML, graphs}
-\begin{tabularx}{\linewidth}{@{}P{30mm}P{65mm}L@{}}
-\toprule
-\textbf{Item} & \textbf{Where (under jobs/)} & \textbf{Evidence}\\
-\midrule
-Caching, explain & \code{batch\_maintenance/benchmark.py:86} & 0.54\,s vs 6.83\,s\\
-Output modes & \code{stream\_detect/job.py:182, 194, 211} & Ran together\\
-Watermark & \code{stream\_detect/transform.py:86} & 2.17\% late at 5\,min\\
-State & \code{stream\_detect/state.py:29} & 24\,h timeout\\
-Exactly-once & \code{stream\_bronze/sink.py:27} & 240,000 = 240,000\\
-MLlib & \code{batch\_ml/model.py:74} & LR, GBT, 3-fold CV\\
-GraphFrames & \code{batch\_graph/transforms.py:84} & 74 campaigns\\
-Time series & \code{batch\_timeseries/transforms.py:18} & 269 rows, 0 spikes\\
-\bottomrule
-\end{tabularx}
-\source{Report, Appendix A and Table 22}
-\end{slide}
-
-\begin{slide}{Ingestion: small per record, large per day}
-\begin{tabularx}{\linewidth}{@{}P{62mm}L@{}}
-\toprule
-\textbf{Quantity} & \textbf{Value}\\
-\midrule
-Rate into \code{ct.raw}, self-hosted feed & About 320 certificates/s, 0 DLQ records\\
-Rate of the hosted feed (24 Oct, 60\,s) & About 367 certificates/s; 0 duplicate SHA-256\\
-Raw JSON & About 1,457\,B per certificate\\
-Kafka on disk (zstd) & About 287\,B per certificate, about 90\,KB/s\\
-Bronze (Parquet, zstd) & About 126\,B per row\\
-Inbound traffic at the server & 2.05\,MB/s, about 177\,GB/day\\
-Log entries read per certificate delivered & About 3 (1.24\,M read, 407\,k delivered)\\
-Collector; server & 1--7\% of one core, about 37\,MiB; 25--38\,MiB\\
-\bottomrule
-\end{tabularx}
-\source{Report, Tables 1 and 6; docs/benchmarks/ingestion.md}
-\end{slide}
-
-\begin{slide}{Speed layer on the VMs: scoring once helped, but one executor still lags}
-\begin{tabularx}{\linewidth}{@{}P{58mm}L@{}}
-\toprule
-\textbf{Run} & \textbf{Result}\\
-\midrule
-19 Dec, two queries that each score & 602.7 records/s in; latency p50 567\,s, p95 785\,s (378 alerts)\\
-20 Dec, run 1: score once, 2 cores & Score query 461--602 records/s against 760--1,300/s input\\
-20 Dec, run 2: 3 cores, 2\,h\,54\,min & 640--878 records/s against 904--1,097/s; batches grew to 1,544,023 rows
-  in 2,267\,s; p50 4,055.6\,s\\
-\bottomrule
-\end{tabularx}
-\par\vspace{4mm}
-\begin{points}
-\item Scoring once into \code{ct.scored} (pull request \#84) removed repeated UDF work
-\item The feed is now about 1,000 records/s; following it needs roughly 11 to 32 cores (Lesson 8)
-\end{points}
-\source{Report, Section 3.2 and Table 17; docs/benchmarks/streaming.md}
-\end{slide}
-
-\begin{slide}{The prefilter scores 5.2 times faster and loses no brand match}
-\begin{minipage}[t]{0.47\linewidth}\vspace{0pt}
-\kicker{Throughput, 100,000 certificates}
-\begin{tabularx}{\linewidth}{@{}Lrr@{}}
-\toprule
-\code{PREFILTER} & \textbf{Alerts} & \textbf{Names/s}\\
-\midrule
-off & 363 & 1,089 / 1,111\\
-on & 361 & 5,712 / 5,754\\
-\bottomrule
-\end{tabularx}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.47\linewidth}\vspace{0pt}
-\kicker{Recall, 300,000 real certificates}
-\begin{tabularx}{\linewidth}{@{}Lr@{}}
-\toprule
-\textbf{Measure} & \textbf{Result}\\
-\midrule
-Names kept & 43,747 of 275,758\\
-Brand matches lost & 0 of 862\\
-Alerts lost & 2 of 629\\
-\bottomrule
-\end{tabularx}
-\end{minipage}
-\par\vspace{5mm}
-\begin{points}
-\item A regular expression built from \code{brands.yaml} runs in the JVM before the Python UDF
-\item The 2 lost alerts match no loaded brand; they reach the threshold by generic signals only
-\item Scoring stage only, \code{local[2]}; the default stays off
-\end{points}
-\source{docs/benchmarks/streaming.md (prefilter); jobs/stream\_detect/prefilter.py}
-\end{slide}
-
-\begin{slide}{Batch jobs ran about five times slower on the VMs}
-\begin{minipage}[t]{0.52\linewidth}\vspace{0pt}
-\includegraphics[width=\linewidth]{sl-batch.pdf}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.44\linewidth}\vspace{0pt}
-\begin{points}[1.8mm]
-\item Each job: 1\,GB driver and one 1\,GB executor with 1\,GiB overhead; one run each
-\item With 512\,MiB of overhead the executor was killed (exit 137)
-\item kind: 12 December; VMs: 19 December, with \code{stream\_detect} paused
-\end{points}
-\end{minipage}
-\source{Report, Section 3.1.3, Figure 6 and Table 10; docs/benchmarks/batch.md (A, A2)}
-\end{slide}
-
-\begin{slide}{The label leak, and why Safe Browsing could not fix it}
-\begin{points}[2mm]
-\item Rule labels: a brand match plus a risky TLD, a keyword or confusable characters is phishing; the full
-  features contain exactly these signals
-\item Safe Browsing: 11,419 domains queried, 11 flagged (0.10\%); 3,008 rows written, 11 of them phishing
-\item Safe Browsing held out: 3 positives in the test set, GBT found 0 of 3; too few to estimate recall
-\item Combined labels: logistic regression without rule signals reached PR-AUC 0.262; the leak is not fixed
-\item ``Not flagged'' is not ``clean'': only a low-score sample is written as benign
-\end{points}
-\source{Report, Section 3.1.4 and Lesson 10; docs/benchmarks/ml.md}
-\end{slide}
-
-\begin{slide}{Monitoring and security: what we have, and what we do not}
-\begin{minipage}[t]{0.485\linewidth}
-\kicker{Monitoring}
-\begin{points}
-\item Prometheus (2-day retention) and one Grafana dashboard, not the full stack (about 2\,GiB of requests)
-\item Lag panel empty: Spark keeps offsets in its checkpoint, so we compare write and processing rates
-\item No Alertmanager, no log aggregation
-\end{points}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.485\linewidth}
-\kicker{Security and governance}
-\begin{points}
-\item Secrets in \code{.env} (ignored by git) and Kubernetes Secrets; secret scan in CI and pre-commit
-\item Domains defanged in the dashboard, the report and the label files
-\item No TLS, access log or audit trail on the dashboard yet
-\end{points}
-\end{minipage}
-\source{Report, Section 3.3 and Lessons 7, 10}
+\source{Report, Sections 1.3, 3--4; recommendations of Lessons 5, 8 and 10}
 \end{slide}
 
 \end{document}
