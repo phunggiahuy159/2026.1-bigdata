@@ -1,50 +1,50 @@
 % Deployment topology of the three-VM k3s cluster: PROFILE=lite with MinIO standalone (VM_MINIO_MODE=standalone,
-% three stream_detect executors), the layout of the per-VM request table (picture environment).
+% three stream_detect executors); the collector as placed since #94 (preferred affinity to certstream-server).
 % Sources: Makefile (VM_ROLES_*, PIN_STREAM, PIN_SERVING_POD, CERTSTREAM_LITE_SED, KAFKA_* seds, vm-deploy),
 % deploy/pin/*.yaml, deploy/profile/lite/{spark-operator,strimzi-operator}.yaml, ingestion/k8s/collector.yaml,
 % docs/deploy/multinode.md (sections on the 3-VM cluster, lite profile, Kafka, laptops).
 \setlength{\unitlength}{1mm}
-\newcommand{\pod}[4]{\figbox{#1}{#2}{#3}{6}{#4}}
-\begin{picture}(160,84)
+\newcommand{\pod}[4]{\figbox{#1}{#2}{#3}{5}{#4}}
+\begin{picture}(160,72)
 % Tailscale network
-\figbox{0}{0}{160}{9}{lyPlat}{\textbf{Tailscale} links the three VMs: each node IP is its Tailscale address and
+\figbox{0}{0}{160}{8}{lyPlat}{\textbf{Tailscale} links the three VMs: each node IP is its Tailscale address and
   flannel carries pod traffic over \texttt{tailscale0}, so the VMs need no shared subnet}
-\put(27.5,9){\line(0,1){7}}
-\put(79,9){\line(0,1){7}}
-\put(135,9){\line(0,1){7}}
+\put(27.5,8){\line(0,1){7}}
+\put(79,8){\line(0,1){7}}
+\put(135,8){\line(0,1){7}}
 % laptops
-\put(0,13){\dashbox{1}(106,71){}}
-\put(53,80.5){\makebox(0,0){\scriptsize\textbf{Laptop A} (Windows, VirtualBox)}}
-\put(110,13){\dashbox{1}(50,71){}}
-\put(135,80.5){\makebox(0,0){\scriptsize\textbf{Laptop B} (Windows, VirtualBox)}}
+\put(0,11.5){\dashbox{1}(106,60.5){}}
+\put(53,69){\makebox(0,0){\scriptsize\textbf{Laptop A} (Windows, VirtualBox)}}
+\put(110,11.5){\dashbox{1}(50,60.5){}}
+\put(135,69){\makebox(0,0){\scriptsize\textbf{Laptop B} (Windows, VirtualBox)}}
 % storage VM
-\figbox{3}{16}{49}{61}{white}{}
-\put(27.5,73.5){\makebox(0,0){\scriptsize\textbf{Storage VM} (k3s server)}}
-\put(27.5,70){\makebox(0,0){\scriptsize labels: storage, kafka}}
-\pod{5}{58}{45}{lyKafka}{Kafka broker (1 of 3)}
-\pod{5}{50.5}{45}{lyStore}{MinIO (standalone)}
-\pod{5}{43}{45}{lyStore}{Lakekeeper, PostgreSQL}
-\pod{5}{35.5}{45}{lyIngest}{\texttt{certstream-server}, collector}
-\pod{5}{28}{45}{lyOrch}{Strimzi operator, Spark Operator}
-\pod{5}{20.5}{45}{lyMon}{Kafka exporter}
+\figbox{3}{15}{49}{51}{white}{}
+\put(27.5,63){\makebox(0,0){\scriptsize\textbf{Storage VM} (k3s server)}}
+\put(27.5,59.7){\makebox(0,0){\scriptsize labels: storage, kafka}}
+\pod{5}{50}{45}{lyKafka}{Kafka broker (1 of 3)}
+\pod{5}{44}{45}{lyStore}{MinIO (standalone)}
+\pod{5}{38}{45}{lyStore}{Lakekeeper, PostgreSQL}
+\pod{5}{32}{45}{lyIngest}{\texttt{certstream-server}, collector}
+\pod{5}{26}{45}{lyOrch}{Strimzi operator, Spark Operator}
+\pod{5}{20}{45}{lyMon}{Kafka exporter}
 % batch VM
-\figbox{55}{16}{48}{61}{white}{}
-\put(79,73.5){\makebox(0,0){\scriptsize\textbf{Batch VM} (k3s agent)}}
-\put(79,70){\makebox(0,0){\scriptsize labels: batch, streaming,}}
-\put(79,66.8){\makebox(0,0){\scriptsize stream-exec, kafka}}
-\pod{57}{58}{44}{lyKafka}{Kafka broker (2 of 3)}
-\pod{57}{50.5}{44}{lySpeed}{\texttt{stream\_detect} executor}
-\pod{57}{43}{44}{lySpeed}{\texttt{stream\_detect} executor}
-\figbox{57}{31}{44}{10}{lyBatch}{batch job driver and executor\\ (\texttt{stream\_detect} paused first)}
+\figbox{55}{15}{48}{51}{white}{}
+\put(79,63){\makebox(0,0){\scriptsize\textbf{Batch VM} (k3s agent)}}
+\put(79,59.7){\makebox(0,0){\scriptsize labels: batch, streaming,}}
+\put(79,56.7){\makebox(0,0){\scriptsize stream-exec, kafka}}
+\pod{57}{50}{44}{lyKafka}{Kafka broker (2 of 3)}
+\pod{57}{44}{44}{lySpeed}{\texttt{stream\_detect} executor}
+\pod{57}{38}{44}{lySpeed}{\texttt{stream\_detect} executor}
+\figbox{57}{28}{44}{9}{lyBatch}{batch job driver and executor\\ (\texttt{stream\_detect} paused first)}
 % serving VM
-\figbox{113}{16}{44}{61}{white}{}
-\put(135,73.5){\makebox(0,0){\scriptsize\textbf{Serving VM} (k3s agent)}}
-\put(135,70){\makebox(0,0){\scriptsize labels: streaming, serving,}}
-\put(135,66.8){\makebox(0,0){\scriptsize stream-exec, kafka}}
-\pod{115}{58}{40}{lyKafka}{Kafka broker (3 of 3)}
-\pod{115}{50.5}{40}{lyStore}{MongoDB}
-\pod{115}{43}{40}{lyStore}{Redis}
-\pod{115}{35.5}{40}{lyServe}{Streamlit (NodePort 30851)}
-\pod{115}{28}{40}{lySpeed}{\texttt{stream\_detect} driver}
-\pod{115}{20.5}{40}{lySpeed}{\texttt{stream\_detect} executor}
+\figbox{113}{15}{44}{51}{white}{}
+\put(135,63){\makebox(0,0){\scriptsize\textbf{Serving VM} (k3s agent)}}
+\put(135,59.7){\makebox(0,0){\scriptsize labels: streaming, serving,}}
+\put(135,56.7){\makebox(0,0){\scriptsize stream-exec, kafka}}
+\pod{115}{50}{40}{lyKafka}{Kafka broker (3 of 3)}
+\pod{115}{44}{40}{lyStore}{MongoDB}
+\pod{115}{38}{40}{lyStore}{Redis}
+\pod{115}{32}{40}{lyServe}{Streamlit (NodePort 30851)}
+\pod{115}{26}{40}{lySpeed}{\texttt{stream\_detect} driver}
+\pod{115}{20}{40}{lySpeed}{\texttt{stream\_detect} executor}
 \end{picture}

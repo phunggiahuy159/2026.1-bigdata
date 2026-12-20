@@ -1,10 +1,10 @@
 % Batch step durations: single-node kind (Table tab:batch-cluster, 12 Dec) vs three-VM k3s (Table tab:batch-vm,
-% 19 Dec), one run each; also docs/benchmarks/batch.md for the kind values. Bar length = seconds x 0.055 mm.
+% 19 Dec), one run each; also docs/benchmarks/batch.md. Bar length = seconds x 0.055 mm.
 % Generated from the table values; factor = VM time / kind time, one decimal.
 \setlength{\unitlength}{1mm}
-\begin{picture}(160,48)
+\begin{picture}(160,39.7)
 \put(28,6){\line(1,0){110}}
-\put(28,6){\line(0,1){35.5}}
+\put(28,6){\line(0,1){28.9}}
 \put(28.00,5){\line(0,1){1}}
 \put(28.00,2.6){\makebox(0,0){\scriptsize 0}}
 \put(55.50,5){\line(0,1){1}}
@@ -15,23 +15,23 @@
 \put(110.50,2.6){\makebox(0,0){\scriptsize 1,500}}
 \put(138.00,5){\line(0,1){1}}
 \put(138.00,2.6){\makebox(0,0){\scriptsize 2,000 s}}
-\put(26,11.95){\makebox(0,0)[r]{\scriptsize\texttt{batch\_graph}}}
-\figfill{28}{12.30}{6.38}{3.6}{chA}
-\put(35.58,14.10){\makebox(0,0)[l]{\scriptsize 116 s}}
-\figfill{28}{8.00}{30.14}{3.6}{chB}
-\put(59.34,9.80){\makebox(0,0)[l]{\scriptsize 548 s ($\times$4.7)}}
-\put(26,24.35){\makebox(0,0)[r]{\scriptsize\texttt{batch\_gold}}}
-\figfill{28}{24.70}{3.90}{3.6}{chA}
-\put(33.11,26.50){\makebox(0,0)[l]{\scriptsize 71 s}}
-\figfill{28}{20.40}{18.98}{3.6}{chB}
-\put(48.18,22.20){\makebox(0,0)[l]{\scriptsize 345 s ($\times$4.9)}}
-\put(26,36.75){\makebox(0,0)[r]{\scriptsize\texttt{batch\_features}}}
-\figfill{28}{37.10}{19.41}{3.6}{chA}
-\put(48.62,38.90){\makebox(0,0)[l]{\scriptsize 353 s}}
-\figfill{28}{32.80}{99.88}{3.6}{chB}
-\put(129.08,34.60){\makebox(0,0)[l]{\scriptsize 1,816 s ($\times$5.1)}}
-\figfill{28}{44.20}{3.6}{2.6}{chA}
-\put(33,45.50){\makebox(0,0)[l]{\scriptsize single node (kind), 12 December 2026}}
-\figfill{88}{44.20}{3.6}{2.6}{chB}
-\put(93,45.50){\makebox(0,0)[l]{\scriptsize three VMs (k3s, \texttt{PROFILE=lite}), 19 December 2026}}
+\put(26,10.80){\makebox(0,0)[r]{\scriptsize\texttt{batch\_graph}}}
+\figfill{28}{11.10}{6.38}{3}{chA}
+\put(35.58,12.60){\makebox(0,0)[l]{\scriptsize 116 s}}
+\figfill{28}{7.50}{30.14}{3}{chB}
+\put(59.34,9.00){\makebox(0,0)[l]{\scriptsize 548 s ($\times$4.7)}}
+\put(26,20.80){\makebox(0,0)[r]{\scriptsize\texttt{batch\_gold}}}
+\figfill{28}{21.10}{3.90}{3}{chA}
+\put(33.11,22.60){\makebox(0,0)[l]{\scriptsize 71 s}}
+\figfill{28}{17.50}{18.98}{3}{chB}
+\put(48.18,19.00){\makebox(0,0)[l]{\scriptsize 345 s ($\times$4.9)}}
+\put(26,30.80){\makebox(0,0)[r]{\scriptsize\texttt{batch\_features}}}
+\figfill{28}{31.10}{19.41}{3}{chA}
+\put(48.62,32.60){\makebox(0,0)[l]{\scriptsize 353 s}}
+\figfill{28}{27.50}{99.88}{3}{chB}
+\put(129.08,29.00){\makebox(0,0)[l]{\scriptsize 1,816 s ($\times$5.1)}}
+\figfill{28}{36.70}{3.6}{2.6}{chA}
+\put(33,38.00){\makebox(0,0)[l]{\scriptsize single node (kind), 12 December 2026}}
+\figfill{88}{36.70}{3.6}{2.6}{chB}
+\put(93,38.00){\makebox(0,0)[l]{\scriptsize three VMs (k3s, \texttt{PROFILE=lite}), 19 December 2026}}
 \end{picture}
