@@ -66,6 +66,23 @@ digest. \texttt{make collect-on} and \texttt{make collect-off} switch collection
 cut the inbound traffic from about 177 GB to about 44 GB per day (computed from 2.05 MB/s). The CronJobs have
 not yet been observed firing at the real 01:00 and 07:00 times.
 
+\paragraph{Pod placement and the two-site incident (19 December 2026).}
+The evening cluster ran on three virtual machines at two sites; the serving VM was far away and reached the
+others through a Tailscale relay of about 25~KiB/s. The collector had been pinned to the serving VM, while
+\texttt{certstream-server} ran on the storage VM, so the whole certificate stream (about 90~KB/s after
+compression at 320 certificates/s) had to cross the relay and \texttt{ct.raw} fell from 602 to 48 records per
+second. The monitor moved the collector to the storage VM by hand, after which \texttt{ct.raw} recovered and the
+backlog drained at about 1,977 records per second. A reviewer also pointed out that both pods have one replica
+and a hard pin, so a dead VM would leave them with nowhere to go. The manifests now use soft placement: the
+collector has a \emph{preferred} pod affinity (same hostname) to \texttt{certstream-server}
+(\path{ingestion/k8s/collector.yaml}), the server uses a \emph{preferred} node affinity for the storage VM
+instead of a node selector (\texttt{CERTSTREAM\_LITE\_SED} in the Makefile), and both pods tolerate the
+\texttt{not-ready} and \texttt{unreachable} node taints for 30~s instead of the default 300~s so that they
+are rescheduled quickly. The server's read position is kept in an \texttt{emptyDir} and is already allowed to
+restart from the head of each log, so moving it loses nothing new. This is configuration and a manifest test
+(\path{tests/ingestion/test_failover.py}); it has \textbf{not been re-run on a multi-site cluster}, so there is no
+measured failover time yet.
+
 \paragraph{Kafka topics.}
 The topics are declared in \path{ingestion/kafka/topics.yaml}. \texttt{ct.raw} has 6 partitions,
 \texttt{retention.ms} of 48 hours, \texttt{retention.bytes} of 768~MiB per partition and 128~MiB segments

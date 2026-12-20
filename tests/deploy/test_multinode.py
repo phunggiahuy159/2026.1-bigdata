@@ -107,7 +107,8 @@ def test_node_pin_adds_role_selectors():
     collector = [
         d for d in _rendered("deploy-collector", "NODE_PIN=on") if d["kind"] == "Deployment"
     ][0]
-    assert collector["spec"]["template"]["spec"]["nodeSelector"] == {"bigd.role/serving": "true"}
+    # collector không ghim cứng vào serving: ưu tiên cạnh certstream-server
+    assert "nodeSelector" not in collector["spec"]["template"]["spec"]
     airflow = [d for d in _rendered("deploy-airflow", "NODE_PIN=on") if d["kind"] == "Deployment"][
         0
     ]

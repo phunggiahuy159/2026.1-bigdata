@@ -100,6 +100,17 @@ Số sha256 khác nhau nhỏ hơn số dòng 513 vì cùng chứng chỉ xuất 
 
 **Giới hạn:** một lần chạy, 4 lần kill, 240 nghìn bản ghi, dữ liệu đứng yên; chưa thử kill executor, kill Kafka broker hay mất MinIO giữa chừng; chưa kill khi collector đang ghi. Trước đó, driver `stream-bronze` thật đã chạy 4 giờ 25 phút liền không chạy lại, nên chưa có số kill ngẫu nhiên trên bảng thật.
 
+## Sự cố hai site và cấu hình chuyển node (19/12/2026)
+
+Tối 19/12 cụm 3 VM chạy ở hai site; VM `serving` ở xa, nối qua relay Tailscale khoảng 25 KiB/s. Collector bị ghim cứng vào VM `serving` (`PIN_SERVING_POD`), còn `certstream-server` ở VM lưu trữ, nên toàn bộ luồng chứng chỉ (khoảng 90 KB/s sau nén ở mức 320 cert/giây) phải đi qua relay: `ct.raw` tụt từ 602 xuống 48 bản ghi/giây. Monitor đã `kubectl patch` tay cho collector sang VM lưu trữ (cạnh `certstream-server`); `ct.raw` hồi phục và xả backlog khoảng 1.977 bản ghi/giây. Reviewer độc lập cũng chỉ ra: mỗi pod 1 replica và bị ghim cứng nên VM chết thì pod không chuyển đi được.
+
+Cấu hình đã sửa (chưa chạy lại trên cụm nhiều site, chưa có số đo sau sửa):
+- `ingestion/k8s/collector.yaml`: bỏ `nodeSelector` vào `serving`; thêm `podAffinity` **preferred** (`topologyKey: kubernetes.io/hostname`, nhãn `app: certstream-server`) để collector ưu tiên cùng node với server, nhưng vẫn chạy được ở node khác. `deploy-collector` không còn `PIN_SERVING_POD`.
+- `certstream-server` (profile lite, `NODE_PIN=on`): `CERTSTREAM_LITE_SED` đặt `nodeAffinity` preferred cho `bigd.role/storage` thay cho `nodeSelector` cứng.
+- Cả hai pod có toleration `node.kubernetes.io/not-ready` và `unreachable` với `tolerationSeconds: 30` (mặc định 300 giây), để Deployment tạo pod mới ở node khác sau khoảng 30 giây khi VM chết. Trạng thái đọc log của server nằm ở `emptyDir` và đã được chấp nhận mất (`CERTSTREAM_CT_LOG_STATE_RECOVERY=fresh`), nên chuyển node không thêm rủi ro.
+- Chưa kiểm: thời gian thật từ lúc VM chết đến lúc pod chạy lại (còn cộng thời gian kéo image và `Recreate`), và việc collector có tự đặt cạnh server khi cả hai cùng được lên lịch.
+- Test: `tests/ingestion/test_failover.py`.
+
 ## Dung lượng lưu trữ (ước lượng 23/10/2026)
 
 JSON thô khoảng 1.548 byte/cert (khoảng 49 GB/ngày); Parquet gọn khoảng 57 byte/cert (khoảng 1,8 GB/ngày). Số đo bronze thật ở mục trên.

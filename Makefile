@@ -330,11 +330,12 @@ push-images:
 	docker push $(REGISTRY)$(COLLECTOR_IMAGE_NAME)
 
 deploy-collector:
-	sed $(PIN_SERVING_POD) -e 's|bigd/collector:dev|$(REGISTRY)$(COLLECTOR_IMAGE_NAME)|$(if $(REGISTRY),; s|imagePullPolicy: IfNotPresent|imagePullPolicy: $(PULL_POLICY)|)' ingestion/k8s/collector.yaml | kubectl apply -f -
+	sed -e 's|bigd/collector:dev|$(REGISTRY)$(COLLECTOR_IMAGE_NAME)|$(if $(REGISTRY),; s|imagePullPolicy: IfNotPresent|imagePullPolicy: $(PULL_POLICY)|)' ingestion/k8s/collector.yaml | kubectl apply -f -
 	kubectl rollout status deployment/collector -n ingestion --timeout=3m
 
-# lite: certstream-server (không ghim sẵn) lên VM lưu trữ cho VM streaming + serving 2 CPU đỡ tải
-CERTSTREAM_LITE_SED = -e '/^    spec:$$/a\      nodeSelector:\n        bigd.role/storage: "true"'
+# lite: certstream-server (không ghim sẵn) ưu tiên VM lưu trữ cho VM streaming + serving 2 CPU đỡ tải; dùng
+# nodeAffinity preferred (không phải nodeSelector) để VM đó chết thì pod chuyển được sang node khác.
+CERTSTREAM_LITE_SED = -e '/^    spec:$$/a\      affinity:\n        nodeAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:\n            - weight: 100\n              preference:\n                matchExpressions:\n                  - {key: bigd.role/storage, operator: In, values: ["true"]}'
 deploy-certstream-server:
 	$(if $(and $(LITE),$(PINNED)),sed $(CERTSTREAM_LITE_SED) ingestion/k8s/certstream-server.yaml | kubectl apply -f -,kubectl apply -f ingestion/k8s/certstream-server.yaml)
 	kubectl rollout status deployment/certstream-server -n ingestion --timeout=5m

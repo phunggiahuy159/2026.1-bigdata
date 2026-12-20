@@ -141,9 +141,3 @@ def test_pin_on_maintenance_selects_batch_node_inside_template():
     assert app["kind"] == "ScheduledSparkApplication"
     assert app["spec"]["template"]["nodeSelector"] == {"bigd.role/batch": "true"}
     assert "nodeSelector" not in app["spec"]
-
-
-def test_pin_on_collector_selects_serving_node():
-    docs = _rendered("deploy-collector", "NODE_PIN=on")
-    dep = next(d for d in docs if d["kind"] == "Deployment")
-    assert dep["spec"]["template"]["spec"]["nodeSelector"] == {"bigd.role/serving": "true"}

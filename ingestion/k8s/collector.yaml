@@ -29,6 +29,22 @@ spec:
         prometheus.io/port: "9100"
         prometheus.io/path: /metrics
     spec:
+      # Ưu tiên (không bắt buộc) cùng node với certstream-server: khỏi kéo cả luồng chứng chỉ qua mạng giữa
+      # các site (tối 19/12 collector ở VM xa qua relay khoảng 25 KiB/s làm ct.raw tụt từ 602 xuống 48
+      # bản ghi/giây). Dùng preferred để pod vẫn chạy được ở node khác khi node kia chết.
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {app: certstream-server}
+      # Chuyển node nhanh khi VM chết: mặc định K8s chờ 300 giây trước khi đuổi pod khỏi node not-ready
+      # hoặc unreachable; 30 giây ở đây (ghi đè hai toleration tự thêm) để Deployment tạo pod mới ở node khác.
+      tolerations:
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
       containers:
         - name: collector
           image: bigd/collector:dev  # make deploy-collector thay bằng tag thật
