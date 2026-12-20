@@ -131,7 +131,19 @@ defect of the job. Compared with the single-node run of 12 December (Table~\ref{
 and each task lasted 6--7 minutes, so the step is bound by the Python UDF running on a single core; the CPU
 of the VM host is also weaker than that of the server used on 12 December. One remedy is
 \texttt{SPARK\_EXECUTORS} greater than one, spreading executors over several VMs. The variable exists in the
-Makefile, but we have \emph{not measured} it, so we give no speed-up.
+Makefile, but we have \emph{not measured} it, so we give no speed-up. Figure~\ref{fig:batch-times} sets the
+three steps that ran on both clusters side by side.
+
+\begin{figure}[tb]
+\centering
+\input{figures/chart-batch}
+\caption{Batch step durations on the single-node kind cluster (Table~\ref{tab:batch-cluster}) and on the
+three-VM cluster (Table~\ref{tab:batch-vm}), one run each. Each bar carries its time, and the factor is the
+three-VM time divided by the single-node time: all three steps take about five times longer on the VMs for
+similar row counts. \texttt{batch\_silver} is left out because the two runs read different spans of bronze
+(three slices of 6 to 18 minutes against one day), and \texttt{batch\_ml score} because it failed on the
+VMs.}\label{fig:batch-times}
+\end{figure}
 
 \paragraph{Spark optimisation benchmark.}
 \path{jobs/batch_maintenance/benchmark.py} compares four techniques on synthetic data (3\,million
