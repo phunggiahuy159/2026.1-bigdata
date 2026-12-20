@@ -1,6 +1,6 @@
 # Số đo batch layer (P4)
 
-Hai phần: (A) chạy trên cụm kind `bigd` ngày 12/12/2026 với RAM nhỏ, (B) benchmark kỹ thuật tối ưu Spark trên dữ liệu tổng hợp, chạy cục bộ để không chiếm RAM của cụm. Domain trong tài liệu này luôn viết dạng vô hiệu hoá; không domain nào bị mở hay truy cập.
+Ba phần: (A) chạy trên cụm kind `bigd` ngày 12/12/2026 với RAM nhỏ, (A2) chạy trên cụm 3 VM ngày 19/12/2026, (B) benchmark kỹ thuật tối ưu Spark trên dữ liệu tổng hợp, chạy cục bộ để không chiếm RAM của cụm. Domain trong tài liệu này luôn viết dạng vô hiệu hoá; không domain nào bị mở hay truy cập.
 
 ## A. Chạy trên cụm (12/12/2026, bronze thật từ 06:06 đến khoảng 06:36 UTC)
 
@@ -31,6 +31,22 @@ Ghi chú về pivot: từ nhánh `p4/gold-pivot`, `brand_pivot` chạy trong gol
 | 0de9dbbbe6b03657 | 39 | lazada | tok:lazada\|Let's Encrypt\|2026-12-12 | hxxps://lazada-gov-se[.]com[.]ph, hxxps://lazada-ro[.]com[.]ph |
 
 Nhận xét trung thực: chiến dịch `lazada` trông thật (cùng mẫu tên, cùng đuôi `.com.ph`). Hai chiến dịch đầu phần lớn là trùng khớp nhầm của bộ so khớp thương hiệu với từ khoá ngắn (`namabank`, `timo` nằm trong tên không liên quan như `behnamaboutalebi`, `baltimoretitle`); đây là độ nhiễu của `scamradar_core.match_brand` (P3), cần siết ở đó chứ không phải ở đồ thị. Nguồn `token` chỉ là phương án tạm.
+
+## A2. Chạy trên cụm 3 VM (19/12/2026, một lần chạy)
+
+Cụm k3s 3 VM với `PROFILE=lite`, buổi tối 19/12/2026 khi VM serving ở site khác (nối qua relay Tailscale). `stream_detect` được tạm dừng trước để nhường RAM của VM batch. Mỗi job là một SparkApplication chạy một lần cho ngày 2026-12-19: driver 1g và đúng 1 executor 1g, 1 core, cả hai trên VM batch. Đây là **một lần chạy**, không phải trung vị; RAM `available` không được ghi lại.
+
+| Job | Phạm vi | Thời gian | Kết quả | RAM `available` thấp nhất |
+| --- | --- | --- | --- | --- |
+| batch_silver | ngày 2026-12-19 | 905 giây | 591.132 dòng `silver.cert_domains` (bronze khác phần A, xem ghi chú) | không ghi |
+| batch_features | ngày 2026-12-19 | 1.816 giây | 281.868 dòng `silver.domain_features` | không ghi |
+| batch_gold | ngày 2026-12-19 | 345 giây | `gold.domain_history` 281.868 dòng, `gold.brand_daily` 75 dòng, `gold.vn_daily` 7 dòng | không ghi |
+| batch_graph | ngày 2026-12-19, nguồn `token` | 548 giây | 766 cạnh sau bước chuẩn bị, 72 dòng `gold.campaigns` | không ghi |
+| batch_ml score | ngày 2026-12-19 | lỗi sau 2.313 giây | executor không tới được MongoDB trên VM serving ở site khác (`pymongo` `ServerSelectionTimeoutError`, *No route to host*): lỗi mạng lúc đó, không phải lỗi của job | không ghi |
+
+Ghi chú:
+- Bronze của lần này do `stream_bronze` ghi ngay trước đó. Manifest ghim driver `stream_bronze` vào VM serving (`PIN_STREAM` trong Makefile); lần này driver được đổi lúc deploy sang VM batch, driver và executor chạy khoảng 25 micro-batch (20.000 offset mỗi batch, trigger 60 giây), warehouse còn 63 MiB. Vì bronze khác ba lát cắt của phần A nên **không so sánh** thời gian `batch_silver` giữa hai phần.
+- `batch_features`, `batch_gold`, `batch_graph` chậm khoảng 5 lần so với phần A (353, 71, 116 giây) với số dòng tương đương. Trong lúc chạy `batch_features`, executor ở 100% CPU với task 6–7 phút: bước này bị giới hạn bởi UDF Python trên một core, và CPU máy chủ của VM yếu hơn server. Chưa đo với nhiều executor (`SPARK_EXECUTORS`), nên không có số tăng tốc.
 
 ## B. Benchmark kỹ thuật tối ưu Spark (dữ liệu tổng hợp, chạy cục bộ)
 

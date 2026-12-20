@@ -528,7 +528,7 @@ Mất cả laptop chứa VM1 và VM3 vẫn mất 2/3 broker như đã ghi ở ph
 
 ## Bản rút gọn (`PROFILE=lite`, `VM_PROFILE=lite`) cho VM 4 và 5 GB
 
-Cụm thật có VM lưu trữ 5 GB và 4 CPU, VM batch 5 GB và 4 CPU, VM streaming + serving **4 GB và 2 CPU** (chỗ chật nhất); mỗi VM có swap 4 GB. Sau hệ điều hành và k3s, một VM 4 GB còn khoảng 2,8 GB cho pod.
+Cụm thật có VM lưu trữ 5 GB và 4 CPU, VM batch 5 GB và 4 CPU, VM streaming + serving **4 GB và 4 CPU** (chật nhất về RAM; lúc đo chiều 19/12/2026 VM này chỉ có 2 CPU, tối 19/12 được nâng lên 4 CPU sau khi tắt Hyper-V trên laptop của nó); mỗi VM có swap 4 GB. Sau hệ điều hành và k3s, một VM 4 GB còn khoảng 2,8 GB cho pod.
 `PROFILE=lite` chồng lên `demo` (mọi chỗ của demo vẫn áp, thêm cấu hình bên dưới); `default` và `demo` ra lệnh y như cũ (test so `make -n`). `make vm-deploy VM_PROFILE=lite` dùng `PROFILE=lite STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent SPARK_EXECUTORS=1 STREAM_EXECUTORS=3` (`VM_LITE_STREAM_EXECUTORS`)
 và không cài Airflow hay Grafana (không nằm trong `vm-deploy`). Mặc định `VM_PROFILE=full` giữ bản đầy đủ ở trên.
 
