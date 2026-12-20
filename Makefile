@@ -34,7 +34,12 @@ MINIO_REPLICAS ?= 3
 MINIO_DIST := $(filter distributed,$(MINIO_MODE))
 HELM_MINIO_EXTRA = $(call PROFILE_VALUES,minio) $(if $(LOCAL_PATH),--set persistence.storageClass=local-path --set persistence.volumeName=null) $(if $(PINNED),-f deploy/pin/minio$(if $(MINIO_DIST),-distributed).yaml) $(if $(MINIO_DIST),-f deploy/minio/distributed.yaml --set replicas=$(MINIO_REPLICAS))
 HELM_CATALOG_EXTRA = $(call PROFILE_VALUES,iceberg-catalog) $(if $(PINNED),-f deploy/pin/iceberg-catalog.yaml)
-HELM_MONGO_EXTRA = $(call PROFILE_VALUES,mongodb) $(if $(PINNED),-f deploy/pin/mongodb.yaml)
+# MONGO_MODE=replicaset: replica set PSA (primary + secondary + arbiter, mỗi pod một node), mặc định standalone 1 node như cũ.
+# Cần STORAGE=local-path; NODE_PIN=on ghim theo nhãn bigd.role/mongo (make vm-label MONGO_MODE=replicaset). Xem docs/deploy/multinode.md.
+MONGO_MODE ?= standalone
+MONGO_RS := $(filter replicaset,$(MONGO_MODE))
+MONGO_ENV = $(if $(MONGO_RS),MONGO_MODE=replicaset )
+HELM_MONGO_EXTRA = $(call PROFILE_VALUES,mongodb) $(if $(PINNED),-f deploy/pin/mongodb$(if $(MONGO_RS),-replicaset).yaml)$(if $(MONGO_RS), -f deploy/mongodb/replicaset.yaml)
 HELM_REDIS_EXTRA = $(call PROFILE_VALUES,redis) $(if $(PINNED),-f deploy/pin/redis.yaml)
 # affinity ghi trên một dòng (flow YAML) để chèn bằng sed; PodTemplate của Strimzi không có nodeSelector
 AFFINITY = {nodeAffinity: {requiredDuringSchedulingIgnoredDuringExecution: {nodeSelectorTerms: [{matchExpressions: [{key: bigd.role/$(1), operator: Exists}]}]}}}
@@ -140,12 +145,12 @@ VM_MINIO_VMS ?= 1 2 3
 # lite: executor stream-detect x 1 core, anti-affinity preferred, cả VM serving và VM batch mang nhãn stream-exec.
 # MinIO distributed thêm một pod mỗi VM nên còn 2 executor (mỗi VM một); MinIO standalone giữ 3 (2 ở VM batch, 1 ở VM serving).
 VM_LITE_STREAM_EXECUTORS ?= $(if $(VM_MINIO_DIST),2,3)
-VM_MAKE = KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) PROFILE=$(if $(VM_LITE),lite,demo) STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent$(if $(VM_MINIO_DIST), MINIO_MODE=distributed MINIO_REPLICAS=$(words $(VM_MINIO_VMS))) SPARK_EXECUTORS=$(if $(VM_LITE),1,2) STREAM_EXECUTORS=$(if $(VM_LITE),$(VM_LITE_STREAM_EXECUTORS),2)
+VM_MAKE = KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) PROFILE=$(if $(VM_LITE),lite,demo) STORAGE=local-path KAFKA_REPLICAS=3 NODE_PIN=on PULL_POLICY=IfNotPresent$(if $(VM_MINIO_DIST), MINIO_MODE=distributed MINIO_REPLICAS=$(words $(VM_MINIO_VMS))) SPARK_EXECUTORS=$(if $(VM_LITE),1,2) STREAM_EXECUTORS=$(if $(VM_LITE),$(VM_LITE_STREAM_EXECUTORS),2)$(if $(MONGO_RS), MONGO_MODE=replicaset)
 # Bố cục nhãn: VM1 storage+kafka; VM2 streaming+serving+batch+kafka; VM3 batch+streaming+kafka
 # lite: VM2 streaming+serving+kafka (2 CPU, không batch); VM3 batch+streaming+stream-exec+kafka (executor stream-detect và batch)
-VM_ROLES_1 := storage kafka
-VM_ROLES_2 = $(if $(VM_LITE),streaming serving stream-exec kafka,streaming serving batch kafka)
-VM_ROLES_3 = $(if $(VM_LITE),batch streaming stream-exec kafka,batch streaming kafka)
+VM_ROLES_1 = storage kafka$(if $(MONGO_RS), mongo)
+VM_ROLES_2 = $(if $(VM_LITE),streaming serving stream-exec kafka,streaming serving batch kafka)$(if $(MONGO_RS), mongo)
+VM_ROLES_3 = $(if $(VM_LITE),batch streaming stream-exec kafka,batch streaming kafka)$(if $(MONGO_RS), mongo)
 vm_labels = $(addprefix bigd.role/,$(addsuffix =true,$(1)))
 # nhãn minio của VM thứ $(1) khi MinIO distributed: gắn nếu nằm trong VM_MINIO_VMS, ngược lại gỡ
 vm_minio_label = $(if $(VM_MINIO_DIST),$(if $(filter $(1),$(VM_MINIO_VMS)), bigd.role/minio=true, bigd.role/minio-))
@@ -222,7 +227,7 @@ storage-dirs:
 		$(BIGD_DATA)/mongodb $(BIGD_DATA)/redis
 
 secrets:
-	bash deploy/scripts/create-secrets.sh
+	$(MONGO_ENV)bash deploy/scripts/create-secrets.sh
 
 deploy-storage: storage-dirs
 	kubectl apply -f deploy/namespaces.yaml
@@ -251,9 +256,13 @@ deploy-topics:
 	kubectl wait kafkatopic/ct.raw kafkatopic/ct.dlq kafkatopic/ct.scored kafkatopic/alerts.v1 -n kafka \
 		--for=condition=Ready --timeout=2m
 
-deploy-mongo:
+deploy-mongo: $(if $(MONGO_RS),mongo-rs-check)
 	helm upgrade --install mongodb groundhog2k/mongodb --version $(MONGODB_VERSION) -n data \
 		-f deploy/mongodb/values.yaml $(HELM_MONGO_EXTRA) --wait --timeout 5m
+
+# Replica set dùng PVC động theo pod, không dùng PV hostPath tĩnh của bigd-data
+mongo-rs-check:
+	@test -n "$(LOCAL_PATH)" || { echo "MONGO_MODE=replicaset cần STORAGE=local-path"; exit 1; }
 
 deploy-redis:
 	helm upgrade --install redis groundhog2k/redis --version $(REDIS_VERSION) -n data \
@@ -280,7 +289,7 @@ smoke-spark:
 
 # Secret stream-detect (namespace spark): chép từ Secret của MongoDB và Redis ở namespace data
 secrets-stream-detect:
-	deploy/scripts/stream-detect-secret.sh
+	$(MONGO_ENV)deploy/scripts/stream-detect-secret.sh
 
 deploy-stream-detect:
 	kubectl delete sparkapplication stream-detect -n spark --ignore-not-found
@@ -416,7 +425,7 @@ vm-label:
 	n1=$$(ssh $(VM1_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n1" --overwrite $(call vm_labels,$(VM_ROLES_1))$(call vm_minio_label,1)
 	n2=$$(ssh $(VM2_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n2" --overwrite $(call vm_labels,$(VM_ROLES_2))$(if $(VM_LITE), bigd.role/batch-)$(call vm_minio_label,2)
 	n3=$$(ssh $(VM3_SSH) hostname | tr 'A-Z' 'a-z') && KUBECONFIG=$(VM_KUBECONFIG) kubectl label node "$$n3" --overwrite $(call vm_labels,$(VM_ROLES_3))$(call vm_minio_label,3)
-	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka$(if $(VM_LITE),$(COMMA)bigd.role/stream-exec)$(if $(VM_MINIO_DIST),$(COMMA)bigd.role/minio)
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka$(if $(VM_LITE),$(COMMA)bigd.role/stream-exec)$(if $(VM_MINIO_DIST),$(COMMA)bigd.role/minio)$(if $(MONGO_RS),$(COMMA)bigd.role/mongo)
 
 # Image Spark chỉ cần ở VM2 và VM3 (chạy driver và executor), collector và serving ở VM2 (nhãn serving).
 # Đẩy trực tiếp từ máy này, nén gzip, bỏ qua nếu VM đã có (VM_LOAD_FORCE=--force để ghi đè). Chạy build-spark,
@@ -443,13 +452,13 @@ vm-deploy:
 	@test -f "$(MODEL_TAR)" || { echo "không thấy $(MODEL_TAR): make -f jobs/batch_ml/Makefile model-export (trên cụm bigd, chỉ đọc)"; exit 1; }
 	$(VM_MAKE) deploy-core deploy-spark-operator secrets-stream-detect deploy-stream-detect \
 		deploy-certstream-server deploy-collector
-	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f serving/Makefile deploy-serving NODE_PIN=on PULL_POLICY=IfNotPresent REGISTRY= SERVING_TAG=$(SERVING_TAG)
+	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f serving/Makefile deploy-serving NODE_PIN=on PULL_POLICY=IfNotPresent REGISTRY= SERVING_TAG=$(SERVING_TAG)$(if $(MONGO_RS), MONGO_MODE=replicaset)
 	KUBECONFIG=$(VM_KUBECONFIG) kubectl patch svc serving -n serving -p '{"spec":{"type":"NodePort","ports":[{"name":"http","port":8501,"nodePort":$(or $(SERVING_NODEPORT),30851)}]}}'
 	KUBECONFIG=$(VM_KUBECONFIG) $(MAKE) -f jobs/batch_ml/Makefile model-import MODEL_TAR=$(MODEL_TAR)
 	$(MAKE) vm-stream-clean
 
 vm-status:
-	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka$(if $(VM_LITE),$(COMMA)bigd.role/stream-exec)$(if $(VM_MINIO_DIST),$(COMMA)bigd.role/minio)
+	KUBECONFIG=$(VM_KUBECONFIG) kubectl get nodes -L bigd.role/storage,bigd.role/streaming,bigd.role/serving,bigd.role/batch,bigd.role/kafka$(if $(VM_LITE),$(COMMA)bigd.role/stream-exec)$(if $(VM_MINIO_DIST),$(COMMA)bigd.role/minio)$(if $(MONGO_RS),$(COMMA)bigd.role/mongo)
 	KUBECONFIG=$(VM_KUBECONFIG) kubectl get pods -A -o wide
 	@# chỉ báo, không xoá: vm-status là lệnh đọc, người vận hành tự chạy vm-stream-clean
 	KUBECONFIG=$(VM_KUBECONFIG) deploy/k3s/stream-clean.sh --dry-run

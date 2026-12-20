@@ -1,0 +1,18 @@
+# NODE_PIN=on và MONGO_MODE=replicaset: cả 3 pod chỉ chạy trên node mang nhãn bigd.role/mongo=true
+# (make vm-label MONGO_MODE=replicaset gắn cho cả 3 VM). Thay cho deploy/pin/mongodb.yaml (nhãn serving).
+# Arbiter ở VM serving (VM tight nhất về RAM, arbiter không giữ dữ liệu); hai node dữ liệu tránh node serving để
+# scheduler không đặt chúng lên VM đó trước rồi arbiter hết chỗ (nodeAffinity gộp với podAntiAffinity trong replicaset.yaml).
+nodeSelector:
+  bigd.role/mongo: "true"
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: bigd.role/serving
+              operator: DoesNotExist
+replicaSet:
+  arbiter:
+    nodeSelector:
+      bigd.role/mongo: "true"
+      bigd.role/serving: "true"

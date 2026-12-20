@@ -496,3 +496,45 @@ def test_lite_minio_distributed_fits_vm_serving_and_batch():
     executor = vms["VM3"]["stream-detect executor"][2]
     assert 4864 + 256 > 4900
     assert sum(p[2] for p in vms["VM3"].values()) == 4864 + 256 - executor
+
+
+# --- MONGO_MODE=replicaset (PSA): tách riêng ở cuối file để dễ gộp với thay đổi ngân sách khác ---
+def test_lite_replicaset_psa_with_minio_distributed_fits_each_vm():
+    """Lite mặc định có MinIO distributed; replica set: arbiter ở VM2, node dữ liệu ở VM1 và VM3."""
+    vms = _per_vm()
+    base = {vm: sum(p[2] for p in pods.values()) for vm, pods in vms.items()}
+    cpu = {vm: sum(p[0] for p in pods.values()) for vm, pods in vms.items()}
+    demo, lite = "deploy/profile/demo/", "deploy/profile/lite/"
+    data = vms["VM2"]["mongodb"]  # 1 node ở VM2; secondary dùng cùng StatefulSet nên cùng resources
+    assert data == _res(
+        _values("deploy/mongodb/values.yaml", demo + "mongodb.yaml", lite + "mongodb.yaml")[
+            "resources"
+        ]
+    )
+    arb = _values("deploy/mongodb/replicaset.yaml")["replicaSet"]["arbiter"]["resources"]
+    arbiter = (
+        _cpu(arb["requests"]["cpu"]),
+        _cpu(arb["limits"]["cpu"]),
+        _mem(arb["requests"]["memory"]),
+        _mem(arb["limits"]["memory"]),
+    )
+    assert data[3] == 768  # secondary cùng limit với primary
+    assert arbiter[2] <= arbiter[3] <= 256
+    # VM2 mất mongod 1 node, nhận arbiter; VM1 và VM3 mỗi VM một node dữ liệu
+    rs = {
+        "VM1": base["VM1"] + data[2],
+        "VM2": base["VM2"] - data[2] + arbiter[2],
+        "VM3": base["VM3"] + data[2],
+    }
+    assert rs == {"VM1": 3008, "VM2": 4480, "VM3": 3456}, rs
+    assert all(v <= 4900 for v in rs.values()), rs
+    # dù scheduler đặt khác (không ghim), mỗi VM vẫn vừa trần khi nhận một pod bất kỳ
+    worst = {vm: base[vm] + max(data[2], arbiter[2]) for vm in ("VM1", "VM3")}
+    assert all(v <= 4900 for v in worst.values()), worst
+    assert base["VM2"] <= 4900  # đã gồm một mongod
+    rs_cpu = {
+        "VM1": cpu["VM1"] + data[0],
+        "VM2": cpu["VM2"] - data[0] + arbiter[0],
+        "VM3": cpu["VM3"] + data[0],
+    }
+    assert rs_cpu["VM2"] <= 1300 and rs_cpu["VM1"] <= 2000 and rs_cpu["VM3"] <= 2000, rs_cpu
