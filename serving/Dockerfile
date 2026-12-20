@@ -3,7 +3,7 @@
 FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-RUN pip install --no-cache-dir "streamlit==1.66.1" "pymongo==4.18.3" \
+RUN pip install --no-cache-dir "streamlit==1.66.1" "pymongo==4.18.3" "redis==5.3.1" \
     && useradd --uid 10002 --no-create-home serving
 WORKDIR /app
 COPY serving/__init__.py serving/__init__.py

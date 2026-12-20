@@ -1,5 +1,5 @@
 # make -f serving/Makefile deploy-serving (kubectl apply, thay image theo SERVING_TAG).
-# Chỉ đọc MongoDB bằng user scamradar_app; MONGODB_URI lấy từ Secret `serving` do
+# Chỉ đọc MongoDB bằng user scamradar_app (và Redis, số liệu live); MONGODB_URI, REDIS_URL lấy từ Secret `serving` do
 # serving/scripts/serving-secret.sh tạo (Secret ở namespace data không mount được sang đây).
 apiVersion: v1
 kind: Namespace
@@ -35,6 +35,12 @@ spec:
                 secretKeyRef:
                   name: serving
                   key: MONGODB_URI
+            - name: REDIS_URL  # tuỳ chọn: thiếu thì trang chỉ ẩn phần live
+              valueFrom:
+                secretKeyRef:
+                  name: serving
+                  key: REDIS_URL
+                  optional: true
           ports:
             - name: http
               containerPort: 8501
