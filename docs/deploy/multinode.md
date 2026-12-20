@@ -395,7 +395,7 @@ Trước khi có batch (18:11): 1,78 / 3,27 / 3,49 GiB. Working set lớn nhất
 
 ## Danh sách kiểm tra cho lần chạy thử cuối
 
-Theo `docs/report/demo-script.md` (P5). Chạy khi người vận hành cho phép; mọi lệnh có `KUBECONFIG=~/bigd/kube/config-mn` ngay trước, không đụng cụm `bigd`.
+Theo `docs/deploy/demo-script.md` (P5). Chạy khi người vận hành cho phép; mọi lệnh có `KUBECONFIG=~/bigd/kube/config-mn` ngay trước, không đụng cụm `bigd`.
 
 1. [ ] `make mn-up`, build 3 image (`build-spark`, `build-collector`, `make -f serving/Makefile build-serving`), `make mn-load`, `make mn-deploy`; `serving` rollout xong, Secret `serving` có (`kubectl get secret serving -n serving`, không in giá trị).
 2. [ ] `make mn-status`: pod đúng node (Kafka, MinIO, Lakekeeper, PostgreSQL ở `storage`; MongoDB, Redis, collector, `stream-detect`, `serving` ở `streaming/serving`; job batch và driver DAG ở `batch`).
@@ -518,7 +518,7 @@ Vì vậy nên cấp VM2 và VM3 mỗi VM từ 8 GB, VM1 từ 4 GB; với laptop
 2. [ ] `stream-detect` `RUNNING`, hai executor ở hai VM khác nhau (`kubectl get pods -n spark -o wide`), `collect-on` đã chạy, MongoDB `scamradar.alerts` tăng.
 3. [ ] ISR của `ct.raw` đủ 3 (lệnh ở mục Kafka phân tán); `serving` sẵn sàng, port-forward `8501` trả HTTP 200.
 4. [ ] Trang **Feed cảnh báo** có cảnh báo mới; **Gộp điểm speed và batch** có cột batch (nhờ `model-import` và một lần `batch_ml score`, xem mục mô hình cho cụm sạch).
-5. [ ] Chuẩn bị trước: image đã `vm-load` (không đẩy image giữa buổi demo), `docs/report/demo-script.md` mở sẵn, biết ai tắt VM3.
+5. [ ] Chuẩn bị trước: image đã `vm-load` (không đẩy image giữa buổi demo), `docs/deploy/demo-script.md` mở sẵn, biết ai tắt VM3.
 6. [ ] Sau demo: `collect-off`, kiểm không còn Pending, ghi lại RAM mỗi VM (`free -m`) nếu cần cho báo cáo.
 
 **Kịch bản tắt VM3 trên cụm này.** Làm theo mục "Kịch bản demo chịu lỗi" ở phần Kafka phân tán (ISR của `ct.raw` từ 3 xuống 2, collector vẫn ghi, bật lại thì về 3). Riêng ở bố cục này, VM3 còn một executor `stream-detect`: Spark xin executor thay thế và nó lên VM2 khi còn RAM (affinity chỉ là ưu tiên), nên job chậm đi chứ không dừng.
