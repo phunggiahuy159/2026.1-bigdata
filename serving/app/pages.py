@@ -1,5 +1,6 @@
 import streamlit as st
 
+from serving.app import live
 from serving.app.data import Repository, get_repository
 from serving.app.views import (
     alert_detail,
@@ -9,6 +10,8 @@ from serving.app.views import (
     domain_detail,
     domain_options,
     feed_rows,
+    live_brand_rows,
+    live_top_rows,
     merge_rows,
     vn_rows,
 )
@@ -46,6 +49,27 @@ def feed_page() -> None:
     rows = feed_rows(alerts)
     st.metric("Số cảnh báo", len(rows))
     st.dataframe(rows, hide_index=True, width="stretch")
+    live_section(brands)
+
+
+def live_section(brands: list[str]) -> None:
+    """Số liệu live 1 giờ qua từ Redis; lỗi hay thiếu cấu hình chỉ hiện một dòng mờ."""
+    if not live.live_enabled():
+        return
+    try:
+        top = live.top_suspicious(10)
+        counts = live.brand_counts(brands) if top else None
+        top_rows = live_top_rows(top)
+        brand_rows = live_brand_rows(counts or {})
+    except Exception:  # noqa: BLE001 - phần live không bao giờ làm hỏng trang
+        top_rows, brand_rows = [], []
+    st.subheader("Live, 1 giờ qua (Redis)")
+    if not top_rows:
+        st.caption("Số liệu live chưa có.")
+        return
+    st.dataframe(top_rows, hide_index=True, width="stretch")
+    if brand_rows:
+        st.dataframe(brand_rows, hide_index=True, width="stretch")
 
 
 def alert_page() -> None:

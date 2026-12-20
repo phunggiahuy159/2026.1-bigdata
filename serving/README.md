@@ -32,6 +32,10 @@ Tạo index theo contract (chạy lại được): `MONGODB_URI=... uv run pytho
 - **Chi tiết domain**: điểm hiệu lực (batch ghi đè speed khi có), lý do, enrichment, chiến dịch.
 - **Domain .vn**: domain `.vn` nghi vấn theo điểm.
 
+## Số liệu live (Redis)
+
+Cuối trang Feed có mục "Live, 1 giờ qua (Redis)": top 10 domain từ `top:suspicious:1h` (đã vô hiệu hoá) và số chứng chỉ 60 phút qua theo thương hiệu (`MGET` `cnt:{brand}:{phút}`, khoá thiếu là 0), theo `contracts/redis`. `app/live.py` đọc từ biến môi trường `REDIS_URL` (Secret `serving`, khoá tuỳ chọn, timeout socket 1 giây); thiếu biến, Redis lỗi, hoặc chạy chế độ dữ liệu mẫu thì không chạm Redis và trang chỉ hiện một dòng mờ (hoặc không hiện gì). Secret `serving` đã tồn tại không được ghi đè: xoá `kubectl delete secret serving -n serving` rồi chạy lại `serving-secret` để có `REDIS_URL`.
+
 ## Quy ước hiển thị
 
 Mọi domain đi qua `app/defang.py` trước khi hiển thị: `hxxps://abc[.]com`. Trang chỉ nhận dữ liệu từ
@@ -43,6 +47,7 @@ Mọi domain đi qua `app/defang.py` trước khi hiển thị: `hxxps://abc[.]c
 | --- | --- |
 | `app/defang.py` | vô hiệu hoá domain và URL |
 | `app/data.py` | `Repository` (hiện là `SampleRepository`), điểm hiệu lực, hàm tiện ích |
+| `app/live.py` | đọc Redis live (top domain, đếm theo thương hiệu), lỗi thì trả rỗng |
 | `app/views.py` | dựng dữ liệu hiển thị cho từng trang |
 | `app/pages.py`, `app/main.py` | các trang Streamlit và điểm vào |
 | `app/mongo_indexes.py` | tạo index theo `contracts/mongodb/indexes.json` |

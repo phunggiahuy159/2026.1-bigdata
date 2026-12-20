@@ -168,3 +168,14 @@ def campaign_detail(c: Doc) -> dict:
         "hub_node": defang_value(c["hub_node"]) if c.get("hub_node") else None,
         "hub_rank": c.get("hub_rank"),
     }
+
+
+def live_top_rows(top: list[tuple[str, int]]) -> list[dict]:
+    """Bảng top domain nghi vấn trong 1 giờ (Redis), domain đã vô hiệu hoá."""
+    return [{"Domain": display_domain(domain), "Điểm": score} for domain, score in top]
+
+
+def live_brand_rows(counts: dict[str, int]) -> list[dict]:
+    """Số chứng chỉ khớp thương hiệu trong 60 phút qua, bỏ thương hiệu 0, nhiều nhất trước."""
+    rows = [{"Thương hiệu": b, "Chứng chỉ (60 phút)": n} for b, n in counts.items() if n > 0]
+    return sorted(rows, key=lambda r: (-r["Chứng chỉ (60 phút)"], r["Thương hiệu"]))
