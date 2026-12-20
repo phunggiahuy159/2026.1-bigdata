@@ -166,7 +166,20 @@ Kafka runs as three Strimzi brokers with rack awareness (one per VM), replicatio
 \texttt{PROFILE=lite} lowers every request so that one VM fits in about 4.9~GB (Table~\ref{tab:vmbudget});
 the figures are requests computed from the manifests and checked by \path{tests/deploy/test_lite.py}. There
 is no image registry: \texttt{make vm-load} runs \texttt{docker save | gzip | ssh | k3s ctr import} for each
-image, sends only the layers that changed, and limits the transfer rate.
+image, sends only the layers that changed, and limits the transfer rate. Figure~\ref{fig:topology} shows
+which pods run on which VM.
+
+\begin{figure}[tb]
+\centering
+\input{figures/topology}
+\caption{Deployment topology of the three-VM k3s cluster with \texttt{PROFILE=lite} and MinIO standalone, the
+layout of Table~\ref{tab:vmbudget}. Node labels (\protect\path{bigd.role/*}) and node selectors fix each pod
+to a VM, and every VM runs one of the three Kafka brokers (replication factor 3, \texttt{min.insync.replicas}
+2). The collector and \texttt{certstream-server} use soft placement and normally run together on the
+storage VM. Configured but not yet run: MinIO distributed mode, the default of \texttt{make vm-deploy
+VM\_PROFILE=lite} (one MinIO pod and one \texttt{stream\_detect} executor per VM), and the MongoDB replica
+set (data members on the storage and batch VMs, arbiter on the serving VM).}\label{fig:topology}
+\end{figure}
 
 \begin{table}[H]
 \centering\small
