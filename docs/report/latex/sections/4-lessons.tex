@@ -1,3 +1,19 @@
+The eleven lessons below follow the template of the course: Problem Description, Approaches Tried,
+Final Solution and Key Takeaways. Each starts from an incident or a design decision in this project, and its
+numbers come from the benchmark files cited in Section~\ref{sec:implementation}. Read together, they point
+to three implications for running a big data pipeline on small, shared hardware.
+
+First, memory limits caused most incidents. Executors, drivers and the Spark Operator controller were killed
+with exit 137 until their memory settings were sized from measurements (Lessons 2, 3, 5, 6, 7, 8
+and~11). Second, replays and re-runs are normal operation, so every write path has to be idempotent, and the
+idempotency logic has to be tested in the case where it would lose data silently (Lessons 2, 3, 4 and~11).
+Third, a configuration that renders and passes unit tests is not a measured result. The distributed MinIO and
+the MongoDB replica set are configured but not yet run on a cluster, the soft pod placement has no measured
+failover time, and the figures after scoring once (\#84) and adding executors (\#85) are still missing (Lessons 8 and~11,
+Section~\ref{sec:env}). The next steps follow from this: measure the three-VM pipeline after these changes,
+run the failure tests that are still missing, and replace rule labels with independent labels before
+claiming any detection accuracy (Lessons 3, 10 and~11).
+
 % Each lesson is one file under sections/lessons/ (owners: 01,11 P2; 02,04,06 P4; 03,09 P3; 05,10 P5; 07,08 P1).
 \input{sections/lessons/lesson01}
 \input{sections/lessons/lesson02}

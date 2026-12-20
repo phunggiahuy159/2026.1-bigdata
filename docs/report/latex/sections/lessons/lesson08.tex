@@ -1,8 +1,8 @@
-\lesson{8}{Scaling -- Horizontal and vertical limits (first a one-node kind cluster, later three VMs), and a RAM budget enforced by tests}
+\lesson{8}{Scaling: horizontal and vertical limits on one node and on three VMs, and a RAM budget enforced by tests}
 \begingroup\emergencystretch=3em
 
 \lessonpart{Problem Description}
-\textbf{Context and background.} The live CT feed delivers about 320 certificates per second into \path{ct.raw} (27\,559 to 77\,897 certificates in 157~s, \path{docs/benchmarks/ingestion.md}, collector table). The streaming jobs have to keep up with that rate, the batch jobs have to finish a day of data in a bounded time, and everything must fit on one server with 12 threads and 30~GB of RAM that another project also uses. ``Scaling'' on this system therefore means choosing where the single node's resources go, not adding machines.
+\textbf{Context and background.} The live CT feed delivers about 320 certificates per second into \path{ct.raw} (27,559 to 77,897 certificates in 157~s, \path{docs/benchmarks/ingestion.md}, collector table). The streaming jobs have to keep up with that rate, the batch jobs have to finish a day of data in a bounded time, and everything must fit on one server with 12 threads and 30~GB of RAM that another project also uses. On the development cluster, ``scaling'' therefore means choosing where the resources of the single node go, not adding machines.
 
 \textbf{Challenges encountered.} (1) Horizontal scaling on one node adds executors but no hardware: a second executor competes for the same cores and RAM. (2) Throughput is far below the feed: with one core, the detection job sustains about 10--30 certificates per second (\path{docs/benchmarks/streaming.md}). (3) Memory failures are the typical scaling failure here: executors killed with exit 137 when overhead was too small, the \path{stream_bronze} driver killed after 15 minutes, and the Spark Operator controller killed when two jobs were submitted together. (4) The disk is shared and was at 86--92\% full, so retention must be sized from bytes per record.
 
@@ -10,7 +10,7 @@
 
 \lessonpart{Approaches Tried}
 \textbf{Approach 1: vertical scaling of individual pods.} Give a pod more memory or lower its batch size.\\
-\emph{Trade-offs:} it works immediately and needs no code change, but every gibibyte comes out of the shared budget. The first \path{stream_bronze} executor with 1~GiB and 50\,000 offsets per batch was killed; moving to 1536~MiB heap plus 512~MiB overhead and 20\,000 offsets per batch fixed it. The batch executor needed an overhead of 1~GiB (512~MiB failed for windows of 1~h, 30, 9 and 6 minutes, \path{docs/benchmarks/batch.md}, notes of section A). The Spark Operator controller needed 1~GiB instead of 512~MiB.
+\emph{Trade-offs:} it works immediately and needs no code change, but every gibibyte comes out of the shared budget. The first \path{stream_bronze} executor with 1~GiB and 50,000 offsets per batch was killed; moving to 1536~MiB heap plus 512~MiB overhead and 20,000 offsets per batch fixed it. The batch executor needed an overhead of 1~GiB (512~MiB failed for windows of 1~h, 30, 9 and 6 minutes, \path{docs/benchmarks/batch.md}, notes of section A). The Spark Operator controller needed 1~GiB instead of 512~MiB.
 
 \textbf{Approach 2: horizontal scaling by more executors and partitions.} Kafka topics have 6 partitions for \path{ct.raw} and \path{ct.dlq} and 3 for \path{alerts.v1} so that up to six tasks can read in parallel.\\
 \emph{Trade-offs:} the partitions make parallelism possible without changing the data layout, but the broker is a single node with replication factor 1, so there is no fault tolerance, and the executors still share one CPU pool. To score 320 certificates per second at the measured 10--30 per core the job would need roughly 11 to 32 cores, which is the whole machine; we did not run this.
@@ -27,11 +27,11 @@
 \textbf{Approach 6: real horizontal scaling on three VMs.} With three VMs, executors, Kafka brokers and the serving components can sit on different machines. The measured bottleneck was one two-core executor running two streaming queries, each of which read and scored all of \path{ct.raw} again; the fix was to score once into \path{ct.scored} (\#84) and to run several executors (\#85).\\
 \emph{Trade-offs:} more hardware and a broker failure that the topic survives (replication factor 3), but the three VMs hold only about 4.9~GB each and the figures after the fix are not measured yet.
 
-\textbf{Approach 7: a second site.} On the evening of 19 December serving VM was moved to another place. Tailscale could not connect directly and used a DERP relay: ping was 1--2~s and throughput about 25~KiB/s. Three placements were tried (Table~\ref{tab:twosite}).\\
+\textbf{Approach 7: a second site.} On the evening of 19 December the serving VM was moved to another place. Tailscale could not connect directly and used a DERP relay (a relay server of Tailscale): ping was 1--2~s and throughput about 25~KiB/s. Three placements were tried (Table~\ref{tab:twosite}).\\
 \emph{Trade-offs:} the serving part (small traffic) tolerates a far site; the data path does not.
 
 \textbf{Approach 8: distributed MinIO (configured, not run).} A review pointed out that MinIO ran as one pod with one drive on one VM, so storage itself did not scale or survive the loss of that VM. We added \texttt{MINIO\_MODE=distributed} (three pods, two drives each, erasure coding, one pod per VM) with the default left at standalone.\\
-\emph{Trade-offs:} the extra pod uses RAM that the batch VM did not have (4\,864 of 4\,900~MiB requested), so the lite profile defaults to two \path{stream_detect} executors instead of three, which may cost throughput; and synchronous writes between pods make the mode unsuitable for VMs at different sites. Neither effect has been measured; the configuration has not been run on the cluster.
+\emph{Trade-offs:} the extra pod uses RAM that the batch VM did not have (4,864 of 4,900~MiB requested), so the lite profile defaults to two \path{stream_detect} executors instead of three, which may cost throughput; and synchronous writes between pods make the mode unsuitable for VMs at different sites. Neither effect has been measured; the configuration has not been run on the cluster.
 
 \lessonpart{Final Solution}
 \textbf{Solution.} Treat the node as a fixed budget: size each pod from measurements, keep the optional heavy components switchable, and trade data volume against time (collection window, short retention) instead of adding capacity that does not exist.
@@ -45,7 +45,7 @@
 \caption{Planned RAM requests per scenario against the 26~GiB budget (estimates).}\label{tab:scen}
 \begin{tabularx}{\textwidth}{@{}Xrl@{}}
 \toprule
-\textbf{Scenario} & \textbf{Requests} & \textbf{Fits?}\\
+Scenario & Requests & Fits?\\
 \midrule
 Platform of weeks 1--2, collector, two streaming jobs & 14.5 GiB & yes\\
 Whole platform, collector, two streaming jobs & 24.5 GiB & close to the limit\\
@@ -57,10 +57,10 @@ Scaling experiment (driver 2 + 3 executors $\times$ 4 GiB) & 23.9 GiB & yes, wit
 
 \begin{table}[H]
 \centering\small
-\caption{End-to-end latency of stream\_detect, test topics only (docs/benchmarks/streaming.md).}\label{tab:lat}
+\caption{End-to-end latency of \texttt{stream\_detect}, test topics only (\protect\path{docs/benchmarks/streaming.md}).}\label{tab:lat}
 \begin{tabularx}{\textwidth}{@{}lllrrr@{}}
 \toprule
-\textbf{Run} & \textbf{Rate} & \textbf{Trigger} & \textbf{p50} & \textbf{p95} & \textbf{max}\\
+Run & Rate & Trigger & p50 & p95 & max\\
 \midrule
 A & 100/s & 10 s & 66.8 s & 94.6 s & 101.5 s\\
 B & 30/s & 10 s & 17.0 s & 26.7 s & 30.4 s\\
@@ -76,23 +76,23 @@ Run A is overloaded: batches take longer than the trigger and a backlog builds. 
 \caption{Watermark against dropped late rows and state size (1.3 million certificates, local run, 5\% of rows delayed on purpose).}\label{tab:wm}
 \begin{tabularx}{\textwidth}{@{}lrrr@{}}
 \toprule
-\textbf{Watermark} & \textbf{Late rows dropped} & \textbf{State rows (max)} & \textbf{State memory (max)}\\
+Watermark & Late rows dropped & State rows (max) & State memory (max)\\
 \midrule
-1 min & 4.46\% & 214\,337 & 70.5 MB\\
-5 min & 2.17\% & 739\,055 & 230.4 MB\\
-15 min & 0.23\% & 1\,117\,870 & 304.5 MB\\
+1 min & 4.46\% & 214,337 & 70.5 MB\\
+5 min & 2.17\% & 739,055 & 230.4 MB\\
+15 min & 0.23\% & 1,117,870 & 304.5 MB\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
 \begin{table}[H]
 \centering\small
-\caption{Placement experiment with serving VM at a remote site (19 December 2026, evening; single observations).}\label{tab:twosite}
+\caption{Placement experiment with the serving VM at a remote site (19 December 2026, evening; single observations).}\label{tab:twosite}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
-\textbf{Placement} & \textbf{Observation}\\
+Placement & Observation\\
 \midrule
-Collector on serving VM, Kafka and \texttt{certstream-server} on other VMs & \path{ct.raw} fell from 602 to 48 records/s; moving the collector next to \texttt{certstream-server} recovered it (backlog drained at about 1\,977/s)\\
+Collector on serving VM, Kafka and \texttt{certstream-server} on other VMs & \path{ct.raw} fell from 602 to 48 records/s; moving the collector next to \texttt{certstream-server} recovered it (backlog drained at about 1,977/s)\\
 \path{stream_detect} driver on serving VM, executor on batch VM & Each micro-batch took several minutes; 0 alerts in 10 minutes\\
 \path{stream_bronze} with driver and executor both on batch VM & About 1 batch per minute, steady\\
 Image transfer & Sending only changed layers moved about 200 KB instead of 3 GB\\
@@ -105,7 +105,8 @@ Image transfer & Sending only changed layers moved about 200 KB instead of 3 GB\
 
 \textbf{Best practices.} Keep every limit in one file and test the total. Size retention from bytes per record, not from the clock. Report an unexplained result as unexplained (Run D) instead of adding a story. Make heavy optional components a \texttt{make} switch with a default of off.
 
-\textbf{Recommendations.} Run the planned scaling experiment (one to three executors, shuffle partitions, three to six Kafka partitions) with throughput, latency and lag measured, before promising a rate; score each certificate once rather than in two queries, which is the cheapest throughput gain identified; and if the system must follow the full feed, plan for more CPU than one shared server offers.
-\textbf{Lessons from the three-VM cluster.} The heavy data path (collector, Kafka, Spark driver, executors, storage) must sit at one site: a Spark driver far from its executors turns every micro-batch into many slow round trips. Only the serving part, which carries little traffic, belongs at a distant site. Replication factor 3 with \texttt{min.insync.replicas} 2 gave a measured failover: after the broker on serving VM was deleted, \path{ct.raw} kept growing and the in-sync replicas were complete again after 137~s. Moving an image as changed layers only reduces a 3~GB transfer to about 200~KB.
+\textbf{Recommendations.} Run the planned scaling experiment (one to three executors, shuffle partitions, three to six Kafka partitions) with throughput, latency and lag measured, before promising a rate; measure the effect of scoring each certificate once (\#84, merged), the cheapest throughput gain identified; and if the system must follow the full feed, plan for more CPU than one shared server offers.
+
+\textbf{Lessons from the three-VM cluster.} The heavy data path (collector, Kafka, Spark driver, executors, storage) must sit at one site: a Spark driver far from its executors turns every micro-batch into many slow round trips. Only the serving part, which carries little traffic, belongs at a distant site. Replication factor 3 with \texttt{min.insync.replicas} 2 gave a measured failover: after the broker on the serving VM was deleted, \path{ct.raw} kept growing and the in-sync replicas were complete again after 137~s. Moving an image as changed layers only reduces a 3~GB transfer to about 200~KB.
 
 \endgroup

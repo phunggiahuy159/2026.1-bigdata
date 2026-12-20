@@ -1,8 +1,8 @@
-\lesson{6}{Performance Optimization -- OOM on a 1\,GB executor, fair benchmarking and a sequential DAG}
+\lesson{6}{Performance Optimization: OOM on a 1\,GB executor, fair benchmarking and a sequential DAG}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The machine is shared, so batch jobs may use only a 1\,GB driver and one 1\,GB
-executor, and the group wanted measured evidence for the standard Spark optimisations: broadcast against
+executor. The group also wanted measured evidence for the standard Spark optimisations: broadcast against
 sort-merge join, bucketing, partition pruning and caching, plus a daily DAG that chains the jobs.
 
 \textbf{Challenges encountered.} (1) The silver job was \texttt{OOMKilled} (exit 137) on windows of 1 hour, 30
@@ -11,8 +11,8 @@ configuration on 3\,million rows with no shuffle written, which would have meant
 bucket''. (3) The first run of the Airflow DAG on the cluster was disturbed by the schedule, by pausing and by
 name clashes.
 
-\textbf{System impact.} Without the first fix the batch chain could not run on the cluster at all; without the
-second, the report would have contained numbers that are wrong; the third could have deleted other people's
+\textbf{System impact.} Without the first fix the batch chain could not run on the cluster at all. Without the
+second, the report would have contained wrong numbers. The third could have deleted other people's
 SparkApplications.
 
 \lessonpart{Approaches Tried}
@@ -21,8 +21,8 @@ SparkApplications.
 whole day).\\
 \emph{Trade-offs:} none; it only shortened the run.
 
-\textbf{Approach 2: read only \texttt{[h0, h1)} for an hourly slice.} Precerts written in an earlier slice are merged by
-key, so no look-back is needed. Fractional \texttt{--hours} such as \texttt{6-6.25} were added. The 6-minute
+\textbf{Approach 2: read only \texttt{[h0, h1)} for an hourly slice.} Precertificates written in an earlier slice are merged by
+key, so no look-back is needed. Fractional \texttt{-{}-hours} such as \texttt{6-6.25} were added. The 6-minute
 window then completed in some runs, but 30 minutes still failed.\\
 \emph{Trade-offs:} correct because the merge is by key; still not enough for 1\,GB.
 
@@ -64,7 +64,7 @@ was removed by hand.
 
 \begin{table}[H]
 \centering\small
-\caption{Benchmark summary (median of 3, 3\,M rows, \texttt{local[2]}, AQE off); details in \texttt{docs/benchmarks/batch.md}.}
+\caption{Benchmark summary (median of 3, 3\,M rows, \texttt{local[2]}, AQE off); details in \protect\path{docs/benchmarks/batch.md}.}
 \label{tab:l6-bench}
 \begin{tabular}{@{}llrr@{}}
 \toprule
@@ -82,7 +82,7 @@ Caching & no cache / cache & 6.83 / 0.54 & 109.9 / 0.0\\
 \textbf{Technical insights.} \emph{Resource allocation:} \texttt{OOMKilled} is the container limit (heap plus overhead), not a JVM
 \texttt{OutOfMemoryError}; for jobs with Python UDFs the overhead matters as much as the heap. We have not identified the exact
 off-heap consumer (no metrics server on the cluster), so this part is an inference from the fact that a larger overhead was
-enough. \emph{Bottlenecks:} when shrinking the data does not help, check that each slice is really small (here it read a
+enough. \emph{Bottlenecks:} when shrinking the data does not help, check that each slice is actually small (here it read a
 whole day). \emph{Query optimisation and caching:} a result that is too good or too uniform points to a measurement flaw;
 check the plan and the shuffle bytes before trusting it, because Spark reuses shuffle files and caches implicitly.
 The numbers come from synthetic data and two local cores, so the trend, not the absolute value, carries over to the cluster.

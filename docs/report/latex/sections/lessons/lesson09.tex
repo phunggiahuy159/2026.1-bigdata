@@ -1,4 +1,4 @@
-\lesson{9}{Data Quality \& Testing -- Precision regression sets and tests that assert required values}
+\lesson{9}{Data Quality \& Testing: precision regression sets and tests that assert required values}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The scoring library \path{libs/scamradar_core/} decides which certificate names become alerts, and the streaming job
@@ -28,14 +28,16 @@ threshold of 40.\\
 (names that contain a brand verbatim but are not official, which must still be flagged so a person reviews them). Tighten the matching rules, make the result deterministic, and assert required
 fields and values in the contract tests.
 
-\textbf{Implementation.} In \path{libs/scamradar_core/matching.py}: substrings are searched in the original label and in each token, not in the concatenation of tokens, so a brand no longer matches across a token
-boundary; fuzzy windows over a joined label are accepted only when the rest of the label is a scam keyword (\texttt{\_rest\_ok}); distance 2 is allowed only for names of 12 or more characters; two generic keywords were removed and one short name was
-restricted to whole-token matches in \path{data/reference/brands.yaml}. Ties between modes of the same keyword are broken by a fixed order and the index is sorted, because the winner used to depend on the iteration order of a set; we confirmed it by running
-the suite with several \texttt{PYTHONHASHSEED} values. In \path{tests/stream_detect/test_sink.py} the contract test now asserts that \texttt{alert\_ts} and \texttt{brand\_id} have the expected values. Unit tests
+\textbf{Implementation.} Three rule changes are in \path{libs/scamradar_core/matching.py}: substrings are searched in the original label and in each token, not in the concatenation of tokens, so a brand no longer matches across a token
+boundary; fuzzy windows over a joined label are accepted only when the rest of the label is a scam keyword (\texttt{\_rest\_ok}); and distance 2 is allowed only for names of 12 or more characters. In \path{data/reference/brands.yaml}, two generic keywords were removed and one short name was
+restricted to whole-token matches. Ties between modes of the same keyword are broken by a fixed order and the index is sorted, because the winner used to depend on the iteration order of a set; we confirmed it by running
+the suite with several \texttt{PYTHONHASHSEED} values. In \path{tests/stream_detect/test_sink.py} the contract test now asserts that \texttt{alert\_ts} and \texttt{brand\_id} have the expected values.
+
+Unit tests
 cover pure functions (the state function with a fake state object, the sink functions with fake MongoDB and Redis clients, the scoring library); integration tests run whole streaming queries over a file source with an \texttt{availableNow} trigger on a local
 SparkSession (\path{tests/stream_detect/test_streaming.py}); and the performance and late-data experiments of Lesson~3 are scripts in \path{jobs/stream_detect/bench/}. Spark Python workers are separate processes, so the test fixture sets \texttt{PYTHONPATH} for them.
 
-\textbf{Metrics and results.} On the 131 benign domains the fraction scoring at or above 40 went from 23 of 131 (17.6\%) before the change to 0 of 131 afterwards. The 18 brand-mention names are still flagged, and
+\textbf{Metrics and results.} On the 131 benign domains, the fraction scoring at or above 40 went from 23 of 131 (17.6\%) before the change to 0 of 131 afterwards. The 18 brand-mention names are still flagged, and
 seven typosquat or keyword-joined cases are still caught; the original 50 samples and all earlier tests still pass. After the change the repository suite had 570 tests passing under two different hash seeds.
 The corrupted alert document was found by reading a diff, not by a test; after the stronger assertion the same corruption fails the test. The \texttt{datetime.UTC} import that fails on the image's Python 3.10 was found only on the cluster, because tests run on
 Python 3.11. We did not measure the false-positive rate on live traffic, so 0\% is not a claim about production.

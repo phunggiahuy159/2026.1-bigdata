@@ -20,7 +20,7 @@
 \setlength{\headheight}{14pt}
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{IT4043E -- Group 19}
+\fancyhead[L]{IT4043E, Group 19}
 \fancyhead[R]{ScamRadar VN}
 \fancyfoot[C]{\thepage}
 \renewcommand{\headrulewidth}{0.3pt}
@@ -53,7 +53,7 @@
 {\large Hanoi University of Science and Technology\\
 School of Information and Communication Technology (SoICT)\par}
 \vspace{1.2cm}
-{\Large\bfseries IT4043E -- Big Data Storage and Processing\par}
+{\Large\bfseries IT4043E Big Data Storage and Processing\par}
 \vspace{0.4cm}
 {\large Lecturer: Tran Viet Trung\par}
 \vspace{1.8cm}
@@ -65,11 +65,11 @@ School of Information and Communication Technology (SoICT)\par}
 \toprule
 \textbf{Member} & \textbf{Role} & \textbf{Student ID}\\
 \midrule
-Phung Gia Huy & P1 -- Platform \& DevOps & \sidHuy\\
-Chu Xuan Minh & P2 -- Ingestion \& Bronze layer & \sidMinh\\
-Nguyen Dinh Truong & P3 -- Speed layer \& Detection & \sidTruong\\
-Vu Hai An & P4 -- Batch layer \& Graph & \sidAn\\
-Nguyen Binh Anh & P5 -- Labeling, ML \& Serving & \sidBinhAnh\\
+Phung Gia Huy & P1: Platform \& DevOps & \sidHuy\\
+Chu Xuan Minh & P2: Ingestion \& bronze layer & \sidMinh\\
+Nguyen Dinh Truong & P3: Speed layer \& detection & \sidTruong\\
+Vu Hai An & P4: Batch layer \& graph & \sidAn\\
+Nguyen Binh Anh & P5: Labeling, ML \& serving & \sidBinhAnh\\
 \bottomrule
 \end{tabularx}
 \vfill
@@ -80,32 +80,36 @@ Source code: \url{https://github.com/phunggiahuy159/2026.1-bigdata}\par
 
 \begin{abstract}
 \noindent
-ScamRadar VN detects phishing websites that impersonate Vietnamese brands from the public Certificate
-Transparency (CT) logs, where a certificate often appears before a fake site goes live. A self-hosted
-CertStream server delivers about 320 certificates per second into Kafka. A Lambda architecture, developed on a
-single-node Kubernetes (kind) cluster and demonstrated on a three-VM k3s cluster on two laptops, scores them with Spark Structured Streaming and recomputes features,
-campaign graphs and models in daily batch jobs over Iceberg tables on MinIO, serving results from MongoDB,
-Redis and Streamlit. Measured results: the bronze table lost and duplicated nothing across four driver kills
-(240,000 rows equal 240,000 Kafka records); a 1, 5 and 15 minute watermark drops 4.46\%, 2.17\% and 0.23\% of
-injected late records; end-to-end alert latency is p50 12 s at 10 certificates per second, short of the
-target, and one core sustains only 10--30 certificates per second; GraphFrames groups domains into 74
-campaigns. Model scores are near perfect only because the weak labels come from the same rules as the features
-(label leakage), so we claim no detection accuracy. Eleven lessons learned document the main incidents.
+Phishing sites that impersonate Vietnamese brands usually obtain a TLS certificate before they go live, and
+every such certificate appears in the public Certificate Transparency (CT) logs. The logs are therefore an
+early signal, but a hard one to use: a self-hosted CertStream server delivers about 320 certificates per
+second, the positives are a fraction of a percent, an alert is useful only within seconds, and the best
+evidence needs days of history. ScamRadar VN resolves this tension with a Lambda architecture. A speed layer
+in Spark Structured Streaming scores each new name from Kafka; daily batch jobs over Iceberg tables on MinIO
+recompute features, campaign graphs and models; MongoDB, Redis and Streamlit serve the merged result. We
+developed the system on a single-node Kubernetes (kind) cluster and demonstrated it on a k3s cluster of three
+virtual machines on two laptops. Measured results: the bronze table lost and duplicated nothing across four
+driver kills (240,000 rows equal 240,000 Kafka records); a 1, 5 and 15 minute watermark drops 4.46\%,
+2.17\% and 0.23\% of injected late records; GraphFrames groups domains into 74 campaigns. Two targets are
+missed: end-to-end alert latency is p50 12 s at 10 certificates per second, and one core sustains only
+10--30 certificates per second. Model scores are near perfect only because the weak labels come from the
+same rules as the features (label leakage), so we claim no detection accuracy. Eleven lessons learned
+document the main incidents.
 \end{abstract}
 
 \tableofcontents
 \clearpage
 
-\section{Problem Definition}
+\section{Problem Definition}\label{sec:problem-definition}
 \input{sections/1-problem-definition}
 
-\section{Architecture and Design}
+\section{Architecture and Design}\label{sec:architecture}
 \input{sections/2-architecture}
 
-\section{Implementation Details}
+\section{Implementation Details}\label{sec:implementation}
 \input{sections/3-implementation}
 
-\section{Lessons Learned}
+\section{Lessons Learned}\label{sec:lessons}
 \input{sections/4-lessons}
 
 \appendix

@@ -1,16 +1,16 @@
-\lesson{3}{Stream Processing -- Watermarks, state and output modes for a deduplicating alert stream}
+\lesson{3}{Stream Processing: watermarks, state and output modes for a deduplicating alert stream}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The speed layer must turn the certificate stream into alerts within seconds. The stream carries
-duplicates (a pre-certificate and its final certificate, and entries sent by two collectors), arrives slightly out of order, and
+duplicates (a precertificate and its final certificate, and entries sent by two collectors), arrives slightly out of order, and
 has to be reduced to one alert per registered domain unless its score rises. This needs deduplication, a per-domain state,
 a lateness policy, three kinds of output, and a way to restart without writing wrong data twice
 (\path{jobs/stream_detect/}, Section~\ref{sec:speed-pipeline}).
 
-\textbf{Challenges encountered.} Four problems showed up. (1) Spark rejects invalid combinations of operator and output mode only when
+\textbf{Challenges encountered.} Four problems showed up. (1) Spark rejects an invalid combination of operator and output mode only when
 a query starts, so the mode of each sink had to be reasoned out first. (2) The first run on the cluster lost its executor with
 \texttt{exit code 137, OOMKilled} and \texttt{MetadataFetchFailedException}; the executor had 768~MB of heap and 768~MB of overhead.
-(3) We needed to know what happens to a record that arrives after the watermark and how much the watermark delay costs in state and delay.
+(3) We needed to know what happens to a record that arrives after the watermark, and how much a longer watermark costs in state and in delay.
 (4) A batch may be replayed after a restart, so a restart must not double the effect of a write.
 
 \textbf{System impact.} A wrong mode or an unbounded state would either delay alerts or exhaust the 1~GB executor. A lost record means a missed
@@ -21,9 +21,9 @@ phishing domain; a duplicated alert wastes analyst time and, for counters, makes
 counts, but the alert rows are final facts and \texttt{update} suggests they can be revised.\\
 \emph{Trade-offs:} one mode is simple, but it hides which rows may change, which downstream consumers need to know.
 
-\textbf{Approach 2: choose the mode per sink.} \texttt{append} for alerts; for the counts, \texttt{append} would emit a window only after the
+\textbf{Approach 2: choose the mode per sink.} \texttt{append} for alerts. For the counts, \texttt{append} would emit a window only after the
 watermark has passed it, so the dashboard would lag by the watermark plus the window; \texttt{complete} rewrites every group on each batch and keeps all groups
-in state because the watermark does not clean state in this mode.\\
+in state, because the watermark does not clean state in this mode.\\
 \emph{Trade-offs:} \texttt{update} for counts is timely and cheap but needs an idempotent absolute write; \texttt{complete} is simple to consume but only
 valid for a table with a bounded number of groups.
 
@@ -44,7 +44,7 @@ per-hour table; make every sink idempotent so that a replayed batch is harmless;
 
 \textbf{Implementation.} The watermark is declared before the deduplication so that deduplication state only holds keys inside the window
 (\path{transform.py}, line 66). The state function emits an alert only for a new domain or a strictly higher score, and takes its timestamp from the
-data rather than the clock, so a replayed batch yields the same alert with the same identifier (\path{state.py}, lines 32--84). Exactly-once effect is obtained
+data rather than the clock, so a replayed batch yields the same alert with the same identifier (\path{state.py}, lines 32--84). The exactly-once effect comes
 from the combination of checkpointed offsets and idempotent sinks, not from Kafka transactions: Kafka output is at-least-once with readers deduplicating on
 \texttt{(domain, alert\_ts)}, MongoDB uses upsert on a deterministic \texttt{\_id} and a guard on \texttt{updated\_ts}, and Redis uses absolute \texttt{SET} and \texttt{ZADD GT}
 (\path{sink.py}, lines 80--139). Each query has its own checkpoint under \path{s3a://checkpoints/stream_detect/}. The partition count is part of the checkpoint, so changing it
@@ -53,9 +53,11 @@ requires deleting the checkpoint; we did this once on the cluster, removing only
 \textbf{Metrics and results.} After the fix the job ran on the cluster and, in the first minutes, wrote 133 alerts to Kafka and 133 documents to each of two MongoDB
 collections, plus the Redis ranking and per-minute keys. Watermark experiment (Table~\ref{tab:speed-watermark}): late rows dropped 4.46\%, 2.17\% and 0.23\%
 at 1, 5 and 15 minutes; windows closed 58, 297 and 899 seconds after their end; state memory 70.5, 230.4 and 304.5 MB. In a small test a record 20 minutes late produced no alert
-while one two minutes late did. End-to-end latency from certificate to alert was a median of 12 seconds (p95 17 seconds) at 10 certificates per second and 17 seconds (p95 27 seconds)
+while one two minutes late did.
+
+End-to-end latency from certificate to alert was a median of 12 seconds (p95 17 seconds) at 10 certificates per second and 17 seconds (p95 27 seconds)
 at 30 per second; at 100 per second the job fell behind and the median was 67 seconds (Table~\ref{tab:speed-latency}). The goal of a few seconds was not met.
-\emph{Recovery:} the kill-the-driver experiment was \textbf{not run}. The recovery argument above rests on the design and on unit tests of the idempotent writes, not on a measured restart.
+\emph{Recovery:} the kill-the-driver experiment was not run. The recovery argument above rests on the design and on unit tests of the idempotent writes, not on a measured restart.
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} \texttt{append} means ``this row will never change'', \texttt{update} means ``only changed rows'', and \texttt{complete} means ``the whole table, held
@@ -66,5 +68,5 @@ three have to be measured. A saturated job measures queueing, not the pipeline.
 is written. Derive alert timestamps from the data so that replays are deterministic. Write sinks so that a replay is a no-op.
 
 \textbf{Recommendations.} Run the kill-the-driver test and record the recovery log; count the records dropped as late instead of dropping them silently; measure the sustained throughput of one
-core (we measured roughly 10--30 certificates per second against about 320 on the live feed) before quoting a latency; remove the double scoring (two queries each score every name);
+core (we measured roughly 10--30 certificates per second against about 320 on the live feed) before quoting a latency; measure the effect of scoring once into \path{ct.scored} (\#84, which removed the double scoring);
 and investigate the worse result with a two-second trigger, which we could not explain.

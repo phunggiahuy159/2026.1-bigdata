@@ -1,13 +1,13 @@
 % Lesson 11 (P2). Numbers: docs/benchmarks/ingestion.md; narrative: docs/lessons/11-fault-tolerance.md.
 \begingroup\sloppy
-\lesson{11}{Fault Tolerance -- Exactly-once into Iceberg, a driver that kept dying, and what we did not protect}
+\lesson{11}{Fault Tolerance: exactly-once into Iceberg, a driver that kept dying, and what we did not protect}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} \texttt{stream\_bronze} appends each micro-batch of \texttt{ct.raw} to an
 Iceberg table inside \texttt{foreachBatch}. After a failure, Spark may replay the last micro-batch, because
-the write to Iceberg and the commit of the offsets to the checkpoint are two separate steps. The goal of the
-course project is a bronze table with no lost and no duplicated certificates, on a single-node (kind) cluster, later a three-VM cluster, whose
-RAM is shared with another important project.
+the write to Iceberg and the commit of the offsets to the checkpoint are two separate steps. The goal is a
+bronze table with no lost and no duplicated certificates, first on a single-node (kind) cluster whose RAM is
+shared with another important project, later on a three-VM cluster.
 
 \textbf{Challenges encountered.} (1) Idempotent writes. The first design identified a batch by
 \texttt{(job, batch\_id)}. Code review found that a new checkpoint restarts \texttt{batch\_id} at 0, so every
@@ -70,7 +70,7 @@ back-off (\path{ingestion/certstream/client.py:25}) and exposes a liveness probe
 (\path{jobs/stream_bronze/eos_kill.sh}, \path{jobs/stream_bronze/eos_check.py},
 \path{jobs/stream_bronze/k8s/eos-test.yaml}) read a fixed range of 240,000 records from \texttt{ct.raw} into a
 separate test table \texttt{bronze\_test.ct\_certs\_eos} with its own checkpoint, deleted the driver pod with
-\texttt{--grace-period=0 --force} right after an Iceberg commit four times, and compared the table with Kafka
+\texttt{-{}-grace-period=0 -{}-force} right after an Iceberg commit four times, and compared the table with Kafka
 over the same offsets. The test table and checkpoint were then dropped.
 
 \textbf{Metrics and results.} Table~\ref{tab:l11-kills} lists the four kills; in each one a batch had been
@@ -79,7 +79,7 @@ skipped it. Without the key, each kill would have written up to 10,000 rows twic
 
 \begin{table}[H]
 \centering
-\caption{Driver kills (UTC, 12 December 2026; \texttt{docs/benchmarks/ingestion.md}).}
+\caption{Driver kills (UTC, 12 December 2026; \protect\path{docs/benchmarks/ingestion.md}).}
 \label{tab:l11-kills}
 \small
 \begin{tabular}{@{}rlll@{}}
@@ -122,7 +122,7 @@ the same 768~MiB and 256~MiB. Before the experiment the real \texttt{stream-bron
 \caption{Fault-tolerance coverage (measured or from the manifests; not a claim beyond this).}
 \label{tab:l11-cover}
 \small
-\begin{tabularx}{\textwidth}{@{}p{3.1cm}Xp{3.2cm}@{}}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.3cm}@{}}
 \toprule
 Topic & State in this project & Evidence\\
 \midrule
@@ -137,7 +137,7 @@ Disaster recovery & Not designed or tested. The bronze table cannot be rebuilt f
 \textbf{Placement after the two-site incident.} On 19 December the collector, pinned to a VM behind a relay of
 about 25~KiB/s, pulled the whole stream across it and \texttt{ct.raw} dropped from 602 to 48 records per second;
 moving the collector next to \texttt{certstream-server} by hand restored it and the backlog drained at about
-1,977 records per second. The same hard pins would also have prevented a pod from leaving a dead VM. Both
+1,977 records per second. The same hard pins would also have kept a pod on a dead VM. Both
 pods now use preferred affinities instead of node selectors and tolerate the \texttt{not-ready} and
 \texttt{unreachable} taints for 30~s instead of 300~s (\path{ingestion/k8s/collector.yaml},
 \path{ingestion/k8s/certstream-server.yaml}). This is configuration with a manifest test; it has not been
@@ -149,7 +149,7 @@ restarts needs the identity of the run in the key. The dangerous failure of an i
 ``already done'', which loses data without an error, so the case ``new run, same numbers'' must be tested
 explicitly. ``Completed executors'' pointed at the wrong component; the cause was an out-of-memory driver one
 level above. Per-batch work that grows with history, such as a metadata scan, is a slow leak in a job that
-never restarts. Not every path is exactly-once: the DLQ is a Kafka sink with an idempotent producer, which is
+never restarts. Not every path is exactly-once: the DLQ sink is a Kafka producer that is idempotent but
 at-least-once, so a replayed batch can duplicate DLQ rows.
 
 \textbf{Best practices.} Kill the component on purpose, in the window where the failure is most dangerous
@@ -158,9 +158,12 @@ eyeballing counts. Run the experiment on a separate table and checkpoint so the 
 When a process dies with no error, sample the cgroup and the per-process memory before changing configuration,
 and under a hard RAM budget remove work before adding memory.
 
-\textbf{Recommendations.} Hard-pin a pod only when its data is on that node; prefer soft affinity to the pod it talks to, and shorten the taint tolerations. Re-run the failover on the multi-site cluster and record the time to reschedule. Extend the experiment to killing an executor, the Kafka broker and MinIO, and to
-killing the driver while the collector is writing; one run with four kills on static data is not evidence for
-these cases. Add a second broker (or accept and document the risk) and a periodic copy of the warehouse and
-checkpoint buckets, and test a restore before calling the system disaster-tolerant. Watch the driver for
-longer than 38 minutes, and observe the CronJobs at their real 01:00 and 07:00 firings.
+\enlargethispage{\baselineskip}% keep the last line of this lesson off the appendix page
+\textbf{Recommendations.} Hard-pin a pod only when its data is on that node; otherwise use soft affinity
+to the pod it talks to and short taint tolerations. Re-run the failover on the multi-site cluster and record
+the time to reschedule. Extend the experiment to killing an executor, the Kafka broker or MinIO, and the
+driver while the collector writes; one run with four kills on static data is not evidence for these cases.
+On kind, add a second broker (the three-VM cluster already runs three with replication factor 3); everywhere, add a periodic copy of the warehouse and checkpoint
+buckets, and test a restore before calling the system disaster-tolerant. Watch the driver for longer than
+38 minutes, and observe the CronJobs at their real 01:00 and 07:00 firings.
 \endgroup

@@ -1,16 +1,17 @@
-\lesson{4}{Data Storage -- Choosing the Iceberg write path from the table layout}
+\lesson{4}{Data Storage: choosing the Iceberg write path from the table layout}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The group stores bronze, silver and gold data as Apache Iceberg v2 tables on
-MinIO behind a Lakekeeper REST catalogue (ten tables in \path{contracts/iceberg/}). The tables use three
+MinIO behind a Lakekeeper REST catalog (eleven tables in \path{contracts/iceberg/}). The tables use three
 different layouts: partitioned by day, partitioned by day and bucket, and bucketed only. All Parquet files are
 compressed with zstd (\texttt{write.parquet.compression-codec}, for example
 \path{jobs/batch_silver/ddl.py:36}).
 
-\textbf{Challenges encountered.} One write method for all tables is wrong. A table partitioned only by
-\texttt{bucket(32, registered\_domain)} holds all days in each bucket, so \texttt{overwritePartitions()}
-would delete the data of the other days. In addition, the Spark image does not contain the \path{contracts/}
-directory, yet every job must create its tables according to the contract, and two copies of a DDL drift apart.
+\textbf{Challenges encountered.} No single write method is correct for all tables. A table partitioned only by
+\texttt{bucket(32, registered\_domain)} holds all days in each bucket, so writing one day with
+\texttt{overwritePartitions()} would delete the data of the other days. In addition, the Spark image does not contain the \path{contracts/}
+directory, yet every job must create its tables according to the contract, and two copies of a table
+definition (DDL) drift apart.
 
 \textbf{System impact.} A wrong write path either duplicates rows when a job is re-run or silently deletes
 history; a drifting DDL breaks readers (serving, ML) that rely on the contract.
@@ -41,7 +42,7 @@ from rows with a history date before the run day, so re-running a day never coun
 \path{contracts/iceberg/} after removing leading comments and normalising white space. New columns of
 \path{silver.domain_features} were added as optional columns (backward-compatible), and
 \texttt{gold.campaigns.asns} was widened from \texttt{ARRAY<INT>} to \texttt{ARRAY<BIGINT>} because a 32-bit
-unsigned ASN can exceed \texttt{INT}. A test against a local Iceberg catalogue checks that re-running a day does not
+unsigned ASN can exceed \texttt{INT}. A test against a local Iceberg catalog checks that re-running a day does not
 double the rows and leaves other days unchanged.
 
 \textbf{Metrics and results.} Storage formats and sizes measured on the real data: Iceberg Parquet with zstd

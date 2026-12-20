@@ -1,24 +1,30 @@
-This section covers the work of P5: labels (\path{labeling/}, \path{jobs/batch_ml/autolabel.py}), the
-MLlib model (\path{jobs/batch_ml/model.py}), batch scoring into MongoDB (\path{jobs/batch_ml/score.py}), the time
-series job (\path{jobs/batch_timeseries/}) and the Streamlit application (\path{serving/}). All figures are from
-\path{docs/benchmarks/ml.md}, measured on the \texttt{bigd} cluster on 12 December 2026 with driver 1 g and one executor 1 g.
+\begingroup\emergencystretch=3em
+\subsubsection{Labels, ML and serving (P5)}
+\label{sec:ml}
 
-\subsubsection{Labels}\label{sec:ml-labels}
+This part covers the work of P5: labels (\path{labeling/}, \path{jobs/batch_ml/autolabel.py}), the MLlib
+model (\path{jobs/batch_ml/model.py}), batch scoring into MongoDB (\path{jobs/batch_ml/score.py}), the time
+series job (\path{jobs/batch_timeseries/}) and the Streamlit application (\path{serving/}). All figures are
+from \path{docs/benchmarks/ml.md}, measured on the \texttt{bigd} cluster on 12 December 2026 with driver 1 g
+and one executor 1 g.
+
+\paragraph{Labels.}\label{sec:ml-labels}
 There is no ground truth for ``is this domain phishing'', so labels have three sources, kept in the
 \texttt{label\_source} column of \texttt{silver.labels}: \texttt{rule} (automatic), \texttt{safe\_browsing}
 (independent, from Google) and \texttt{official} (domains in \path{brands.yaml}). The rule labeller
-(\path{jobs/batch_ml/autolabel.py}, \texttt{rule\_labels}, lines 28--67) counts three signals (risky TLD, keyword hit,
-confusable characters). A domain with a brand match and at least one signal is \texttt{phishing} (confidence 0.8, or
-0.9 with two signals); an official domain is \texttt{benign} (1.0); a plain domain with no brand, no signal and normal
-structure is \texttt{benign} (0.6); every other domain gets no label. Hand labels (CSV with a cross-annotated 10\%)
-are specified in \path{labeling/RULES.md} but do not exist yet.
+(\path{jobs/batch_ml/autolabel.py}, \texttt{rule\_labels}, lines 28--67) counts three signals: risky TLD,
+keyword hit and confusable characters. A domain with a brand match and at least one signal is
+\texttt{phishing} (confidence 0.8, or 0.9 with two signals); an official domain is \texttt{benign} (1.0); a
+plain domain with no brand, no signal and normal structure is \texttt{benign} (0.6); every other domain gets
+no label. Hand labels (CSV with a cross-annotated 10\%) are specified in \path{labeling/RULES.md} but do not
+exist yet. Table~\ref{tab:ml-labels} counts the labels.
 
 \begin{table}[H]
 \centering
-\caption{Labels in \texttt{silver.labels} (\texttt{docs/benchmarks/ml.md}).}
+\caption{Labels in \texttt{silver.labels} (\protect\path{docs/benchmarks/ml.md}).}\label{tab:ml-labels}
 \begin{tabular}{@{}llr@{}}
 \toprule
-\textbf{label\_source} & \textbf{label} & \textbf{Domains}\\
+label\_source & label & Domains\\
 \midrule
 rule & benign & 177,249\\
 rule & phishing & 292\\
@@ -28,24 +34,26 @@ safe\_browsing & phishing & 11\\
 \end{tabular}
 \end{table}
 
-Positives are 0.16\% of the rule-labelled domains (292 of 177,541). Priority when sources disagree is set in
-\path{labeling/RULES.md}: manual, then \texttt{safe\_browsing}, then \texttt{rule}. The \texttt{MERGE INTO} that writes
-labels is in \path{jobs/batch_ml/job.py} (line 49); the Safe Browsing CSV is passed through a small in-memory
-DataFrame because merging directly from the CSV source failed with ``Couldn't find label\_source'' (line 66).
+Positives are 0.16\% of the rule-labelled domains (292 of 177,541). When sources disagree, the priority set
+in \path{labeling/RULES.md} is manual, then \texttt{safe\_browsing}, then \texttt{rule}. The
+\texttt{MERGE INTO} that writes labels is in \path{jobs/batch_ml/job.py} (line 49). The Safe Browsing CSV is
+passed through a small in-memory DataFrame, because merging directly from the CSV source failed with
+``Couldn't find label\_source'' (line 66).
 
-\subsubsection{Safe Browsing labels}
-\path{labeling/sb_label.py} selects 8,419 distinct domains that have an alert in MongoDB and a fixed-seed sample of
-3,000 domains with a low batch score and no alert, and queries the Lookup API (\texttt{threatMatches:find}) in
-batches of up to 500 URLs at least one second apart (\path{labeling/safebrowsing.py}, \texttt{SafeBrowsingClient},
-line 81). Only the URL string is sent to Google; no domain was opened, fetched or resolved, and the raw replies
-were not kept. The key comes from the environment variable \texttt{SAFE\_BROWSING\_API\_KEY}.
+\paragraph{Safe Browsing labels.}
+\path{labeling/sb_label.py} selects 8,419 distinct domains that have an alert in MongoDB and a fixed-seed
+sample of 3,000 domains with a low batch score and no alert. It queries the Lookup API
+(\texttt{threatMatches:find}) in batches of up to 500 URLs at least one second apart
+(\path{labeling/safebrowsing.py}, \texttt{SafeBrowsingClient}, line 81). Only the URL string is sent to
+Google; no domain was opened, fetched or resolved, and the raw replies were not kept. The key comes from the
+environment variable \texttt{SAFE\_BROWSING\_API\_KEY}. Table~\ref{tab:ml-sb} gives the outcome.
 
 \begin{table}[H]
 \centering
-\caption{Safe Browsing lookup (12 December 2026).}
+\caption{Safe Browsing lookup (12 December 2026).}\label{tab:ml-sb}
 \begin{tabular}{@{}lr@{}}
 \toprule
-\textbf{Result} & \textbf{Count}\\
+Result & Count\\
 \midrule
 Domains queried & 11,419\\
 Flagged \texttt{SOCIAL\_\allowbreak ENGINEERING} & 11 (0.10\%)\\
@@ -54,25 +62,28 @@ Rows written as \texttt{safe\_browsing} & 3,008 (11 phishing, 2,997 benign)\\
 \end{tabular}
 \end{table}
 
-\path{labeling/labels.py} (\texttt{verdict\_to\_label}, line 23) encodes one rule that matters for correctness: a domain
-that has an alert but is \emph{not} flagged gets no label, because ``not flagged'' is not ``clean''; only the low-score
-sample is written as benign. Few domains were flagged because new certificate domains are usually not in Google's lists yet.
+\path{labeling/labels.py} (\texttt{verdict\_to\_label}, line 23) encodes one rule that matters for
+correctness: a domain that has an alert but is \emph{not} flagged gets no label, because ``not flagged'' is
+not ``clean''; only the low-score sample is written as benign. Few domains were flagged because new
+certificate domains are usually not in Google's lists yet.
 
-\subsubsection{MLlib models}
-\path{jobs/batch_ml/model.py} builds a \texttt{Pipeline} (median \texttt{Imputer}, assembler, scaler, classifier;
-lines 74--88) for \texttt{LogisticRegression} (grid \texttt{regParam} $\in\{0.001, 0.01, 0.1\}$) and
-\texttt{GBTClassifier} (30 iterations, grid \texttt{maxDepth} $\in\{3,5\}$). \texttt{CrossValidator} (3 folds, line 90)
-selects by PR-AUC (\texttt{areaUnderPR}) because positives are 0.16\%, where ROC-AUC is optimistic. All preprocessing is inside the
-Pipeline, so it is re-fitted on the training part of each fold. Training used 141,982 labelled domain-days and testing 35,559
-(62 positives). Only one feature date exists, so \texttt{time\_split} (line 53) falls back to a domain-hash split (about 20\%
-of domains in test, disjoint from train); the mode is written next to the metrics and the two modes must not be compared.
+\paragraph{MLlib models.}
+\path{jobs/batch_ml/model.py} builds a \texttt{Pipeline} (median \texttt{Imputer}, assembler, scaler,
+classifier; lines 74--88) for \texttt{LogisticRegression} (grid \texttt{regParam} $\in\{0.001, 0.01, 0.1\}$)
+and gradient-boosted trees (GBT; \texttt{GBTClassifier}, 30 iterations, grid \texttt{maxDepth} $\in\{3,5\}$). \texttt{CrossValidator}
+(3 folds, line 90) selects by PR-AUC (\texttt{areaUnderPR}), because with positives at 0.16\% the area under the receiver
+operating characteristic curve (ROC-AUC) is optimistic. All preprocessing is inside the Pipeline, so it is re-fitted on the training part of each fold.
+Training used 141,982 labelled domain-days and testing 35,559 (62 positives). Only one feature date exists,
+so \texttt{time\_split} (line 53) falls back to a domain-hash split (about 20\% of domains in test, disjoint
+from train); the mode is written next to the metrics, and results of the two modes must not be compared.
+Table~\ref{tab:ml-models} compares the models.
 
 \begin{table}[H]
 \centering
-\caption{Model comparison on the 35,559-row test set (62 positives, split mode \texttt{domain\_hash}).}
+\caption{Model comparison on the 35,559-row test set (62 positives, split mode \texttt{domain\_hash}). P and R are precision and recall at threshold 0.5; P@50 is the precision of the 50 highest-scored domains.}\label{tab:ml-models}
 \begin{tabular}{@{}llrrrrr@{}}
 \toprule
-\textbf{Model} & \textbf{Features} & \textbf{PR-AUC} & \textbf{ROC-AUC} & \textbf{P@0.5} & \textbf{R@0.5} & \textbf{P@50}\\
+Model & Features & PR-AUC & ROC-AUC & P@0.5 & R@0.5 & P@50\\
 \midrule
 LogisticRegression & full & 0.997 & 1.000 & 1.000 & 1.000 & 1.00\\
 GBT & full & 1.000 & 1.000 & 1.000 & 1.000 & 1.00\\
@@ -81,23 +92,26 @@ LogisticRegression & no rule signals & 0.379 & 0.848 & 0.929 & 0.210 & 0.50\\
 \end{tabular}
 \end{table}
 
-``Full'' includes \texttt{brand\_matched}, \texttt{keyword\_count}, \texttt{risky\_tld}, \texttt{has\_confusables} and
-\texttt{brand\_distance}, which are exactly the conditions of the labelling rules; ``no rule signals'' keeps structure and certificate
-behaviour (age, SAN count, entropy, hyphens, digit ratio). The comparison with the rule score of the speed layer (P3) on the
-same split has not been measured. The best model (\texttt{gbt-v1}) scored 282,254 domains into \texttt{gold.domain\_scores}
-(score $=$ round(probability $\times 100$)) and into the \texttt{batch} block of MongoDB \texttt{domains}, using the
-``newer wins'' update pipeline of \path{contracts/mongodb/README.md} (\path{jobs/batch_ml/score.py}, line 65).
+``Full'' includes \texttt{brand\_matched}, \texttt{keyword\_count}, \texttt{risky\_tld},
+\texttt{has\_confusables} and \texttt{brand\_distance}, which are exactly the conditions of the labelling
+rules; ``no rule signals'' keeps structure and certificate behaviour (age, number of subject alternative names (SANs),
+entropy, hyphens, digit ratio). The comparison with the rule score of the speed layer (P3) on the same split has not been
+measured. The best model (\texttt{gbt-v1}) scored 282,254 domains into \texttt{gold.domain\_scores}
+(score $=$ round(probability $\times 100$)) and into the \texttt{batch} block of MongoDB \texttt{domains},
+using the ``newer wins'' update pipeline of \path{contracts/mongodb/README.md}
+(\path{jobs/batch_ml/score.py}, line 65).
 
-\subsubsection{Label leak}
-The rows with full features show that the model reproduces the rules; they are not detection accuracy. We tested whether independent
-labels reduce the leak with two runs of the same pipeline.
+\paragraph{Label leak.}
+The rows with full features show that the model reproduces the rules; they are not detection accuracy. We
+tested whether independent Safe Browsing (SB) labels reduce the leak with two runs of the same pipeline,
+using GBT and logistic regression (LR) (Table~\ref{tab:ml-leak}).
 
 \begin{table}[H]
 \centering
-\caption{Does Safe Browsing reduce the leak? (\texttt{docs/benchmarks/ml.md})}
+\caption{Two runs that test whether Safe Browsing labels reduce the leak (\protect\path{docs/benchmarks/ml.md}).}\label{tab:ml-leak}
 \begin{tabularx}{\textwidth}{@{}l X X r@{}}
 \toprule
-\textbf{Run} & \textbf{Training labels / test} & \textbf{Result} & \textbf{Test pos.}\\
+Run & Training labels / test & Result & Test pos.\\
 \midrule
 Rule only, SB held out & rule + official without the 3,008 SB domains; test = SB-labelled domains with features (3,000 rows) & GBT recall 0/3, ROC-AUC 0.33; LR no rule signals recall 0/3, 27 false positives, ROC-AUC 0.53 & 3\\
 Combined labels & rule + official + SB (142,872 train rows); domain-hash split, 35,785 test rows & GBT PR-AUC 1.000, precision 0.984, recall 1.0; LR 0.997; LR no rule signals PR-AUC 0.262, precision 0.80, recall 0.19 & 62\\
@@ -105,46 +119,51 @@ Combined labels & rule + official + SB (142,872 train rows); domain-hash split, 
 \end{tabularx}
 \end{table}
 
-The leak is \textbf{not} fixed. Safe Browsing added 11 positives to 292 rule positives, so the combined training set is almost the
-rule-labelled one. The one independent signal points the wrong way (0 of 3 positives found), but 3 positives cannot estimate recall or PR-AUC and
-the figure must not be quoted as accuracy. In the combined run the SB part of the test set has 621 rows and 0 positives. The LR ``full'' row of the
-SB-held-out run was lost when the driver was \texttt{OOMKilled} after printing the other metrics, so it is not reported.
+The leak is not fixed. SB added 11 positives to 292 rule positives, so the combined training
+set is almost the rule-labelled one. The one independent signal points the wrong way (0 of 3 positives
+found), but 3 positives cannot estimate recall or PR-AUC, and the figure must not be quoted as accuracy. In
+the combined run the SB part of the test set has 621 rows and 0 positives. The LR ``full'' row of the SB-held-out run was lost when the driver was \texttt{OOMKilled} after printing the other
+metrics, so it is not reported.
 
-\subsubsection{Time series}
-\path{jobs/batch_timeseries/transforms.py} counts alerts per brand per hour from MongoDB \texttt{alerts} (30-day TTL), fills gaps with 0,
-takes a rolling baseline over the previous 24 hours and flags a spike when $z \ge 3$, count $\ge 5$ and at least 6 hours of history
-(\texttt{flag\_spikes}, line 48). Over the last 30 days it wrote 269 brand-hour rows to \texttt{gold.alert\_hourly} and found \textbf{0 spikes}. The
-alerts cover only the days the collector ran, with no data around 11 November, so the analysis of that date is not done.
+\paragraph{Time series.}
+\path{jobs/batch_timeseries/transforms.py} counts alerts per brand per hour from MongoDB \texttt{alerts}
+(30-day TTL), fills gaps with 0, takes a rolling baseline over the previous 24 hours and flags a spike when
+$z \ge 3$, count $\ge 5$ and at least 6 hours of history (\texttt{flag\_spikes}, line 48). Over the last 30
+days it wrote 269 brand-hour rows to \texttt{gold.alert\_hourly} and found 0 spikes. The alerts cover only
+the days the collector ran, with no data around 11 November, so the analysis of that date is not done.
 
-\subsubsection{Streamlit application}
-\path{serving/app/} is a multipage Streamlit application (\path{main.py}, \path{pages.py}) that reads MongoDB through a \texttt{Repository}
-(\path{data.py}, with a sample-data implementation for tests). Pages: alert feed with brand and score filters (line 34), alert detail (51), domain
-detail (74), Vietnamese domains (107), merged speed and batch score (115) and campaigns from \texttt{gold.campaigns} (139). Every domain, nameserver,
-IP and URL is defanged by \path{serving/app/defang.py}, output uses \texttt{st.text} and there is no clickable link to a suspicious domain. The container
-runs as a non-root user with requests 128 MiB and limits 384 MiB. No dashboard latency has been measured.
+\paragraph{Streamlit application.}
+\path{serving/app/} is a multipage Streamlit application (\path{main.py}, \path{pages.py}) that reads
+MongoDB through a \texttt{Repository} (\path{data.py}, with a sample-data implementation for tests). Its
+pages are an alert feed with brand and score filters (line 34), alert detail (51), domain detail (74),
+Vietnamese domains (107), merged speed and batch score (115) and campaigns from \texttt{gold.campaigns}
+(139). \path{serving/app/defang.py} defangs every domain, name server, IP and URL, output uses
+\texttt{st.text}, and there is no clickable link to a suspicious domain. The container runs as a non-root
+user with requests 128 MiB and limits 384 MiB. No dashboard latency has been measured.
 
-\subsubsection{Tests}
-Label rules, Safe Browsing client (retry, only \texttt{SOCIAL\_\allowbreak ENGINEERING} and \texttt{MALWARE} count as phishing), model pipeline, time series and every Streamlit page
-(AppTest, checking that no raw domain or link is rendered) are covered under \path{tests/labeling/}, \path{tests/batch_ml/},
-\path{tests/batch_timeseries/} and \path{tests/serving/}.
+\paragraph{Tests.}
+Tests under \path{tests/labeling/}, \path{tests/batch_ml/}, \path{tests/batch_timeseries/} and
+\path{tests/serving/} cover the label rules, the Safe Browsing client (retry, and only
+\texttt{SOCIAL\_\allowbreak ENGINEERING} and \texttt{MALWARE} count as phishing), the model pipeline, the time
+series and every Streamlit page (AppTest, checking that no raw domain or link is rendered).
 
-\subsubsection{MongoDB replica set (configuration only)}
+\paragraph{MongoDB replica set (configuration only).}
 The default MongoDB is a single node (chart \texttt{groundhog2k/mongodb} 0.8.4,
 \path{deploy/mongodb/values.yaml}), which is a single point of failure for the dashboard. The option
 \texttt{MONGO\_MODE=replicaset} (\path{deploy/mongodb/replicaset.yaml}, \path{Makefile}) configures a
-primary--secondary--arbiter (PSA) replica set named \texttt{rs0}: two data-bearing members and one
+primary, secondary and arbiter (PSA) replica set named \texttt{rs0}: two data-bearing members and one
 arbiter, each pod on its own node (required pod anti-affinity on the hostname), pinned by the node label
 \texttt{bigd.role/mongo} (\path{deploy/pin/mongodb-replicaset.yaml}). The chart's own entrypoint forms the
 set; the internal keyfile comes from a Secret generated by \texttt{make secrets}
 (\path{deploy/scripts/create-secrets.sh}) and is not stored in the repository. Probes are changed to
-\texttt{tcpSocket} because the default probe starts a \texttt{mongosh} process each time, which caused an
-out-of-memory kill at a 512~Mi limit. The connection strings built by \path{serving/scripts/serving-secret.sh} and
-\path{deploy/scripts/stream-detect-secret.sh} list both data members and request \texttt{w=majority}.
+\texttt{tcpSocket}, because the default probe starts a \texttt{mongosh} process each time, which caused an
+out-of-memory kill at a 512~Mi limit. The connection strings built by \path{serving/scripts/serving-secret.sh}
+and \path{deploy/scripts/stream-detect-secret.sh} list both data members and request \texttt{w=majority}.
 
-\textbf{Status.} This is configuration that has been rendered with \texttt{helm template} and checked by tests
-(\path{tests/deploy/test_mongo_replicaset.py}); it has \emph{not} been run on any cluster, so no election time,
-write latency or memory figure exists. The default (one node) and all existing profiles produce the same
-commands as before. With two data members, a majority write cannot complete while one of them is down, and the
-current two-site cluster joins its sites over a slow relay, so the full three-node mode is intended only for
-machines on one LAN (\path{docs/deploy/multinode.md}, section on the replica set).
-
+This is configuration that has been rendered with \texttt{helm template} and checked by tests
+(\path{tests/deploy/test_mongo_replicaset.py}); it has \emph{not} been run on any cluster, so no election
+time, write latency or memory figure exists. The default (one node) and all existing profiles produce the
+same commands as before. With two data members, a majority write cannot complete while one of them is down,
+and the current two-site cluster joins its sites over a slow relay, so the full three-node mode is intended
+only for machines on one local area network (LAN) (\path{docs/deploy/multinode.md}, section on the replica set).
+\endgroup

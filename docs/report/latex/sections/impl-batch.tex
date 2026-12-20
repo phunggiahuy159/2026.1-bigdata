@@ -1,73 +1,70 @@
 \subsubsection{Batch layer, graph and orchestration (P4)}
+\label{sec:batch}
 
-The batch layer turns the raw bronze table \texttt{bronze.ct\_certs} into cleaned,
-feature-rich silver and gold Iceberg tables, groups look-alike domains into campaigns with
-GraphFrames, and runs the whole chain from one Airflow DAG. Every job is a one-shot
-SparkApplication (driver 1\,GB, exactly one 1\,GB executor) because the cluster is shared;
-jobs take a date range, read by day partition and are safe to re-run. All numbers in this
-section come from \path{docs/benchmarks/batch.md} (cluster runs of 12 December 2026 and a local
-benchmark). Suspicious domains are always written in the disabled form
-\texttt{hxxps://abc[.]com}; no domain from the certificate stream was ever opened.
+The batch layer turns the raw bronze table \texttt{bronze.ct\_certs} into cleaned, feature-rich silver and
+gold Iceberg tables, groups look-alike domains into campaigns with GraphFrames, and runs the whole chain
+from one Airflow DAG. Every job is a one-shot SparkApplication (driver 1\,GB, exactly one 1\,GB executor)
+because the cluster is shared; jobs take a date range, read by day partition and are safe to re-run. All
+numbers in this part come from \path{docs/benchmarks/batch.md} (cluster runs of 12 December 2026 and a
+local benchmark). Suspicious domains are always written in the disabled form \texttt{hxxps://abc[.]com};
+no domain from the certificate stream was ever opened.
 
 \paragraph{Silver: \texttt{silver.cert\_domains}.}
-\path{jobs/batch_silver/transforms.py} explodes the certificate names of each bronze row,
-normalises them to ASCII (IDNA), keeps valid FQDNs and adds the registered domain
-(eTLD+1). A precert and its final certificate share one \texttt{cert\_key}, so
-\texttt{regroup} (line 147) merges them into one row per \texttt{(cert\_key, fqdn)} (flags are OR-ed,
-the earliest \texttt{cert\_ts} and the latest \texttt{last\_seen\_ts} are kept). The table is partitioned by
-\texttt{days(cert\_ts)} and \texttt{bucket(32, registered\_domain)}
-(\path{jobs/batch_silver/ddl.py:33}). Writes use \texttt{MERGE INTO} on the grain key
-(\path{jobs/batch_silver/job.py:46-62}); \texttt{compute\_updates} (line 63) semi-joins the existing
-silver rows on the same key, not on a date, so a late final certificate never overwrites an older
-row with less information (Lesson~2). To fit into 1\,GB the job accepts \texttt{--hours H0-H1}
-(fractions allowed, e.g.\ \texttt{6-6.25}); an hourly slice reads only that interval from bronze
-(\path{jobs/batch_silver/transforms.py:41-57}) and filters directly on \texttt{seen\_ts} so that the
-Iceberg day partition pruning applies.
+\path{jobs/batch_silver/transforms.py} explodes the certificate names of each bronze row, normalises them
+to ASCII (IDNA, the encoding of internationalised domain names), keeps valid fully qualified domain names (FQDNs) and adds the registered domain (eTLD+1).
+A precertificate and its final certificate share one \texttt{cert\_key}, so \texttt{regroup} (line 147)
+merges them into one row per \texttt{(cert\_key, fqdn)}: flags are OR-ed, and the earliest
+\texttt{cert\_ts} and the latest \texttt{last\_seen\_ts} are kept. The table is partitioned by
+\texttt{days(cert\_ts)} and \texttt{bucket(32, registered\_domain)} (\path{jobs/batch_silver/ddl.py:33}).
+Writes use \texttt{MERGE INTO} on the grain key (\path{jobs/batch_silver/job.py:46-62}).
+\texttt{compute\_updates} (line 63) semi-joins the existing silver rows on the same key, not on a date, so a
+late final certificate never overwrites an older row with less information (Lesson~2). To fit into 1\,GB the
+job accepts \texttt{-{}-hours H0-H1} (fractions allowed, e.g., \texttt{6-6.25}); an hourly slice reads only that
+interval from bronze (\path{jobs/batch_silver/transforms.py:41-57}) and filters directly on
+\texttt{seen\_ts}, so that Iceberg day-partition pruning applies.
 
 \paragraph{Features: \texttt{silver.domain\_features}.}
 \path{jobs/batch_features/transforms.py} computes one row per registered domain per day.
-\texttt{add\_windows} (line 87) uses window functions: a \texttt{count} over
-\texttt{rangeBetween} windows of 1 hour, 24 hours and 7 days (line 94), \texttt{lag} between two
-issuances and an unbounded minimum for the first-seen time. \texttt{daily\_features} (line 108)
-aggregates with \texttt{max\_by} (value at the last certificate of the day) and
-\texttt{approx\_count\_distinct} of subdomains. A Python UDF (\texttt{analyze\_udf}, line 50)
-calls \texttt{scamradar\_core} (the same lexical and brand-matching functions as the speed layer)
-once per registered domain, with at most 50 subdomains each, and \texttt{add\_brand\_rank}
-(line 144) ranks candidate brands. The output follows the column contract of
-\path{contracts/iceberg/silver.domain_features.sql}. The table is partitioned by
-\texttt{feature\_date} and written with \texttt{overwritePartitions()}
-(\path{jobs/batch_features/job.py:46}), so re-running a day replaces exactly that partition.
+\texttt{add\_windows} (line 87) uses window functions: a \texttt{count} over \texttt{rangeBetween} windows of
+1 hour, 24 hours and 7 days (line 94), \texttt{lag} between two issuances and an unbounded minimum for the
+first-seen time. \texttt{daily\_features} (line 108) aggregates with \texttt{max\_by} (value at the last
+certificate of the day) and \texttt{approx\_count\_distinct} of subdomains. A Python UDF
+(\texttt{analyze\_udf}, line 50) calls \texttt{scamradar\_core} (the same lexical and brand-matching
+functions as the speed layer) once per registered domain, with at most 50 subdomains each, and
+\texttt{add\_brand\_rank} (line 144) ranks candidate brands. The output follows the column contract of
+\path{contracts/iceberg/silver.domain_features.sql}. The table is partitioned by \texttt{feature\_date} and
+written with \texttt{overwritePartitions()} (\path{jobs/batch_features/job.py:46}), so re-running a day
+replaces exactly that partition.
 
 \paragraph{Gold tables and pivot.}
-\path{jobs/batch_features/gold.py} builds three tables from silver.
-\path{gold.domain_history} keeps cumulative counts per domain; they are computed from the
-rows with \texttt{history\_date} strictly before the run day, so running the same day twice
-does not add twice. It is bucketed by \texttt{bucket(32, registered\_domain)} only, so it is
-written with \texttt{MERGE INTO} (\path{jobs/batch_features/gold_job.py:31-42}): an
-\texttt{overwritePartitions()} on a bucket-only table would delete the other days stored in the same
-bucket (Lesson~4). \path{gold.brand_daily} (top TLDs and issuers per brand) and
-\path{gold.vn_daily} (Vietnamese-domain counts and CA share through a global window) are
-day-partitioned and written with \texttt{overwritePartitions()} (lines 52--53).
-\texttt{brand\_pivot} (\path{jobs/batch_features/gold.py:145-152}) pivots counts of brand by TLD (or by
-CA) into a wide table, and \texttt{unpivot\_counts} (lines 155--158) turns it back into
-\texttt{(brand\_id, category, domain\_count)} for dashboard charts; both have unit tests.
-The gold job now calls the pivot (\path{jobs/batch_features/gold_job.py:64}) through
-\texttt{brand\_tld\_pivot\_rows} (\path{gold.py:161}) and writes a fourth table,
-\path{gold.brand_tld_pivot}, with \texttt{overwritePartitions()} on \texttt{days(day)}: one row per
-brand, eleven fixed TLD columns plus \texttt{tld\_other}. The pivot values are passed explicitly,
-so Spark does not run an extra job to collect the distinct TLDs. The list is chosen by hand and has not
-been measured on real data. This step has not yet been run on the cluster, so the gold timings above
-do not include it.
+\path{jobs/batch_features/gold.py} builds three tables from silver. \path{gold.domain_history} keeps
+cumulative counts per domain, computed from the rows with \texttt{history\_date} strictly before the run
+day, so running the same day twice does not add twice. It is bucketed by
+\texttt{bucket(32, registered\_domain)} only, so it is written with \texttt{MERGE INTO}
+(\path{jobs/batch_features/gold_job.py:31-42}): an \texttt{overwritePartitions()} on a bucket-only table
+would delete the other days stored in the same bucket (Lesson~4). \path{gold.brand_daily} (the most
+common top-level domains (TLDs) and issuers per brand) and \path{gold.vn_daily} (Vietnamese-domain counts and CA share through a global window)
+are day-partitioned and written with \texttt{overwritePartitions()} (lines 52--53).
+
+For the pivot, \texttt{brand\_pivot} (\path{jobs/batch_features/gold.py:145-152}) pivots counts of brand by
+TLD (or by CA) into a wide table, and \texttt{unpivot\_counts} (lines 155--158) turns it back into
+\texttt{(brand\_id, category, domain\_count)} for dashboard charts; both have unit tests. The gold job now
+calls the pivot (\path{jobs/batch_features/gold_job.py:64}) through \texttt{brand\_tld\_pivot\_rows}
+(\path{gold.py:161}) and writes a fourth table, \path{gold.brand_tld_pivot}, with
+\texttt{overwritePartitions()} on \texttt{days(day)}: one row per brand, eleven fixed TLD columns plus
+\texttt{tld\_other}. The pivot values are passed explicitly, so Spark does not run an extra job to collect
+the distinct TLDs. The list is chosen by hand and has not been measured on real data. This step has not yet
+been run on the cluster, so the gold timings below do not include it.
 
 \paragraph{Cluster runs.}
-Table~\ref{tab:batch-cluster} lists the runs of 12 December 2026. Bronze held real data only for
-the first 30 minutes of the day (06:06--06:36 UTC) because the collector is switched off by
-schedule, so the silver job was run in three slices. The minimum available RAM of the machine
-over all runs was 10.6\,GB, always above the 8\,GB safety threshold we set.
+Table~\ref{tab:batch-cluster} lists the runs of 12 December 2026. Bronze held real data only for the first
+30 minutes of the day (06:06--06:36 UTC) because the collector is switched off by schedule, so the silver
+job was run in three slices. The minimum available RAM of the machine over all runs was 10.6\,GB, always
+above the 8\,GB safety threshold we set.
 
 \begin{table}[H]
 \centering\small
-\caption{Batch jobs on the cluster (driver 1\,GB, one 1\,GB executor), 12 Dec 2026.}
+\caption{Batch jobs on the kind cluster, 12 December 2026 (driver 1\,GB, one 1\,GB executor).}
 \label{tab:batch-cluster}
 \begin{tabularx}{\textwidth}{@{}lllXr@{}}
 \toprule
@@ -83,20 +80,19 @@ batch\_graph & day 2026-12-12 & 116 & 74 campaigns, 773 domains, largest 41 & 12
 \end{tabularx}
 \end{table}
 
-Re-running the first slice produced the same row count, which confirms the MERGE is idempotent.
-With an executor memory overhead of 512\,MB the executor was \texttt{OOMKilled} (exit 137) on
-windows of 1 hour, 30, 9 and sometimes 6 minutes; after removing the useless one-day look-back
-and raising the overhead to 1\,GB (heap still 1\,GB) the 6- and 18-minute windows completed.
-We did not run a window larger than 18 minutes and have not measured a full day of bronze
-(Lesson~6).
+Re-running the first slice produced the same row count, which confirms that the MERGE is idempotent. With an
+executor memory overhead of 512\,MB the executor was \texttt{OOMKilled} (exit 137) on windows of 1 hour, 30,
+9 and sometimes 6 minutes. After removing the useless one-day look-back and raising the overhead to 1\,GB
+(heap still 1\,GB), the 6- and 18-minute windows completed. We did not run a window larger than 18 minutes
+and have not measured a full day of bronze (Lesson~6).
 
 \paragraph{Batch layer on the three-VM cluster (19 December 2026).}
 Table~\ref{tab:batch-vm} records the first run of the batch layer on the three-VM k3s cluster with
-\texttt{PROFILE=lite}. As designed for this profile, \texttt{stream\_detect} was paused to free RAM
-for the batch VM. \texttt{stream\_bronze} ran with its driver and executor on the batch VM for about
-25 micro-batches (20,000 offsets per batch, 60\,s trigger), after which the warehouse held 63\,MiB.
-Each job was then submitted as its own SparkApplication (driver 1\,GB, one 1\,GB executor with one
-core, both on the batch VM) for day 2026-12-19. This is a \emph{single run}, not a median.
+\texttt{PROFILE=lite}. As designed for this profile, \texttt{stream\_detect} was paused to free RAM for the
+batch VM. \texttt{stream\_bronze} ran with its driver and executor on the batch VM for about 25
+micro-batches (20,000 offsets per batch, 60\,s trigger), after which the warehouse held 63\,MiB. Each job was
+then submitted as its own SparkApplication (driver 1\,GB, one 1\,GB executor with one core, both on the batch
+VM) for day 2026-12-19. This is a \emph{single run}, not a median.
 
 \begin{table}[H]
 \centering\small
@@ -110,32 +106,29 @@ batch\_silver & succeeded & 905 & 591,132 rows of \path{silver.cert_domains}\\
 batch\_features & succeeded & 1,816 & 281,868 rows of \path{silver.domain_features}\\
 batch\_gold & succeeded & 345 & history 281,868; brand\_daily 75; vn\_daily 7 rows\\
 batch\_graph & succeeded & 548 & token edges (no \path{silver.enrichment}); 766 edges after preparation; 72 rows of \path{gold.campaigns}\\
-batch\_ml score & \textbf{failed} & 2,313 & executor could not reach MongoDB on the serving VM\\
+batch\_ml score & failed & 2,313 & executor could not reach MongoDB on the serving VM\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-The scoring step failed because the executor on the batch VM could not reach MongoDB on the serving
-VM, which at that moment was at another site behind a relay; \texttt{pymongo} raised
-\texttt{ServerSelectionTimeoutError} (\emph{No route to host}). It is a network problem of that
-moment, not a defect of the job.
-
-Compared with the single-node run of 12 December (Table~\ref{tab:batch-cluster}), the same
+The scoring step failed because the executor on the batch VM could not reach MongoDB on the serving VM,
+which at that moment was at another site behind a relay; \texttt{pymongo} raised
+\texttt{ServerSelectionTimeoutError} (\emph{No route to host}). It is a network problem of that moment, not a
+defect of the job. Compared with the single-node run of 12 December (Table~\ref{tab:batch-cluster}), the same
 \texttt{batch\_features} file with the same one executor and one core took 1,816\,s instead of 353\,s
-(282,254 rows then, 281,868 now), roughly five times slower. During this step the executor was at
-100\% CPU and each task lasted 6--7 minutes, so the step is bound by the Python UDF running on a
-single core; the CPU of the VM host is also weaker than that of the server used on 12 December. The
-obvious remedy is \texttt{SPARK\_EXECUTORS} greater than one, spreading executors over several VMs;
-the variable exists in the Makefile, but we have \emph{not measured} it, so we give no speed-up.
+(282,254 rows then, 281,868 now), roughly five times slower. During this step the executor was at 100\% CPU
+and each task lasted 6--7 minutes, so the step is bound by the Python UDF running on a single core; the CPU
+of the VM host is also weaker than that of the server used on 12 December. One remedy is
+\texttt{SPARK\_EXECUTORS} greater than one, spreading executors over several VMs. The variable exists in the
+Makefile, but we have \emph{not measured} it, so we give no speed-up.
 
 \paragraph{Spark optimisation benchmark.}
-\path{jobs/batch_maintenance/benchmark.py} compares four techniques on synthetic data
-(3\,million certificates, 600,000 domains, 14 days) with \texttt{local[2]}, adaptive query execution
-disabled and 32 shuffle partitions, so that only the technique changes the plan. Each
-configuration is run three times after one warm-up and the median is reported together with the
-shuffle bytes written (summed over the stages from the Spark UI REST API) and
-\texttt{explain("formatted")} (kept in \path{docs/benchmarks/batch.md}). A fresh DataFrame is built
-for every run, because Spark reuses shuffle files of the same DataFrame and would report
+\path{jobs/batch_maintenance/benchmark.py} compares four techniques on synthetic data (3\,million
+certificates, 600,000 domains, 14 days) with \texttt{local[2]}, adaptive query execution (AQE) disabled and
+32 shuffle partitions, so that only the technique changes the plan. Each configuration runs three times after
+one warm-up, and we report the median together with the shuffle bytes written (summed over the stages from
+the Spark UI REST API) and \texttt{explain("formatted")} (kept in \path{docs/benchmarks/batch.md}). A fresh
+DataFrame is built for every run, because Spark reuses shuffle files of the same DataFrame and would report
 artificially small times (Lesson~6). Table~\ref{tab:batch-bench} gives the results.
 
 \begin{table}[H]
@@ -162,42 +155,40 @@ Caching       & no cache (join and \texttt{groupBy} recomputed per action) & 6.8
 \end{table}
 
 \emph{Broadcast versus sort-merge} (\path{jobs/batch_maintenance/benchmark.py:162-180}): a 3-million-row
-table is joined with a table of about 4,000 rows. The sort-merge plan contains an \texttt{Exchange}
-and a \texttt{Sort} under each side of \texttt{SortMergeJoin}; the broadcast plan has only a
-\texttt{BroadcastExchange} on the small side. Broadcast is about 3.8 times faster and shuffles
-0.1\,MB instead of 26.7\,MB. It must not be used for a large table because of the 1\,GB memory limit.
-\emph{Bucketing} (lines 193--225): both tables are created with
-\texttt{bucket(32, registered\_domain)}, the same layout as \path{silver.cert_domains} and
-\path{gold.domain_history}, with
-\path{spark.sql.sources.v2.bucketing.enabled} and
-\path{spark.sql.iceberg.planning.preserve-data-grouping} turned on. The plan then has no
+table is joined with a table of about 4,000 rows. The sort-merge plan contains an \texttt{Exchange} and a
+\texttt{Sort} under each side of \texttt{SortMergeJoin}; the broadcast plan has only a
+\texttt{BroadcastExchange} on the small side. Broadcast is about 3.8 times faster and shuffles 0.1\,MB instead
+of 26.7\,MB, but it must not be used for a large table because of the 1\,GB memory limit. \emph{Bucketing}
+(lines 193--225): both tables are created with \texttt{bucket(32, registered\_domain)}, the same layout as
+\path{silver.cert_domains} and \path{gold.domain_history}, with \path{spark.sql.sources.v2.bucketing.enabled}
+and \path{spark.sql.iceberg.planning.preserve-data-grouping} turned on. The plan then has no
 \texttt{Exchange} below the join (a storage-partitioned join): 0.53\,s instead of 1.04\,s.
+
 \emph{Partition pruning} (lines 227--265): a one-day filter on a table partitioned by
-\texttt{days(cert\_ts)} reads one of 14 files (0.08\,s), whereas the unpartitioned table, sorted by
-domain so that column min/max statistics cannot skip files, reads all 32 (0.16\,s); the gap is
-larger on bigger tables. \emph{Caching} (lines 267--300): one join plus aggregation reused by three
-actions takes 0.54\,s with \texttt{cache()} against 6.83\,s when recomputed three times. The
-uncached variant is measured first, because Spark substitutes the cached data for any identical
-logical plan. Synthetic data and a two-core local session mean the absolute values will differ on
-the cluster; the trend is what we rely on.
+\texttt{days(cert\_ts)} reads one of 14 files (0.08\,s), whereas the unpartitioned table, sorted by domain so
+that column min/max statistics cannot skip files, reads all 32 (0.16\,s); the gap is larger on bigger tables.
+\emph{Caching} (lines 267--300): one join plus aggregation reused by three actions takes 0.54\,s with
+\texttt{cache()} against 6.83\,s when recomputed three times. The uncached variant is measured first, because
+Spark substitutes the cached data for any identical logical plan. Synthetic data and a two-core local session
+mean that the absolute values will differ on the cluster; the trend is what we rely on.
 
 \paragraph{Campaigns with GraphFrames.}
-\path{jobs/batch_graph/transforms.py} builds a bipartite graph of domains and infrastructure
-nodes (\texttt{ns:}, \texttt{ip:} and \texttt{asn:} edges from \path{silver.enrichment}); nodes whose
-degree is below 2 or above 50 are pruned so that shared hosting does not merge unrelated domains.
-\texttt{components\_and\_rank} (lines 84--96) calls \texttt{GraphFrame.connectedComponents()},
-which needs a checkpoint directory (\texttt{s3a://checkpoints/batch\_graph}) to cut the lineage, and
-\texttt{pageRank} to pick the central node. A campaign identifier is stable between runs: the first
-16 hex digits of the SHA-256 of the smallest domain in the component. The result is written to
-\path{gold.campaigns} with \texttt{overwritePartitions()} on \texttt{run\_date}. The GraphFrames
-version (0.12.3) and its jars are those of the shared Spark image.
+\path{jobs/batch_graph/transforms.py} builds a bipartite graph of domains and infrastructure nodes
+(\texttt{ns:}, \texttt{ip:} and \texttt{asn:} edges from \path{silver.enrichment}); nodes whose degree is
+below 2 or above 50 are pruned so that shared hosting does not merge unrelated domains.
+\texttt{components\_and\_rank} (lines 84--96) calls \texttt{GraphFrame.connectedComponents()}, which needs a
+checkpoint directory (\texttt{s3a://checkpoints/batch\_graph}) to cut the lineage, and \texttt{pageRank} to
+pick the central node. A campaign identifier is stable between runs: the first 16 hex digits of the SHA-256
+of the smallest domain in the component. The result is written to \path{gold.campaigns} with
+\texttt{overwritePartitions()} on \texttt{run\_date}. The GraphFrames version (0.12.3) and its jars are those
+of the shared Spark image.
 
-\path{silver.enrichment} (written by the ingestion team's enrichment job) did not exist on the
-cluster yet, so the job fell back to a \emph{token} source (\path{jobs/batch_graph/job.py}, selected
-with \texttt{spark.catalog.tableExists}): domains impersonating the same brand, issued by the same CA
-on the same first-seen day are linked. This is only a stop-gap, not a link by name server, IP or ASN.
-It produced 74 campaigns covering 773 domains, the largest with 41 domains, in 116\,s.
-Table~\ref{tab:campaigns} shows the three largest.
+\path{silver.enrichment} (written by the enrichment job of the ingestion team) did not exist on the cluster
+yet, so the job fell back to a \emph{token} source (\path{jobs/batch_graph/job.py}, selected with
+\texttt{spark.catalog.tableExists}): domains impersonating the same brand, issued by the same CA on the same
+first-seen day, are linked. This is only a stop-gap, not a link by name server, IP or ASN. It produced 74
+campaigns covering 773 domains, the largest with 41 domains, in 116\,s. Table~\ref{tab:campaigns} shows the
+three largest.
 
 \begin{table}[H]
 \centering\small
@@ -214,23 +205,23 @@ adc204dbdc3dbf41 & timo & 40 & hxxps://agentimo[.]com, hxxps://baltimoretitle[.]
 \end{tabularx}
 \end{table}
 
-We are explicit about the quality: the \texttt{lazada} campaign looks genuine (same naming
-pattern and the same \texttt{.com.ph} suffix), while the first two are mostly false positives of the
-brand matcher in \texttt{scamradar\_core}, where short keywords such as \texttt{namabank} and
-\texttt{timo} appear inside unrelated names. The matcher should be tightened by the owner of that library.
+We are explicit about the quality. The \texttt{lazada} campaign looks genuine (same naming pattern and the
+same \texttt{.com.ph} suffix), while the first two are mostly false positives of the brand matcher in
+\texttt{scamradar\_core}, where short keywords such as \texttt{namabank} and \texttt{timo} appear inside
+unrelated names. The owner of that library should tighten the matcher.
 
 \paragraph{Orchestration: Airflow DAG \texttt{scamradar\_daily}.}
-\path{orchestration/dags/scamradar_daily.py} runs on a schedule of 01:00 UTC (08:00 Vietnam time,
-after the collector window) for the previous UTC day, taken from \texttt{ds}. It contains no
-transformation logic: each of the seven tasks (silver, features, gold, graph, score, campaigns,
-time series) creates one SparkApplication with the same \texttt{sparkConf} block as the job manifests
-(line 56 onwards), waits for it and deletes it in a \texttt{finally} block. Tasks are chained
-sequentially, so a failed step stops the chain. Before every step, and while waiting, the task
-reads \texttt{MemAvailable} from the node (\texttt{available\_mb}, line 77); below 8,192\,MB it deletes
-the application and fails the run (line 141). SparkApplication names carry the prefix
-\texttt{daily-} so that the DAG never deletes an application with the same name that belongs to
-someone else. A manual run accepts \texttt{day}, \texttt{hours}, \texttt{image}, \texttt{model} and
-\texttt{steps}. We triggered it once on the cluster with the slice 06:00--06:06 UTC of 12 December
-and the image of this branch: all seven steps succeeded, the lowest available RAM was about
-10\,GB, and Airflow was then scaled back to zero. The DAG has been run only on this small slice,
-not on a full day by its schedule (Lesson~6).
+\path{orchestration/dags/scamradar_daily.py} runs on a schedule of 01:00 UTC (08:00 Vietnam time, after the
+collector window) for the previous UTC day, taken from \texttt{ds}. It contains no transformation logic: each
+of the seven tasks (silver, features, gold, graph, score, campaigns, time series) creates one
+SparkApplication with the same \texttt{sparkConf} block as the job manifests (line 56 onwards), waits for it
+and deletes it in a \texttt{finally} block. Tasks are chained sequentially, so a failed step stops the chain.
+Before every step, and while waiting, the task reads \texttt{MemAvailable} from the node
+(\texttt{available\_mb}, line 77); below 8,192\,MB it deletes the application and fails the run (line 141).
+SparkApplication names carry the prefix \texttt{daily-}, so the DAG never deletes an application with the
+same name that belongs to someone else.
+
+A manual run accepts \texttt{day}, \texttt{hours}, \texttt{image}, \texttt{model} and \texttt{steps}. We
+triggered it once on the cluster with the slice 06:00--06:06 UTC of 12 December and the image of this branch:
+all seven steps succeeded, the lowest available RAM was about 10\,GB, and Airflow was then scaled back to
+zero. The DAG has been run only on this small slice, not on a full day by its schedule (Lesson~6).

@@ -1,9 +1,9 @@
-\lesson{2}{Data Processing with Spark -- Idempotent MERGE, Python UDFs and small-memory jobs}
+\lesson{2}{Data Processing with Spark: idempotent MERGE, Python UDFs and small-memory jobs}
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The batch layer (\path{jobs/batch_silver}, \path{jobs/batch_features})
 turns bronze certificates into one silver row per \texttt{(cert\_key, fqdn)} and one feature row per
-registered domain and day. A precert and its final certificate must collapse into a single row, jobs must
+registered domain and day. A precertificate and its final certificate must collapse into a single row, jobs must
 be re-runnable for any day, and the features reuse the same Python library (\texttt{scamradar\_core}) as the
 speed layer through a Spark UDF. The cluster is shared, so each job gets a 1\,GB driver and one 1\,GB executor.
 
@@ -30,10 +30,10 @@ silver table on \texttt{(cert\_key, fqdn)} and \texttt{regroup} merges old and n
 \emph{Trade-offs:} correct, at the cost of a semi-join against the whole table (acceptable because the table
 is bucketed by registered domain).
 
-\textbf{Approach 3: pass the brand catalogue to the UDF through a closure.}\\
-\emph{Trade-offs:} the large catalogue is serialised with the task and rebuilt on every call.
+\textbf{Approach 3: pass the brand catalog to the UDF through a closure.}\\
+\emph{Trade-offs:} the large catalog is serialised with the task and rebuilt on every call.
 
-\textbf{Approach 4: load the catalogue once per Python worker process.} A cached loader
+\textbf{Approach 4: load the catalog once per Python worker process.} A cached loader
 (\texttt{lru\_cache}) plus a late import inside the UDF.\\
 \emph{Trade-offs:} the worker needs the code and \path{data/reference/brands.yaml} on its path, which the
 image provides (\texttt{PYTHONPATH=/opt/app:/opt/app/libs}) but the test session did not.
@@ -47,18 +47,18 @@ day, with at most 50 subdomains (\path{jobs/batch_features/transforms.py:50}); r
 look-back.
 
 \textbf{Implementation.} A regression test simulates \texttt{run\_iceberg} over several days; putting the date
-filter back makes four tests fail. A second test uses a real local Iceberg catalogue with the jar of the image
+filter back makes four tests fail. A second test uses a real local Iceberg catalog with the jar of the image
 and checks that a daily run, a re-run and an hourly run all produce the same table.
 
 \textbf{Metrics and results.} On the cluster the silver job took 177--248\,s per slice (96,473 rows for the first
 6 minutes, 628,720 rows after 30 minutes of bronze), re-running a slice gave the same row count, and the
 features job produced 282,254 rows in 353\,s with the UDF called once per domain
-(\path{docs/benchmarks/batch.md}). The memory and shuffle settings are described in the next paragraphs.
+(\path{docs/benchmarks/batch.md}). The memory and shuffle settings are discussed under Key Takeaways below.
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} \emph{Job optimisation:} the biggest saving came from reading less (hourly slices
 without look-back, one UDF call per domain instead of per certificate), not from tuning inside the UDF.
-\emph{Memory management:} Python workers of a UDF live outside the JVM heap, so executor
+\emph{Memory management:} Python workers of a UDF live outside the Java virtual machine (JVM) heap, so executor
 \texttt{memoryOverhead} (1\,GB) matters as much as \texttt{memory} (Lesson~6). \emph{Partition tuning:} the
 manifests set \texttt{spark.sql.shuffle.partitions} to 4 for the small one-executor jobs; we also tried 8 and 16 on
 the silver job and saw no change, so we kept the small value; the tables are laid out with
