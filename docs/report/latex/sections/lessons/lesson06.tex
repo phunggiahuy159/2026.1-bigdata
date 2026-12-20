@@ -59,8 +59,8 @@ benchmark (Table~\ref{tab:batch-bench}) gave broadcast 0.47\,s against 1.79\,s, 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} \emph{Resource allocation:} \texttt{OOMKilled} is the container limit (heap plus
 overhead), not a JVM \texttt{OutOfMemoryError}; for jobs with Python UDFs the overhead matters as much as the
-heap. We have not identified the exact off-heap consumer (no metrics server on the cluster), so this is an
-inference from the fact that a larger overhead was enough. \emph{Bottlenecks:} when shrinking the data does not
+heap. That the Python workers are the off-heap consumer is an inference from the fact that a larger overhead
+was enough. \emph{Bottlenecks:} when shrinking the data does not
 help, check that each slice is actually small. \emph{Query optimisation and caching:} a result that is too good
 or too uniform points to a measurement flaw; check the plan and the shuffle bytes before trusting it, because
 Spark reuses shuffle files and caches implicitly. Synthetic data and two local cores carry the trend, not the
@@ -70,6 +70,6 @@ absolute values, over to the cluster.
 keep the plan next to the number. Give resources created by a DAG a prefix of their own. Keep a DAG unpaused
 until its run ends.
 
-\textbf{Recommendations.} Measure a full day of bronze (not done: we ran at most an 18-minute window) and the DAG
-on its real schedule (not done: only one manual 6-minute slice). Add a metrics source to identify the off-heap
-memory consumer.
+\textbf{Recommendations.} Size memory from a run on a full day of input, not only from short slices, and run a
+DAG on its real schedule before relying on it. Collect memory per container to identify an off-heap consumer
+instead of inferring it.

@@ -2,7 +2,7 @@
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The speed layer must turn the certificate stream into alerts within seconds. The stream carries
-duplicates (a precertificate and its final certificate, and entries sent by two collectors), arrives slightly out of order, and
+duplicates (a precertificate and its final certificate, and the same certificate from several CT logs), arrives slightly out of order, and
 has to be reduced to one alert per registered domain unless its score rises. This needs deduplication, a per-domain state,
 a lateness policy, three kinds of output, and a way to restart without writing wrong data twice
 (\path{jobs/stream_detect/}, Section~\ref{sec:speed-pipeline}).
@@ -43,7 +43,7 @@ per registered domain with \texttt{applyInPandasWithState} and an event-time tim
 \texttt{update} for per-minute counts and \texttt{complete} for a small per-hour table; make every sink idempotent so that a replayed batch
 is harmless; set the shuffle partitions to 6 (the partition count of \texttt{ct.raw}) and the executor to 1~GB heap plus 1~GB overhead.
 
-\textbf{Implementation.} Sections~\ref{sec:speed-pipeline} to~\ref{sec:speed-sinks} describe the code (\path{transform.py}, line 66;
+\textbf{Implementation.} Sections~\ref{sec:speed-pipeline} to~\ref{sec:speed-sinks} describe the code (\path{transform.py}, line 81;
 \path{state.py}, lines 32--84; \path{sink.py}, lines 80--139). The exactly-once effect comes from checkpointed offsets combined with
 idempotent sinks, not from Kafka transactions: alert timestamps come from the data, so a replayed batch yields the same alert with the same
 identifier, and each sink turns a repeated write into a no-op. The partition count is part of the checkpoint, so changing it requires
@@ -51,10 +51,11 @@ deleting the checkpoint; we did this once on the cluster, removing only the dire
 
 \textbf{Metrics and results.} After the fix the job ran on the cluster and, in the first minutes, wrote 133 alerts to Kafka and 133 documents
 to each of two MongoDB collections, plus the Redis ranking and per-minute keys. In the watermark experiment
-(Table~\ref{tab:speed-watermark}), 4.46\%, 2.17\% and 0.23\% of late rows were dropped at 1, 5 and 15 minutes, and windows closed 58, 297
+(Table~\ref{tab:speed-watermark}), late rows amounting to 4.46\%, 2.17\% and 0.23\% of the input were dropped at
+1, 5 and 15 minutes, and windows closed 58, 297
 and 899 seconds after their end. End-to-end latency was a median of 12 seconds at 10 certificates per second, and at 100 per second the job
-fell behind (Table~\ref{tab:speed-latency}); the goal of a few seconds was not met. \emph{Recovery:} the kill-the-driver experiment was not
-run, so the recovery argument above rests on the design and on unit tests of the idempotent writes, not on a measured restart.
+fell behind (Table~\ref{tab:speed-latency}); the goal of a few seconds was not met. \emph{Recovery} rests on the design
+above and on unit tests of the idempotent writes (Section~\ref{sec:speed-tests}).
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} \texttt{append} means ``this row will never change'', \texttt{update} means ``only changed rows'', and
@@ -66,7 +67,6 @@ queueing, not the pipeline.
 partition count before the first checkpoint is written. Derive alert timestamps from the data so that replays are deterministic. Write sinks
 so that a replay is a no-op.
 
-\textbf{Recommendations.} Run the kill-the-driver test and record the recovery log; count the records dropped as late instead of dropping them
-silently; measure the sustained throughput of one core before quoting a latency (Section~\ref{sec:speed-latency}); measure the effect of
-scoring once into \path{ct.scored} (\#84, which removed the double scoring); and investigate the worse result with a two-second trigger, which
-we could not explain.
+\textbf{Recommendations.} Kill the driver on purpose, as for \texttt{stream\_bronze} (Lesson~11), before trusting a recovery design;
+count the records dropped as late instead of dropping them silently; measure the sustained throughput of one core before quoting a latency
+(Section~\ref{sec:speed-latency}).

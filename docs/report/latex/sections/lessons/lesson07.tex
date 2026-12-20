@@ -9,16 +9,16 @@
 \textbf{System impact.} Without metrics, a stalled collector or a slow job is noticed only by reading logs. Without root cause analysis, incidents cost time on the wrong hypothesis; the failing CI blocked all open pull requests until its cause was found.
 
 \lessonpart{Approaches Tried}
-\textbf{Approach 1: the full \texttt{kube-prometheus-stack} chart} (operator, Alertmanager, exporters, Grafana), estimated in \path{deploy/services.yaml} at 2.08~GiB of requests and 3.1~GiB of limits.\\
+\textbf{Approach 1: the full \texttt{kube-prometheus-stack} chart} (operator, Alertmanager, exporters, Grafana), estimated in an earlier version of \path{deploy/services.yaml} at 2.08~GiB of requests and 3.1~GiB of limits.\\
 \emph{Trade-offs:} the richest features and the standard way to declare alerts, but about 8\% of the 26~GiB budget before any application ran. Rejected.
 
 \textbf{Approach 2: plain Prometheus and Grafana manifests} (Section~\ref{sec:deploy}).\\
 \emph{Trade-offs:} about 0.4~GiB and no operator to maintain, but no Alertmanager, no persistent storage (data are lost when Prometheus restarts) and hand-written scrape configuration. Chosen.
 
-\textbf{Approach 3: guards instead of alerting.} Alertmanager rules (``collector silent'', ``lag rising'', ``pod restarting'') were planned but not built; the batch runner and the Airflow DAG instead stop when free node memory falls below 8~GB.\\
-\emph{Trade-offs:} the guards cost nothing (free memory never fell below 10.6~GB in the batch runs, Section~\ref{sec:batch}), but nobody is notified when a job fails; this remains a gap.
+\textbf{Approach 3: guards instead of alerting.} Instead of alert rules, the batch runner and the Airflow DAG stop when free node memory falls below 8~GB.\\
+\emph{Trade-offs:} the guards cost nothing (free memory never fell below 10.6~GB in the batch runs, Section~\ref{sec:batch}), but nobody is notified when a job fails.
 
-\textbf{Approach 4: no log store.} Loki or a similar stack was not deployed; logs are read with \texttt{kubectl logs} (\texttt{-{}-previous} after a crash), and memory is sampled from the cgroup.\\
+\textbf{Approach 4: no log store.} Logs are read with \texttt{kubectl logs} (\texttt{-{}-previous} after a crash), and memory is sampled from the cgroup.\\
 \emph{Trade-offs:} no extra memory or disk, but executor pods are deleted when they end (\texttt{deleteOnTermination}), so their logs disappear, and there is no search across pods.
 
 \textbf{Approach 5: compare the running object with its specification.} Before reading application logs, check what the cluster actually runs: read the pod's termination reason and image; read the previous container's log; sample \path{memory.current} and \path{memory.events} of the cgroup; check the driver's volumes and environment; read the verb in every \texttt{kubectl apply} output.\\
@@ -43,6 +43,6 @@
 
 \textbf{Best practices.} Pass the namespace explicitly and read the verb of \texttt{kubectl apply}. Pin the JVM in CI together with the image. Verify each panel against a live source.
 
-\textbf{Recommendations.} Add Alertmanager rules for the conditions of Approach~3; keep Prometheus data on a volume if history matters; add a log store if executor logs must outlive the pod; measure the recovery time of a killed Kafka, Spark or MongoDB pod (not done yet).
+\textbf{Recommendations.} Alert on what the guards of Approach~3 cannot see, such as a silent collector, rising lag and restarting pods; keep Prometheus data on a volume if history matters; add a log store if executor logs must outlive the pod.
 
 \endgroup

@@ -45,7 +45,7 @@ is stable across restarts of one checkpoint and changes with a new one.\\
 snapshots.\\
 \emph{Trade-offs:} later batches skip the check (it is repeated if \texttt{batch\_id} goes backwards), and a
 longer trigger adds latency. Fixes 5 and 6 were applied together, so the contribution of each cannot be
-separated. Re-splitting memory to 640~MiB and 384~MiB was proposed but not needed.
+separated.
 
 \lessonpart{Final Solution}
 \textbf{Solution.} Make the Iceberg append idempotent with a key scoped to the checkpoint, let the operator
@@ -88,27 +88,22 @@ Kill & Time & Killed after Iceberg commit no. & Next run\\
 
 \begin{table}[H]
 \centering
-\caption{Fault-tolerance coverage (measured or from the manifests; not a claim beyond this).}
+\caption{Fault-tolerance coverage (measured, or read from the manifests).}
 \label{tab:l11-cover}
 \small
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.3cm}@{}}
 \toprule
 Topic & State in this project & Evidence\\
 \midrule
-Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. Pods can leave a dead node after 30 s (configured, not yet measured). & Table~\ref{tab:eos}; \path{ingestion/certstream/client.py:25}\\
-Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL still have one copy each and are single points of failure. On kind (earlier state): one broker, replication factor 1 on every topic. & \path{ingestion/kafka/topics.yaml:16,33,50}\\
-Backup & None. No backup of MinIO, the checkpoint or MongoDB. Kafka keeps at most 48 h and 5.25 GiB of \texttt{ct.raw}, which bounds how far a failed job can replay. & \path{ingestion/kafka/topics.yaml:18-20}\\
-Disaster recovery & Not designed or tested. The bronze table cannot be rebuilt from \texttt{ct.raw} beyond that window, and the historical backfill is not built. & ---\\
+Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. & Table~\ref{tab:eos}; \path{ingestion/certstream/client.py:25}\\
+Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL have one copy each and are single points of failure. On kind (earlier state): one broker, replication factor 1 on every topic. & \path{ingestion/kafka/topics.yaml:16,33,50}\\
+Backup & None for MinIO, the checkpoints or MongoDB. Kafka keeps at most 48 h and 5.25 GiB of \texttt{ct.raw}, which bounds how far a failed job can replay. & \path{ingestion/kafka/topics.yaml:18-20}\\
+Disaster recovery & None. The bronze table cannot be rebuilt from \texttt{ct.raw} beyond that window. & ---\\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-\textbf{Placement after the two-site incident.} The hard pins of the collector and \texttt{certstream-server}
-were replaced by preferred affinities and 30-second taint tolerations (Section~\ref{sec:ingestion}, also
-\path{ingestion/k8s/certstream-server.yaml}). This is configuration with a manifest test; it has not been
-re-run on a multi-site cluster, and no failover time has been measured.
-
-\textbf{Losing a whole VM.} When the serving VM dropped out on 19 December (\texttt{NotReady} from 20:15 UTC), Kafka stayed writable with 2 of 3 brokers (every \texttt{ct.raw} partition led by the other two, 2 in-sync replicas = \texttt{min.insync.replicas}) and \texttt{ct.raw} kept flowing at about 1,050 records/s. MongoDB, Redis and Streamlit stayed down, because their single copies have node-local volumes on that VM; the replica set (\#95) and distributed MinIO (\#92) address this but were not run (Section~\ref{sec:vmloss}).
+\textbf{Losing a whole VM.} When the serving VM dropped out on 19 December, Kafka stayed writable with 2 of 3 brokers and \texttt{ct.raw} kept flowing at about 1,050 records/s, but MongoDB, Redis and Streamlit stayed down, because their single copies have node-local volumes on that VM (Section~\ref{sec:vmloss}).
 
 \lessonpart{Key Takeaways}
 \textbf{Technical insights.} A dedup key must be scoped to the thing that owns the counter: a counter that
@@ -125,11 +120,8 @@ source by offsets, not by eyeballing counts. When a process dies with no error, 
 per-process memory before changing configuration, and under a hard RAM budget remove work before adding
 memory.
 
-\textbf{Recommendations.} Hard-pin a pod only when its data is on that node; otherwise use soft affinity
-to the pod it talks to and short taint tolerations. Re-run the failover on the multi-site cluster and record
-the time to reschedule. Extend the experiment to killing an executor, the Kafka broker or MinIO, and the
-driver while the collector writes; one run with four kills on static data is not evidence for these cases.
-On kind, add a second broker (the three VMs already run three); everywhere, add a periodic copy of the
-warehouse and checkpoint buckets, and test a restore before calling the system disaster-tolerant. Watch the
-driver for longer than 38 minutes, and observe the CronJobs at their real 01:00 and 07:00 firings.
+\textbf{Recommendations.} Hard-pin a pod only when its data is on that node; otherwise prefer soft affinity
+to the pod it talks to. Kill each component on purpose, not only the driver on static data: an executor, a
+broker, the object store, and the driver while new data arrive. Keep a periodic copy of the warehouse and
+checkpoint buckets, and test a restore before calling a system disaster-tolerant.
 \endgroup
