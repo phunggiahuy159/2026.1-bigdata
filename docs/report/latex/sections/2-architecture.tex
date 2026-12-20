@@ -14,7 +14,7 @@ where their outputs meet.
 
 \begin{figure}[tb]
 \centering
-\input{figures/lambda}
+\includegraphics[width=\textwidth]{lambda.pdf}
 \caption{Lambda overview. Kafka feeds both layers. The speed layer writes the speed block of each domain
 document in MongoDB and counters in Redis; the daily batch layer writes the batch block of the same
 document. The dashboard shows the batch score once it exists and the speed score until then
@@ -102,7 +102,7 @@ Prometheus + Grafana & Metrics and the operations dashboard & v3.17.0, 13.2.8 & 
 
 \begin{figure}[tb]
 \centering
-\input{figures/techstack}
+\includegraphics[width=\textwidth]{techstack.pdf}
 \caption{Technology stack by layer. The middle column is the data path from the CT logs to the dashboard;
 orchestration and monitoring span it, and everything runs on Kubernetes. Versions come from
 \protect\path{deploy/services.yaml}, \protect\path{docker/spark/} and \protect\path{uv.lock}.}\label{fig:techstack}
@@ -127,8 +127,8 @@ gives, for each arrow, the interface and the contract that both sides rely on.
 
 \begin{figure}[tb]
 \centering
-\input{figures/dataflow}
-\caption{Data flow of ScamRadar VN. Arrows are data movement; every Spark job is a \texttt{SparkApplication} created by the Spark Operator. Airflow starts the batch jobs; Prometheus scrapes the collector, the Spark drivers and the Kafka exporter.}\label{fig:dataflow}
+\includegraphics[width=\textwidth]{dataflow.pdf}
+\caption{Data flow of ScamRadar VN. Arrows are data movement; every Spark job is a \texttt{SparkApplication} created by the Spark Operator. Airflow starts the batch jobs; Prometheus scrapes the collector, the Spark drivers and the Kafka exporter. Kafka (Strimzi, KRaft) runs one broker on kind and three brokers on the VM cluster, with replication factor 3 and \texttt{min.insync.replicas} 2.}\label{fig:dataflow}
 \end{figure}
 
 The flow in Figure~\ref{fig:dataflow} reads as follows.

@@ -9,9 +9,9 @@ defanged (\texttt{hxxps://abc[.]com}), and none was opened.
 
 \begin{figure}[tb]
 \centering
-\input{figures/lakehouse}
-\caption{Lakehouse layers on Iceberg: each table under the job that writes it, with its write mode; arrows show
-what each job reads, and the Airflow DAG at the bottom gives the order. $^{\dagger}$Written by the gold step without a
+\includegraphics[width=\textwidth]{lakehouse.pdf}
+\caption{Lakehouse layers on Iceberg: each table with its partitioning, the job that writes it and its write mode; arrows show
+what each job reads, and the note at the bottom gives the order of the Airflow DAG. $^{\dagger}$Written by the gold step without a
 file in \protect\path{contracts/iceberg/}; not yet run on the cluster.}\label{fig:lakehouse}
 \end{figure}
 
@@ -79,7 +79,7 @@ batch\_ml score & day & 2,313 & failed: executor could not reach MongoDB on the 
 
 \begin{figure}[tb]
 \centering
-\input{figures/chart-batch}
+\includegraphics{chart-batch.pdf}
 \caption{Batch step durations on kind and on the three VMs (Table~\ref{tab:batch-cluster}), one run each; the factor is the three-VM time over the kind time. \texttt{batch\_silver}
 is left out because the runs read different spans of bronze, \texttt{batch\_ml score} because it failed on the
 VMs.}\label{fig:batch-times}
