@@ -248,7 +248,10 @@ def test_lite_certstream_server_pinned_to_storage_node():
         "deploy-certstream-server", "PROFILE=lite", "NODE_PIN=on", file="certstream-server.yaml"
     )
     dep = next(d for d in docs if d["kind"] == "Deployment")
-    assert dep["spec"]["template"]["spec"]["nodeSelector"] == {"bigd.role/storage": "true"}
+    spec = dep["spec"]["template"]["spec"]
+    assert "nodeSelector" not in spec  # preferred, để pod chuyển node được khi VM lưu trữ chết
+    pref = spec["affinity"]["nodeAffinity"]["preferredDuringSchedulingIgnoredDuringExecution"]
+    assert pref[0]["preference"]["matchExpressions"][0]["key"] == "bigd.role/storage"
 
 
 def test_lite_helm_flags_overlay_demo_and_pin_operators():
