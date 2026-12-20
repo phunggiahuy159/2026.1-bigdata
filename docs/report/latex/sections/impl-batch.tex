@@ -48,9 +48,16 @@ written with \texttt{MERGE INTO} (\path{jobs/batch_features/gold_job.py:31-42}):
 bucket (Lesson~4). \path{gold.brand_daily} (top TLDs and issuers per brand) and
 \path{gold.vn_daily} (Vietnamese-domain counts and CA share through a global window) are
 day-partitioned and written with \texttt{overwritePartitions()} (lines 52--53).
-\texttt{brand\_pivot} (\path{jobs/batch_features/gold.py:128-135}) pivots counts of brand by TLD (or by
-CA) into a wide table, and \texttt{unpivot\_counts} (lines 138--141) turns it back into
+\texttt{brand\_pivot} (\path{jobs/batch_features/gold.py:145-152}) pivots counts of brand by TLD (or by
+CA) into a wide table, and \texttt{unpivot\_counts} (lines 155--158) turns it back into
 \texttt{(brand\_id, category, domain\_count)} for dashboard charts; both have unit tests.
+The gold job now calls the pivot (\path{jobs/batch_features/gold_job.py:64}) through
+\texttt{brand\_tld\_pivot\_rows} (\path{gold.py:161}) and writes a fourth table,
+\path{gold.brand_tld_pivot}, with \texttt{overwritePartitions()} on \texttt{days(day)}: one row per
+brand, eleven fixed TLD columns plus \texttt{tld\_other}. The pivot values are passed explicitly,
+so Spark does not run an extra job to collect the distinct TLDs. The list is chosen by hand and has not
+been measured on real data. This step has not yet been run on the cluster, so the gold timings above
+do not include it.
 
 \paragraph{Cluster runs.}
 Table~\ref{tab:batch-cluster} lists the runs of 12 December 2026. Bronze held real data only for

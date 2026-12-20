@@ -23,7 +23,7 @@ Item & Where (file:line) & Measurement / note\\
 \endfoot
 Window (time windows) & \path{jobs/stream_detect/job.py:66} (1 minute), \path{:80} (1 hour) & Per-brand alert counts.\\
 Window functions (lag, rolling) & \path{jobs/batch_features/transforms.py:90-103} (\texttt{rangeBetween} 1\,h/24\,h/7\,d, \texttt{lag}); \path{jobs/batch_timeseries/transforms.py:52} (\texttt{rowsBetween}) & 24-hour baseline for the time-series spike detector.\\
-Pivot & \path{jobs/batch_features/gold.py:128-141} (\texttt{brand\_pivot}, \texttt{unpivot\_counts}) & Brand by TLD (or CA) wide table; unit tested.\\
+Pivot & \path{jobs/batch_features/gold.py:145-158} (\texttt{brand\_pivot}, \texttt{unpivot\_counts}); called by \path{jobs/batch_features/gold_job.py:64} & Brand by TLD wide table \path{gold.brand_tld_pivot} with fixed pivot values; unit tested, not yet run on the cluster.\\
 UDF & \path{jobs/batch_features/transforms.py:50-58} (\texttt{analyze\_udf}) & One call per registered domain per day: 282,254 calls on 12 Dec 2026.\\
 Custom aggregation & \path{jobs/stream_detect/state.py:29-84} (\texttt{applyInPandasWithState}, per-domain state); \path{jobs/batch_features/transforms.py:78,116,120} (\texttt{max\_by}, \texttt{approx\_count\_distinct}) & No user-defined aggregate function (UDAF) was written.\\
 Broadcast and sort-merge join & \path{jobs/batch_maintenance/benchmark.py:162-180}; broadcast variable \path{jobs/stream_detect/job.py:117} & 0.47\,s against 1.79\,s (3.8 times faster); shuffle 0.1\,MB against 26.7\,MB.\\

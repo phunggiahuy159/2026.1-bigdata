@@ -1,10 +1,15 @@
 import re
 from datetime import date
 
+from pyspark.sql import functions as F
+
 from jobs.batch_features import ddl_gold
 from jobs.batch_features.gold import (
+    PIVOT_COLUMNS,
+    PIVOT_TLDS,
     brand_daily_rows,
     brand_pivot,
+    brand_tld_pivot_rows,
     domain_history_rows,
     unpivot_counts,
     vn_daily_rows,
@@ -96,3 +101,29 @@ def test_brand_daily_vn_daily_and_pivot(spark, make_silver):
     long = {(r.brand_id, r.category): r.domain_count for r in unpivot_counts(
         brand_pivot(feats, "tld", ["top", "xyz", "vn"])).collect()}  # fmt: skip
     assert long == {("vietcombank", "top"): 2, ("vietcombank", "xyz"): 1}
+
+
+def test_brand_tld_pivot_rows_fixed_columns_and_other(spark, make_silver):
+    feats = build_domain_features(make_silver(silver_rows()), D).cache()
+    rows = brand_tld_pivot_rows(feats, D)
+    assert rows.columns == ["day", "brand_id", *PIVOT_COLUMNS]
+    (r,) = rows.collect()
+    assert (r.day, r.brand_id) == (D, "vietcombank")
+    # fixture: 2 domain .top, 1 domain .xyz, không TLD nào ngoài danh sách
+    assert (r.tld_top, r.tld_xyz, r.tld_com, r.tld_other) == (2, 1, 0, 0)
+    assert "top" in PIVOT_TLDS
+
+
+def test_brand_tld_pivot_other_bucket(spark, make_silver):
+    feats = build_domain_features(make_silver(silver_rows()), D).cache()
+    narrow = feats.withColumn("tld", F.when(F.col("tld") == "xyz", "zzz").otherwise(F.col("tld")))
+    (r,) = brand_tld_pivot_rows(narrow, D).collect()
+    assert (r.tld_top, r.tld_xyz, r.tld_other) == (2, 0, 1)
+
+
+def test_brand_tld_pivot_ddl_columns_match_rows():
+    ddl = re.sub(r"\s+", " ", ddl_gold.BRAND_TLD_PIVOT)
+    assert "PARTITIONED BY (days(day))" in ddl
+    for c in PIVOT_COLUMNS:
+        assert f"{c} BIGINT NOT NULL" in ddl
+    assert "gold.brand_tld_pivot" in ddl_gold.INTERNAL_TABLES
