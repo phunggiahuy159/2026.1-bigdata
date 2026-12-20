@@ -39,7 +39,7 @@ Eleven lessons (Section~\ref{sec:lessons}) record how the main problems were fou
 
 \subsection{Analysis of suitability for big data}
 \label{sec:suitability}
-The three Vs are measured on the \texttt{bigd} cluster in December 2026 (sources:
+The three Vs are measured on the \texttt{bigd} cluster from October to December 2026 (sources:
 \path{docs/benchmarks/ingestion.md} and \path{docs/report/data-source.md}); extrapolations are marked.
 Table~\ref{tab:three-vs} summarises them.
 
@@ -89,7 +89,7 @@ detects real phishing. The more honest row (rule signals removed) reaches recall
 at precision 0.93, and is still a rule-label result. The test set has only 62 positives, and the rule
 baseline of the speed layer has not been compared on the same split.
 \item \textbf{Safe Browsing.} 11,419 domains were queried; Google flagged 11. The rule-trained model
-missed 0 of 3 flagged positives that have features (recall 0/3), so the leak is not fixed and no
+found 0 of 3 flagged positives that have features (recall 0/3), so the leak is not fixed and no
 accuracy against real phishing is claimed. There are no hand labels yet; re-querying after a few days and a
 cross-annotated sample are the planned correction.
 \item \textbf{Short history.} Collection runs six hours a day and the batch tables hold a few days. The

@@ -35,7 +35,7 @@ how they are deployed and monitored.
 Layer & Components & Where in the repository\\
 \midrule
 Source & CT logs read by \path{certstream-server-rust}; \path{collector} publishes to Kafka & \path{ingestion/}\\
-Transport & Kafka topics \path{ct.raw}, \path{ct.dlq}, \path{alerts.v1} & \path{ingestion/kafka/topics.yaml}, \path{contracts/kafka/}\\
+Transport & Kafka topics \path{ct.raw}, \path{ct.dlq}, \path{ct.scored}, \path{alerts.v1} & \path{ingestion/kafka/topics.yaml}, \path{contracts/kafka/}\\
 Speed & \path{stream_bronze} (raw to Iceberg), \path{stream_detect} (scoring, alerts) & \path{jobs/stream_bronze/}, \path{jobs/stream_detect/}\\
 Batch & \path{batch_silver}, \path{batch_features}, \path{batch_graph}, \path{batch_ml}, \path{batch_timeseries}, enrichment, Iceberg maintenance & \path{jobs/batch_*/}, \path{enrichment/}\\
 Storage & Iceberg on MinIO (catalog Lakekeeper), MongoDB, Redis & \path{deploy/}, \path{contracts/iceberg/}\\

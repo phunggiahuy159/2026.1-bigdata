@@ -2,7 +2,7 @@
 
 \lessonpart{Problem Description}
 \textbf{Context and background.} The group stores bronze, silver and gold data as Apache Iceberg v2 tables on
-MinIO behind a Lakekeeper REST catalog (ten tables in \path{contracts/iceberg/}). The tables use three
+MinIO behind a Lakekeeper REST catalog (eleven tables in \path{contracts/iceberg/}). The tables use three
 different layouts: partitioned by day, partitioned by day and bucket, and bucketed only. All Parquet files are
 compressed with zstd (\texttt{write.parquet.compression-codec}, for example
 \path{jobs/batch_silver/ddl.py:36}).

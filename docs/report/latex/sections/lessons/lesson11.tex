@@ -163,7 +163,7 @@ and under a hard RAM budget remove work before adding memory.
 to the pod it talks to and short taint tolerations. Re-run the failover on the multi-site cluster and record
 the time to reschedule. Extend the experiment to killing an executor, the Kafka broker or MinIO, and the
 driver while the collector writes; one run with four kills on static data is not evidence for these cases.
-Add a second broker (or accept and document the risk) and a periodic copy of the warehouse and checkpoint
+On kind, add a second broker (the three-VM cluster already runs three with replication factor 3); everywhere, add a periodic copy of the warehouse and checkpoint
 buckets, and test a restore before calling the system disaster-tolerant. Watch the driver for longer than
 38 minutes, and observe the CronJobs at their real 01:00 and 07:00 firings.
 \endgroup

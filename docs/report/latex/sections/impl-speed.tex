@@ -83,7 +83,7 @@ totals per brand and hour & complete & Small table, rewritten each batch. Comple
 \end{tabularx}
 \end{table}
 
-The deployed job runs all three queries: the manifest \path{deploy/spark/stream-detect.yaml} sets
+The deployment manifest enables all three queries: the manifest \path{deploy/spark/stream-detect.yaml} sets
 \texttt{ENABLE\_TOTALS=1}, and the totals query reads the small scored topic \texttt{ct.scored} rather than
 \texttt{ct.raw}. Its result is not persisted anywhere, because the data contract has no storage for it; the
 top 10 rows go to the driver log. In complete mode every group stays in state and the watermark cannot clean
@@ -192,8 +192,8 @@ no field for the write time of a document.
 
 The goal of a few seconds is therefore not met. One core sustains roughly 10--30 certificates per second
 with this job, while the collector measured about 320 certificates per second on the live feed
-(\path{docs/report/data-source.md}). The job also scores every name twice, once in the alert query and once
-in the counting query. Adding executors and scoring once are the next steps; they were not done.
+(\path{docs/report/data-source.md}). In that measurement the job scored every name twice, once in the alert query and once
+in the counting query. Scoring once into \path{ct.scored} (\#84) and more executors (\#85) are now merged; their effect is not measured yet.
 
 \paragraph{Testing and what is not yet verified.}
 \label{sec:speed-tests}

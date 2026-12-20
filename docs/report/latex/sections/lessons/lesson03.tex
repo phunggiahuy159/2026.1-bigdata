@@ -68,5 +68,5 @@ three have to be measured. A saturated job measures queueing, not the pipeline.
 is written. Derive alert timestamps from the data so that replays are deterministic. Write sinks so that a replay is a no-op.
 
 \textbf{Recommendations.} Run the kill-the-driver test and record the recovery log; count the records dropped as late instead of dropping them silently; measure the sustained throughput of one
-core (we measured roughly 10--30 certificates per second against about 320 on the live feed) before quoting a latency; remove the double scoring (two queries each score every name);
+core (we measured roughly 10--30 certificates per second against about 320 on the live feed) before quoting a latency; measure the effect of scoring once into \path{ct.scored} (\#84, which removed the double scoring);
 and investigate the worse result with a two-second trigger, which we could not explain.
