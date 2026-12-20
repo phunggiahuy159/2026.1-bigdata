@@ -10,7 +10,7 @@ sau khi state đã bị dọn. Các truy vấn mỗi truy vấn một checkpoint
           nên append; chỉ domain mới hoặc điểm tăng -> Kafka alerts.v1 + MongoDB + Redis top.
   counts  (UPDATE, agg thương hiệu x phút): chỉ ghi lại các cặp đổi giá trị -> Redis
           cnt:{brand}:{minute}. Append sẽ chờ hết watermark mới ra; complete ghi lại mọi cặp.
-  totals  (COMPLETE, agg thương hiệu x 1 giờ; bật bằng ENABLE_TOTALS=1): bảng tổng nhỏ, ghi lại
+  totals  (COMPLETE, agg thương hiệu x 1 giờ; ENABLE_TOTALS=1, deploy đã bật): bảng nhỏ, ghi lại
           toàn bộ mỗi batch, in top 10 ra log. Complete giữ mọi nhóm trong state (watermark không
           dọn), chỉ hợp với bảng nhỏ có số nhóm chặn trên (114 thương hiệu x số giờ).
 Biến môi trường:
@@ -26,6 +26,7 @@ Biến môi trường:
   STATE_TTL_HOURS     mặc định 24
   TRIGGER_SECONDS     mặc định 10;  MAX_OFFSETS_PER_TRIGGER tuỳ chọn
   STARTING_OFFSETS    mặc định latest
+  ENABLE_TOTALS       "1" bật truy vấn totals (complete); TOTALS_KEEP_HOURS mặc định 24
 """
 
 from __future__ import annotations
@@ -99,8 +100,23 @@ def counts_stream(scored):
     )
 
 
-def totals_stream(scored):
-    """Số chứng chỉ khớp thương hiệu theo cửa sổ 1 giờ: bảng nhỏ cho output mode complete."""
+def totals_stream(scored, keep_hours: int | None = None):
+    """Số chứng chỉ khớp thương hiệu theo cửa sổ 1 giờ: bảng nhỏ cho output mode complete.
+
+    Complete giữ mọi nhóm trong state và watermark không dọn được chúng, nên số nhóm phải có chặn
+    trên. Bình thường là 114 thương hiệu x số giờ chạy (tối đa khoảng 2.700 nhóm mỗi ngày, chưa đo
+    dung lượng), nhưng một `seen_ts` lệch hàng năm sẽ tạo nhóm mới ngoài ý muốn. Vì vậy với
+    `keep_hours` chỉ nhận bản ghi có event_time trong [bây giờ - keep_hours, bây giờ + 1 giờ]. Bộ
+    lọc chặn các nhóm do dữ liệu lệch; nó KHÔNG xoá nhóm cũ đã nằm trong state (complete không làm
+    được), nên chạy nhiều ngày thì state vẫn tăng; muốn dọn thì xoá checkpoint `{base}/totals`
+    (bảng này không lưu ở đâu, chỉ in log).
+    """
+    if keep_hours:
+        now = F.current_timestamp()
+        scored = scored.where(
+            (F.col("event_time") >= now - F.expr(f"interval {int(keep_hours)} hours"))
+            & (F.col("event_time") <= now + F.expr("interval 1 hours"))
+        )
     return (
         scored.where(F.col("brand_id").isNotNull())
         .groupBy("brand_id", F.window("event_time", "1 hour"))
@@ -188,7 +204,10 @@ def main() -> None:
     queries = [score_q, alerts, counts]
     if os.environ.get("ENABLE_TOTALS") == "1":
         queries.append(
-            totals_stream(read_scored(spark, bootstrap, scored_topic, watermark))
+            totals_stream(
+                read_scored(spark, bootstrap, scored_topic, watermark),
+                int(os.environ.get("TOTALS_KEEP_HOURS", "24")),
+            )
             .writeStream.outputMode("complete")
             .foreachBatch(print_totals)
             .option("checkpointLocation", f"{base}/totals")

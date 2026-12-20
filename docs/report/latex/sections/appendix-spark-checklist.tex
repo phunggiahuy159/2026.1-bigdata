@@ -31,7 +31,7 @@ Partition pruning & \path{jobs/batch_silver/ddl.py:33} (\texttt{days(cert\_ts)})
 Bucketing & \path{jobs/batch_silver/ddl.py:33}; \path{jobs/batch_features/ddl_gold.py:21}; \path{jobs/batch_maintenance/benchmark.py:193} & 0.53\,s against 1.04\,s; shuffle 0.1\,MB against 12.1\,MB; no \texttt{Exchange} below the join.\\
 Caching & \path{jobs/batch_ml/job.py:147}; \path{jobs/batch_ml/job.py:108} (\texttt{persist}); \path{jobs/batch_maintenance/benchmark.py:287} & 0.54\,s against 6.83\,s for three actions on one result.\\
 Explain & \path{jobs/batch_maintenance/benchmark.py:86} (\texttt{explain("formatted")}) & Plans for every configuration in \path{docs/benchmarks/batch.md}.\\
-Output modes & \path{jobs/stream_detect/job.py:123} (append), \path{:135} (update), \path{:149} (complete) & Alerts, 1-minute counts and hourly counts.\\
+Output modes & \path{jobs/stream_detect/job.py:182} (append), \path{:194} (update), \path{:211} (complete) & Alerts, 1-minute counts and hourly counts; all three run in the deployed job.\\
 Watermark & \path{jobs/stream_detect/transform.py:71}; benchmark \path{jobs/stream_detect/bench/watermark.py} & 1/5/15 min: late rows dropped 4.46\%/2.17\%/0.23\%; state 70.5/230.4/304.5\,MB (lateness injected on purpose).\\
 State & \path{jobs/stream_detect/state.py:29-84} (state and timeout) & Per-domain alert state in \texttt{applyInPandasWithState}.\\
 Exactly-once & \path{jobs/stream_bronze/sink.py:27-60} (snapshot key); \path{jobs/stream_bronze/eos_check.py:38} & Four driver kills: 240,000 table rows = 240,000 Kafka records, 0 duplicates, 0 missing.\\

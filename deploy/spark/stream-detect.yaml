@@ -59,6 +59,7 @@ spec:
       - {name: WATERMARK, value: "5 minutes"}
       - {name: MIN_SCORE, value: "40"}
       - {name: TRIGGER_SECONDS, value: "10"} # PROFILE=demo đổi thành "30" (docs/benchmarks/streaming.md)
+      - {name: ENABLE_TOTALS, value: "1"} # output mode complete: bảng tổng theo thương hiệu x giờ (in log)
       - {name: PREFILTER, value: "0"} # PROFILE=demo đổi thành "1" (docs/benchmarks/streaming.md)
     envFrom:
       - secretRef:
