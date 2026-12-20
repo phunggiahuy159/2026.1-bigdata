@@ -4,6 +4,9 @@
 
 Nhóm 19, môn IT4043E (Big Data Storage and Processing).
 
+Báo cáo: [docs/report/ScamRadarVN-report.pdf](docs/report/ScamRadarVN-report.pdf), build từ nguồn LaTeX
+`docs/report/latex` bằng `make report` (sửa nguồn thì build và chép lại file PDF).
+
 ## Kiến trúc
 
 Hệ thống theo kiến trúc Lambda, phát hiện website lừa đảo mạo danh thương hiệu Việt từ Certificate Transparency:
