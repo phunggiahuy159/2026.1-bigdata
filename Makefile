@@ -170,7 +170,7 @@ MN_MAKE = KUBECONFIG=$(MN_KUBECONFIG) $(MAKE) PROFILE=demo STORAGE=local-path NO
 .PHONY: help helm-repos render-core storage-dirs secrets deploy-storage deploy-kafka deploy-minio \
 	deploy-catalog bootstrap-catalog deploy-topics deploy-mongo deploy-redis deploy-core \
 	build-collector load-collector deploy-collector deploy-certstream-server \
-	vm-kubeconfig vm-label vm-load vm-load-system vm-deploy vm-status vm-stream-pause vm-stream-resume vm-stream-clean mn-up mn-down mn-load mn-deploy mn-status report push-images build-spark load-spark deploy-spark-operator smoke-spark \
+	vm-kubeconfig vm-label vm-load vm-load-system vm-deploy vm-status vm-stream-pause vm-stream-resume vm-stream-clean mn-up mn-down mn-load mn-deploy mn-status report slides push-images build-spark load-spark deploy-spark-operator smoke-spark \
 	deploy-monitoring grafana airflow-up airflow-down deploy-airflow \
 	secrets-stream-detect deploy-stream-detect \
 	deploy-stream-bronze deploy-bronze-maintenance bronze-size \
@@ -270,6 +270,9 @@ deploy-redis:
 
 report:
 	$(MAKE) -C docs/report/latex report
+
+slides:
+	$(MAKE) -C docs/slides/latex slides
 
 build-spark:
 	docker build -f docker/spark/Dockerfile -t $(SPARK_IMAGE) .
