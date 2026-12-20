@@ -1,0 +1,229 @@
+% srslides.sty: 16:9 slides for the ScamRadar VN defense, on the article class.
+%
+% Beamer needs pgf, which this TeX installation does not have, so this package provides the few
+% things the deck uses: slides with an assertion title, section dividers with a progress bar, a
+% footer with the source and the slide number, backup numbering (B1, B2, ...) and a check that
+% reports a slide whose content does not fit (as an "Overfull \vbox" warning in the log).
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{srslides}[2026/12/20 ScamRadar VN slides]
+
+\RequirePackage[paperwidth=160mm,paperheight=90mm,left=9mm,right=9mm,top=6mm,bottom=8.5mm,
+  headheight=0pt,headsep=0pt,footskip=0pt]{geometry}
+\RequirePackage[T1]{fontenc}
+\RequirePackage[utf8]{inputenc}
+\RequirePackage{lmodern}
+\RequirePackage{tgheros}
+\renewcommand*\familydefault{\sfdefault}
+\RequirePackage{textcomp}
+\RequirePackage{xcolor}
+\RequirePackage{graphicx}
+\RequirePackage{array,booktabs,tabularx,colortbl}
+\RequirePackage{xparse}
+\RequirePackage{calc}
+\RequirePackage{eso-pic}
+\RequirePackage{microtype}
+\RequirePackage[hidelinks,pdfpagemode=UseOutlines,bookmarksopen,pdfdisplaydoctitle]{hyperref}
+\RequirePackage{bookmark}
+
+% Palette of the report figures (docs/report/figures-src/common.py, charts.py).
+\definecolor{srtext}{HTML}{191919}
+\definecolor{srmuted}{HTML}{666666}
+\definecolor{srgrid}{HTML}{E3E3E3}
+\definecolor{srgrey}{HTML}{C3C8CF}
+\definecolor{srblue}{HTML}{257DE0}
+\definecolor{srbluedark}{HTML}{1A5FB0}
+\definecolor{srbluelight}{HTML}{A9CBF2}
+\definecolor{srbluepale}{HTML}{EEF4FC}
+\definecolor{srorange}{HTML}{F47230}
+\definecolor{srsource}{HTML}{EEF1F5}
+\definecolor{sringest}{HTML}{E7F3E8}
+\definecolor{srkafka}{HTML}{FCEFD9}
+\definecolor{srspeed}{HTML}{FBE5E1}
+\definecolor{srbatch}{HTML}{E3ECF8}
+\definecolor{srstore}{HTML}{EFE6F5}
+\definecolor{srserve}{HTML}{DFF2F1}
+
+\setlength\parindent{0pt}
+\setlength\parskip{0pt}
+\setlength\arrayrulewidth{0.4pt}
+\setlength\heavyrulewidth{0.7pt}
+\setlength\lightrulewidth{0.4pt}
+\setlength\cmidrulewidth{0.4pt}
+\renewcommand\arraystretch{1.12}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\AtBeginDocument{\color{srtext}}
+% minipages and parboxes reset the paragraph shape; keep slide text ragged right everywhere
+\g@addto@macro\@parboxrestore{\raggedright}
+\graphicspath{{figures/}}
+\pagestyle{empty}
+\urlstyle{same}
+
+% ---------------------------------------------------------------- footer
+\newif\ifsr@footer
+\newif\ifsr@appendix
+\def\sr@source{}
+\def\sr@appoffset{0}
+\newcommand\sr@number{%
+  \ifsr@appendix B\the\numexpr\value{page}-\sr@appoffset\relax\else\thepage\fi}
+% \source{text}: one line at the bottom left of the current slide.
+\newcommand\source[1]{%
+  \sbox\z@{\scriptsize #1}%
+  \ifdim\wd\z@>126mm\PackageWarning{srslides}{Source line of page \thepage\space is too long}\fi
+  \gdef\sr@source{#1}}
+\AddToShipoutPictureFG{%
+  \ifsr@footer
+    \put(\LenToUnit{9mm},\LenToUnit{3.4mm}){\makebox[0pt][l]{\scriptsize\color{srmuted}\sr@source}}%
+    \put(\LenToUnit{151mm},\LenToUnit{3.4mm}){\makebox[0pt][r]{\scriptsize\color{srmuted}\sr@number}}%
+  \fi}
+
+% ---------------------------------------------------------------- slides
+\newsavebox\sr@titlebox
+\newsavebox\sr@bodybox
+\newif\ifsr@center
+\newcommand\srtitlefont{\fontsize{14}{16.5}\selectfont\bfseries}
+\newcommand\sr@bodysetup{%
+  \hsize\textwidth \linewidth\textwidth \columnwidth\textwidth
+  \raggedright \small \parindent\z@ \parskip\z@}
+
+% \begin{slide}[t|c]{Assertion title} ... \end{slide}
+\NewDocumentEnvironment{slide}{O{t} m}{%
+  \clearpage
+  \global\sr@footertrue
+  \gdef\sr@source{}%
+  \def\sr@tmp{#1}\def\sr@c{c}%
+  \ifx\sr@tmp\sr@c\sr@centertrue\else\sr@centerfalse\fi
+  \pdfbookmark[1]{#2}{slide.\thepage}%
+  \sbox\sr@titlebox{\parbox[b]{\textwidth}{\raggedright\srtitlefont #2}}%
+  \setbox\sr@bodybox\vbox\bgroup\sr@bodysetup
+}{%
+  \par\egroup
+  \dimen@=\dimexpr\ht\sr@titlebox+\dp\sr@titlebox+5.75mm+\ht\sr@bodybox+\dp\sr@bodybox-\textheight\relax
+  \ifdim\dimen@>\z@
+    \PackageWarning{srslides}{Slide on page \thepage\space overflows by \the\dimen@}%
+  \else
+    \typeout{srslides: page \thepage\space has \the\dimexpr-\dimen@\relax\space free}%
+  \fi
+  \vbox to\textheight{%
+    \offinterlineskip
+    \box\sr@titlebox
+    \kern 2.2mm
+    \hbox{\color{srblue}\vrule width 11mm height 0.55mm depth 0pt}%
+    \kern 3mm
+    \ifsr@center\vfil\fi
+    \box\sr@bodybox
+    \vfil}%
+  \clearpage}
+
+% \begin{plainslide} ... \end{plainslide}: a full page without title or footer (title page).
+\newenvironment{plainslide}{%
+  \clearpage
+  \global\sr@footerfalse
+  \setbox\sr@bodybox\vbox to\textheight\bgroup\sr@bodysetup
+}{%
+  \par\egroup
+  \box\sr@bodybox
+  \clearpage}
+
+% ---------------------------------------------------------------- section dividers
+\newcounter{srsec}
+\newcounter{sr@i}
+\def\sr@nsec{0}
+\def\sr@secname#1#2{\expandafter\gdef\csname sr@sec@#1\endcsname{#2}\xdef\sr@nsec{#1}}
+\newlength\sr@segw
+% \srsection[short name for the progress bar]{Title}{one line on what the section shows}
+\NewDocumentCommand\srsection{o m m}{%
+  \clearpage
+  \stepcounter{srsec}%
+  \global\sr@footertrue
+  \gdef\sr@source{}%
+  \immediate\write\@auxout{\string\sr@secname{\thesrsec}{\IfValueTF{#1}{#1}{#2}}}%
+  \pdfbookmark[0]{\thesrsec\space #2}{section.\thesrsec}%
+  \vbox to\textheight{%
+    \sr@bodysetup
+    \vfil
+    \hbox{%
+      \parbox[b]{24mm}{\fontsize{44}{44}\selectfont\bfseries\color{srblue}0\thesrsec}%
+      \parbox[b]{\dimexpr\textwidth-24mm\relax}{%
+        {\fontsize{24}{28}\selectfont\bfseries #2\par}%
+        \vspace{1.5mm}%
+        {\large\color{srmuted}#3\par}}}%
+    \vfil\vfil
+    \sr@progress
+    \kern 1mm}%
+  \clearpage}
+% Progress bar: one segment per section, the current one in blue.
+\newcommand\sr@progress{%
+  \ifnum\sr@nsec>\z@
+    \setlength\sr@segw{\dimexpr(\textwidth-2.5mm*\numexpr\sr@nsec-1\relax)/\sr@nsec\relax}%
+    \setcounter{sr@i}{0}%
+    \hbox{%
+      \loop\ifnum\value{sr@i}<\sr@nsec
+        \stepcounter{sr@i}%
+        \ifnum\value{sr@i}>1 \hspace{2.5mm}\fi
+        \parbox[t]{\sr@segw}{%
+          \ifnum\value{sr@i}=\value{srsec}\color{srblue}\else\color{srgrey}\fi
+          \rule{\sr@segw}{0.7mm}\par\vspace{1.2mm}%
+          \small\ifnum\value{sr@i}=\value{srsec}\bfseries\color{srbluedark}\else\color{srmuted}\fi
+          \csname sr@sec@\the\value{sr@i}\endcsname}%
+      \repeat}%
+  \fi}
+
+% \srappendix: backup slides follow, numbered B1, B2, ... (the divider itself has no number).
+\newcommand\srappendix{%
+  \clearpage
+  \global\sr@appendixtrue
+  \xdef\sr@appoffset{\the\value{page}}%
+  \global\sr@footerfalse
+  \pdfbookmark[0]{Backup slides}{backup}%
+  \vbox to\textheight{%
+    \sr@bodysetup
+    \vfil
+    {\fontsize{24}{28}\selectfont\bfseries Backup slides\par}%
+    \vspace{1.5mm}%
+    {\large\color{srmuted}Spark checklist, measurements and deployment details\par}%
+    \vfil\vfil}%
+  \clearpage}
+
+% ---------------------------------------------------------------- building blocks
+% points: short bullet list with a small blue square.
+\newenvironment{points}[1][1.2mm]{%
+  \list{\textcolor{srblue}{\rule[0.32ex]{1.3mm}{1.3mm}}}{%
+    \setlength\leftmargin{4mm}\setlength\labelwidth{2.3mm}\setlength\labelsep{1.7mm}%
+    \setlength\itemsep{#1}\setlength\parsep{0pt}\setlength\topsep{0pt}%
+    \setlength\partopsep{0pt}\setlength\itemindent{0pt}}}{\endlist}
+
+% \kicker{text}: small blue label above a block.
+\newcommand\kicker[1]{{\small\bfseries\color{srbluedark}#1\par}\vspace{1mm}}
+
+% \stat{width}{number}{label}: a number with a short label under a thin blue rule.
+\NewDocumentCommand\stat{m m m}{%
+  \begin{minipage}[t]{#1}\raggedright
+    {\color{srbluelight}\rule{\linewidth}{0.5mm}}\par\vspace{1.6mm}%
+    {\fontsize{19}{22}\selectfont\bfseries #2\par}\vspace{1mm}%
+    {\small #3\par}%
+  \end{minipage}}
+
+% \takeaway{text}: the one message of a slide, in a pale box with a blue bar.
+\newcommand\takeaway[1]{%
+  \par\noindent
+  {\setlength\fboxsep{0pt}%
+   \colorbox{srbluepale}{\hbox to\linewidth{%
+     {\color{srblue}\vrule width 0.8mm}\hspace{2.6mm}%
+     \parbox{\dimexpr\linewidth-0.8mm-5.2mm\relax}{%
+       \vspace{1.7mm}\raggedright\color{srtext}#1\par\vspace{1.5mm}}%
+     \hfil}}}\par}
+
+% \step{fill}{width}{height}{text}: one box of a process strip; \stepto: the arrow between boxes.
+\newcommand\step[4]{%
+  {\setlength\fboxsep{1.6mm}%
+   \colorbox{#1}{\parbox[c][#3][c]{\dimexpr#2-3.2mm\relax}{\centering\small #4}}}}
+\newcommand\stepto{\makebox[6mm]{\color{srmuted}\large$\rightarrow$}}
+
+% \outmode{mode}{what}: heading of one card on the speed-layer slide.
+\newcommand\outmode[2]{{\large\bfseries\color{srblue}#1\par}\vspace{0.6mm}{\bfseries #2\par}\vspace{1.2mm}}
+\newcommand\muted[1]{{\color{srmuted}#1}}
+\newcommand\hl[1]{{\color{srbluedark}\bfseries #1}}
+\newcommand\code[1]{\texttt{#1}}
+\endinput
