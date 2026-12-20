@@ -17,18 +17,22 @@ quick viewing and slides.
 `serving/README.md`) and Playwright with Chromium. It loads only the app's own address and blocks every other
 request.
 
-`common.py` holds the shared style: one colour per layer, fonts, nodes with a logo, text boxes, Kafka topics.
+`lambda.py`, `dataflow.py`, `lakehouse.py` and `topology.py` call `arch.py`, which draws these four
+diagrams and the slide versions (`docs/slides/figures-src/slide_diagrams.py`) with matplotlib. `sysdiag.py`
+holds their style: a tinted panel per layer, cards with a logo, Kafka topics, straight arrows, one font
+size per role; the layout is in millimetres at the slide width and scaled for the report page.
+`techstack.py` still uses `common.py` and mingrammer/diagrams.
 
 ## Build
 
 ```bash
-pip install diagrams matplotlib pillow   # and Graphviz, for the `dot` command
+pip install diagrams matplotlib pillow   # and Graphviz, for techstack.py
 docs/report/figures-src/build.sh
 make report
 ```
 
-The diagrams use [mingrammer/diagrams](https://github.com/mingrammer/diagrams) on top of Graphviz; the charts
-use matplotlib. The numbers in `charts.py` are copied from the latency table in `impl-speed.tex` and the batch
+`techstack.py` uses [mingrammer/diagrams](https://github.com/mingrammer/diagrams) on top of Graphviz; the
+other diagrams and the charts use matplotlib, with the logos of the `diagrams` package and `icons/`. The numbers in `charts.py` are copied from the latency table in `impl-speed.tex` and the batch
 table in `impl-batch.tex`; change both together.
 
 ## Icons
