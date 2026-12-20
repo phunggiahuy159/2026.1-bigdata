@@ -67,7 +67,10 @@ LogisticRegression & no rule signals & 0.379 & 0.848 & 0.929 & 0.210 & 0.50\\
 
 ``Full'' includes \texttt{brand\_matched}, \texttt{keyword\_count}, \texttt{risky\_tld}, \texttt{has\_confusables} and
 \texttt{brand\_distance}, exactly the conditions of the labelling rules; ``no rule signals'' keeps structure and
-certificate behaviour (age, number of subject alternative names, entropy, hyphens, digit ratio). The best model (\texttt{gbt-v1}) scored 282,254
+certificate behaviour (age, number of subject alternative names, entropy, hyphens, digit ratio). The row to
+read is the last one: without the rule signals, LR reaches PR-AUC 0.379, while a random ranking scores the positive
+rate, 62/35,559 $=$ 0.0017, so structure and certificate behaviour alone rank about 220 times better than chance.
+The full-feature rows serve only as a leak check (next paragraph). The best model (\texttt{gbt-v1}) scored 282,254
 domains into \texttt{gold.domain\_scores} (score $=$ round(probability $\times 100$)) and the \texttt{batch} block of
 MongoDB \texttt{domains} (``newer wins'', \path{contracts/mongodb/README.md}).
 
@@ -83,6 +86,39 @@ The leak is not fixed: SB added 11 positives to 292 rule positives, so the combi
 rule-labelled one, and 3 positives cannot estimate recall or PR-AUC, so the 0 of 3 must not be quoted as accuracy; in
 the combined run the SB part of the test set has 621 rows and 0 positives. The LR ``full'' row of the SB-held-out run
 was lost when the driver was \texttt{OOMKilled}.
+
+\paragraph{Labelled alert sample.}
+To measure the alerts themselves, \path{labeling/eval_alerts.py} uses 200 domains drawn with a fixed seed from the
+MongoDB snapshot of 12 December 2026: stratum S has 120 random domains among the 8,419 with a speed alert, and stratum B
+has 80 random domains among the 664 that have both a speed and a batch score. Labels follow
+\path{labeling/RULES.md} and were assigned by an LLM (Claude Sonnet) from the domain name only, without the system's
+scores; no domain was opened. A team member reviewed all 200 and changed none, and there is no second independent
+annotator, so no agreement score is given. The labels are in \path{data/labels/manual_labels.csv}, defanged
+(Table~\ref{tab:ml-sample}).
+
+\begin{table}[H]
+\centering
+\caption{Labelled sample of 200 alerted domains (31 phishing, 34 suspicious, 135 clean). Intervals are 95\% Wilson
+intervals; AP is average precision.}\label{tab:ml-sample}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Measure & Result\\
+\midrule
+Alert precision, S (phishing) & 25/120 $=$ 0.21 (0.15--0.29)\\
+Alert precision, S (phishing or suspicious) & 50/120 $=$ 0.42 (0.33--0.51)\\
+S by speed score: $<$50 / 50--59 / 60+ & 17/90, 8/24, 0/6 phishing\\
+B: AP of a random ranking (phishing share) & 6/80 $=$ 0.075\\
+B: AP of the speed score & 0.107\\
+B: AP of the batch score (\texttt{gbt-v1}) & 0.089\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+About one alert in five is a likely phishing name and two in five are at least suspicious; most false alerts are
+coincidental string matches (ordinary words or place names one edit from a brand, shared platform hosts), and 24 of
+the 31 phishing labels are one series of look-alike names of a Lotte brand under \texttt{.ph}. On stratum B neither
+score ranks phishing far above chance and the batch model is not better than the rules; with 6 positives these AP
+values are rough.
 
 \paragraph{Time series.}
 \path{jobs/batch_timeseries/} counts alerts per brand and hour from MongoDB \texttt{alerts} (30-day TTL), fills gaps

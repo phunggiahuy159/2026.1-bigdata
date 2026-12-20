@@ -86,7 +86,8 @@ The limitations below are stated as measured (\path{docs/report/report.md}, Sect
 \item \textbf{Label leak.} Training labels come from rules over the same features the full model sees, so
 an area under the precision-recall curve (PR-AUC) of 0.997--1.000 shows that the model reproduces the rules, not that it
 detects real phishing. The more honest row (rule signals removed) reaches recall 0.21 (13 of 62 positives)
-at precision 0.93, and is still a rule-label result. The test set has only 62 positives.
+at precision 0.93 (PR-AUC 0.379, about 220 times a random ranking), and is still a rule-label result. The test
+set has only 62 positives. On a labelled random sample of 120 alerts, 21\% are likely phishing (Section~\ref{sec:ml}).
 \item \textbf{Safe Browsing.} 11,419 domains were queried; Google flagged 11. The rule-trained model
 found 0 of 3 flagged positives that have features, so no accuracy against real phishing is claimed.
 \item \textbf{Short history.} Collection runs six hours a day and the batch tables hold a few days. The
