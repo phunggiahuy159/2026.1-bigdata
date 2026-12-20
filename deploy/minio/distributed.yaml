@@ -1,0 +1,21 @@
+# MINIO_MODE=distributed (cụm VM, docs/deploy/multinode.md): chồng sau values.yaml và profile.
+# `replicas` đặt bằng --set replicas=$(MINIO_REPLICAS) (mặc định 3; 2 để thử ở một site).
+# Mỗi pod 2 ổ: 2 pod = 4 ổ, 3 pod = 6 ổ, đủ erasure coding. persistence.size là dung lượng MỖI ổ.
+# Cần STORAGE=local-path (PVC động); PV hostPath tĩnh của kind không dùng được.
+mode: distributed
+drivesPerNode: 2
+
+persistence:
+  enabled: true
+  storageClass: local-path
+  size: 20Gi
+
+# Chart mặc định request 16Gi ở chế độ distributed nên phải đặt lại. Nguồn: working set MinIO đo
+# 156 MiB (docs/deploy/multinode.md, bigd-mn); limit 512Mi là mức của profile demo.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi

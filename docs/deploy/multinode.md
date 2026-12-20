@@ -619,8 +619,43 @@ Mỗi executor nhiều-executor của lite là **heap 768m + overhead 1280m = 20
 **Chưa đo**: working set 1 core là khoảng 1750 MiB ở heap 1g, nên limit 2048 chỉ chừa khoảng 300 MiB; VM3 chạy sát 100% RAM, dùng swap khi có batch (dừng `stream-detect` như ở trên). Dấu hiệu sai: executor `OOMKilled`; cách gỡ: đặt `VM_LITE_STREAM_EXECUTORS=2` (một ở mỗi VM, hết áp lực VM3).
 Chuyển sang chấm điểm một lần (P3): query score đọc `ct.raw` rồi ghi tên đạt ngưỡng ra topic `ct.scored` (6 partition, `replicas` theo `KAFKA_REPLICAS`, nén zstd, giữ 24 giờ, trong `ingestion/kafka/topics.yaml`, `make deploy-topics` chờ `Ready`); alerts và counts đọc `ct.scored`.
 
+## MinIO distributed (cụm VM)
+
+Lý do: MinIO standalone là một pod, một ổ, ở VM lưu trữ; mất VM đó là mất warehouse (Iceberg), checkpoint streaming và mô hình. Chế độ distributed chia dữ liệu ra các VM bằng erasure coding.
+**Trạng thái: có cấu hình và test, chưa chạy trên cụm nào** (chưa `helm install`, chưa đo RAM, chưa thử mất một VM). `helm template` với bộ cờ này chỉ để kiểm cấu hình hợp lệ.
+
+**Bật.** `MINIO_MODE=distributed` (mặc định `standalone`, kind và `default`/`demo` ra lệnh y như cũ), `MINIO_REPLICAS` (mặc định 3, cho phép 2). Cần `STORAGE=local-path`. `make vm-deploy VM_PROFILE=lite` tự dùng distributed (đổi bằng `VM_MINIO_MODE=standalone`); `VM_PROFILE=full` vẫn standalone.
+Chart `minio` 5.4.0: `mode: distributed`, `drivesPerNode: 2` (2 pod = 4 ổ, 3 pod = 6 ổ; erasure coding cần tối thiểu 4 ổ), mỗi ổ 20 GiB PVC `local-path` (`deploy/minio/distributed.yaml`). Với `NODE_PIN=on`, pod chạy trên node mang nhãn `bigd.role/minio=true`, mỗi pod một node nhờ `podAntiAffinity` bắt buộc theo hostname (`deploy/pin/minio-distributed.yaml`).
+`make vm-label VM_PROFILE=lite` gắn nhãn `bigd.role/minio` cho cả 3 VM; chỉ gắn 2 VM (ví dụ cùng một site) bằng `VM_MINIO_VMS="2 3"`: số pod tự bằng số VM đó, VM còn lại bị gỡ nhãn. Service vẫn tên `minio` (cổng 9000) nên Lakekeeper và Spark không đổi cấu hình.
+
+**Resources.** Chart distributed mặc định request 16 GiB, nên đặt lại: request 100m CPU và 256 MiB, limit 1 CPU và 512 MiB. Nguồn: working set MinIO đo 156 MiB ở standalone (mục "Kết quả chạy thử 16/12"), limit 512 MiB là của `PROFILE=demo`. Chưa đo ở chế độ distributed, nơi mỗi pod giữ thêm metadata và quản lý 2 ổ.
+
+**Ngân sách RAM và đánh đổi.** Trước đây VM batch request 4864/4900 MiB (broker 768 và hai executor `stream-detect` 2048 mỗi cái), không còn chỗ cho thêm pod. Thêm MinIO 256 MiB thì thành 5120 MiB, vượt. Cách chọn: `VM_LITE_STREAM_EXECUTORS` mặc định **2** khi MinIO distributed (một executor mỗi VM, anti-affinity preferred; vẫn 3 khi `VM_MINIO_MODE=standalone`). Đánh đổi: 2 lõi cho `stream-detect` thay vì 3, nên throughput của speed layer thấp hơn mức 3 executor. `ct.scored` (chấm điểm một lần) đã bỏ phần đọc và chấm lại, nhưng **chưa đo** xem 2 executor có đủ cho khoảng 600 bản ghi/giây; nếu không đủ, tăng `VM_LITE_STREAM_EXECUTORS=3` và chấp nhận VM batch sát trần hoặc dùng `VM_MINIO_VMS="1 2"` (MinIO ngoài VM batch, 2 pod).
+
+| VM | CPU request | RAM request | Thay đổi |
+| --- | --- | --- | --- |
+| lưu trữ | 900 | 2624 | MinIO 384 → 256 MiB |
+| serving | 1350 | 4736 | thêm MinIO (4480 → 4736) |
+| batch | 800 | 3072 | thêm MinIO, bớt một executor (4864 → 3072) |
+
+(Số CPU và RAM của VM batch ở đây là request tính từ manifest; `tests/deploy/test_lite.py` tính lại và kiểm trần 4900 MiB, CPU serving ≤ 1400m.) Hệ quả phụ: VM batch còn chỗ cho job smoke cạnh `stream-detect` mà không cần `vm-stream-pause`; job batch lớn (executor features, ML) chưa tính, vẫn dùng `vm-stream-pause` nếu thiếu RAM.
+
+**Chuyển từ standalone sang distributed.** Phải dựng lại MinIO vì hai chế độ không chung ổ. Dữ liệu cần giữ: bucket `warehouse`, `checkpoints`, `models`.
+1. Dừng ghi: `make collect-off` (hoặc scale collector về 0), xoá `SparkApplication` `stream-detect` và `stream-bronze` (`make vm-stream-pause` cho `stream-detect`) để không còn gì ghi vào MinIO.
+2. Sao ra ngoài cụm bằng `mc` trên máy điều khiển, qua `kubectl port-forward -n minio svc/minio 9000`: `mc alias set old http://127.0.0.1:9000 <user> <password>` rồi `mc mirror old/warehouse ./dump/warehouse` (tương tự `checkpoints`, `models`). Không commit thư mục `dump`.
+3. Gỡ MinIO cũ và PVC của nó (`helm uninstall minio -n minio`, xoá PVC), gắn nhãn (`make vm-label VM_PROFILE=lite`), cài lại (`make vm-deploy VM_PROFILE=lite` hoặc `deploy-minio` với bộ biến `vm-deploy` truyền vào), chờ đủ pod `minio-0..N-1` Ready.
+4. Sao ngược: `mc mirror ./dump/warehouse new/warehouse` (cùng `checkpoints`). Tên bucket giữ nguyên nên đường dẫn `s3://warehouse/...` trong metadata Iceberg và catalog Lakekeeper vẫn đúng; không cần đăng ký lại bảng.
+5. Mô hình: hoặc mirror bucket `models`, hoặc `make model-import MODEL_TAR=<tar>` (`vm-deploy` đã làm bước này).
+6. Chạy lại `stream-bronze` và `stream-detect`.
+**Checkpoint:** giữ `warehouse` và `checkpoints` của `stream-bronze` cùng nhau (cùng thời điểm, sau khi đã dừng job): checkpoint ghi offset Kafka đã xử lý tương ứng với những gì có trong bảng. Mất một trong hai thì không nhất quán: xoá cả hai và dựng lại bronze từ `ct.raw` (còn tối đa 48 giờ) thay vì giữ nửa chừng. Với `stream-detect`, checkpoint có thể xoá (cảnh báo chỉ là dẫn xuất; job đọc lại từ offset sớm nhất còn trong Kafka). Chưa thử các bước này trên cụm.
+Cách thay thế, nếu không cần dữ liệu cũ: bỏ qua bước 2 và 4, dựng MinIO mới rồi chạy lại collector và các job.
+
+**Chỉ bật đủ 3 VM khi cùng LAN.** MinIO distributed ghi đồng bộ: một lần ghi chỉ xong khi đủ số ổ (quorum) xác nhận, nên chậm theo VM chậm nhất. Cụm hiện đang 2 site nối qua relay chậm (khoảng 25 KiB/s, ping 1 đến 2 giây): ghi qua đó sẽ nghẽn cả checkpoint của Spark. Ở bố cục 2 site, đặt `VM_MINIO_VMS` là các VM cùng site (2 pod, 4 ổ) và để VM xa ngoài MinIO; chỉ khi cả 3 VM cùng một LAN mới dùng mặc định 3 pod. Lưu ý: 2 pod chịu được mất 1 ổ nhưng với 4 ổ, mất một VM (2 ổ) làm mất khả năng ghi.
+Hạn chế khác: `make bronze-size` (`du` qua `deploy/minio`) chỉ đúng với standalone; distributed là StatefulSet nên dùng `kubectl exec -n minio minio-0 -- du -sk /export-0` (dung lượng một ổ, chưa gồm erasure coding).
+
 ## Việc còn lại
 
+- Chạy thử MinIO distributed trên cụm (cùng LAN): RAM thật của pod, ghi/đọc, mất một VM (mục "MinIO distributed").
 - Đo lại speed layer sau #84 và #85 (`ct.scored`, nhiều executor).
 - Thử tắt hẳn một VM (đã thử xoá pod broker: ISR đủ lại sau 137 giây).
 - Prometheus, Grafana, Spark Operator, Strimzi operator chưa ghim (chạy ở node nào cũng được); quyết định đặt ở VM1.

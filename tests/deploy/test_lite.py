@@ -101,11 +101,19 @@ def _per_vm() -> dict[str, dict[str, tuple[int, int, int, int]]]:
         demo + "iceberg-catalog.yaml",
         lite + "iceberg-catalog.yaml",
     )
-    # vm-deploy lite: 3 executor x 1 core, 1 ở VM serving, 2 ở VM batch
-    det = _render("deploy-stream-detect", *LITE, "STREAM_EXECUTORS=3", file="stream-detect.yaml")[
+    # vm-deploy lite: MinIO distributed (một pod mỗi VM) nên 2 executor x 1 core, mỗi VM một
+    det = _render("deploy-stream-detect", *LITE, "STREAM_EXECUTORS=2", file="stream-detect.yaml")[
         0
     ]["spec"]
-    assert det["executor"]["instances"] == 3
+    assert det["executor"]["instances"] == 2
+    minio = _res(
+        _values(
+            "deploy/minio/values.yaml",
+            demo + "minio.yaml",
+            lite + "minio.yaml",
+            "deploy/minio/distributed.yaml",
+        )["resources"]
+    )
     return {
         "VM1": {
             "broker": broker,
@@ -116,11 +124,7 @@ def _per_vm() -> dict[str, dict[str, tuple[int, int, int, int]]]:
                     "deploy/kafka/strimzi-operator-values.yaml", lite + "strimzi-operator.yaml"
                 )["resources"]
             ),
-            "minio": _res(
-                _values("deploy/minio/values.yaml", demo + "minio.yaml", lite + "minio.yaml")[
-                    "resources"
-                ]
-            ),
+            "minio": minio,
             "lakekeeper": _res(cat["catalog"]["resources"]),
             "postgresql": _res(cat["postgresql"]["resources"]),
             "spark-operator controller": _res(so["controller"]["resources"]),
@@ -129,6 +133,7 @@ def _per_vm() -> dict[str, dict[str, tuple[int, int, int, int]]]:
         },
         "VM2": {
             "broker": broker,
+            "minio": minio,
             "mongodb": _res(
                 _values("deploy/mongodb/values.yaml", demo + "mongodb.yaml", lite + "mongodb.yaml")[
                     "resources"
@@ -146,8 +151,8 @@ def _per_vm() -> dict[str, dict[str, tuple[int, int, int, int]]]:
         },
         "VM3": {
             "broker": broker,
-            "stream-detect executor 1": _spark_pod(det["executor"]),
-            "stream-detect executor 2": _spark_pod(det["executor"]),
+            "minio": minio,
+            "stream-detect executor": _spark_pod(det["executor"]),
         },
     }
 
@@ -279,7 +284,7 @@ def test_lite_request_cpu_fits_each_vm():
     vms = _per_vm()
     cpu = {vm: sum(p[0] for p in pods.values()) for vm, pods in vms.items()}
     # VM streaming + serving chỉ 2 CPU: chừa cho k3s agent, hệ điều hành và cao điểm
-    assert cpu["VM2"] <= 1300, cpu  # thêm 1 executor (500m); VM2 đo chỉ dùng khoảng 0,3 lõi
+    assert cpu["VM2"] <= 1400, cpu  # thêm MinIO 100m; VM2 đo chỉ dùng khoảng 0,3 lõi
     assert cpu["VM1"] <= 2000 and cpu["VM3"] <= 2000, cpu
 
 
@@ -296,17 +301,19 @@ def test_lite_request_memory_fits_node_allocatable():
             assert cpu_r <= cpu_l and mem_r <= mem_l, (vm, name)
 
 
-def test_lite_batch_on_vm3_needs_stream_pause_to_fit():
-    """Batch (driver + executor 512m) cộng stream-detect đang chạy vượt allocatable VM batch."""
+def test_lite_batch_on_vm3_pause_needed_only_with_three_executors():
+    """Bố cục cũ (MinIO standalone, 3 executor, 2 ở VM batch) vượt allocatable khi chạy batch.
+    Bố cục distributed (2 executor) có chỗ cho job smoke; job batch lớn hơn chưa tính (chưa đo)."""
     vm3 = _per_vm()["VM3"]
     spec = _render("smoke-spark", "PROFILE=lite", "NODE_PIN=on", file="smoke-iceberg.yaml")[0][
         "spec"
     ]
     batch = _spark_pod(spec["driver"])[2] + _spark_pod(spec["executor"])[2]
-    running = sum(p[2] for p in vm3.values())
-    paused = vm3["broker"][2]
-    assert running + batch > 4900  # phải tạm dừng stream-detect
-    assert paused + batch <= 4900
+    executor = vm3["stream-detect executor"][2]
+    old_running = vm3["broker"][2] + 2 * executor
+    assert old_running + batch > 4900  # phải tạm dừng stream-detect
+    assert vm3["broker"][2] + batch <= 4900
+    assert sum(p[2] for p in vm3.values()) + batch <= 4900
 
 
 def test_lite_broker_requests_equal_limits_memory():
@@ -325,7 +332,9 @@ def test_vm_profile_lite_make_variables_and_labels():
         "KAFKA_REPLICAS=3",
         "NODE_PIN=on",
         "SPARK_EXECUTORS=1",
-        "STREAM_EXECUTORS=3",
+        "STREAM_EXECUTORS=2",
+        "MINIO_MODE=distributed",
+        "MINIO_REPLICAS=3",
         "PULL_POLICY=IfNotPresent",
     ):
         assert part in line, part
@@ -335,12 +344,16 @@ def test_vm_profile_lite_make_variables_and_labels():
         if "kubectl label node" in ln:
             labels[ln.split("ssh ")[1].split(" ")[0]] = set(ln.split("--overwrite ")[1].split())
     assert labels["u3@h3"] == {
-        f"bigd.role/{r}=true" for r in ("batch", "streaming", "stream-exec", "kafka")
+        f"bigd.role/{r}=true" for r in ("batch", "streaming", "stream-exec", "kafka", "minio")
     }
     assert labels["u2@h2"] == {
-        f"bigd.role/{r}=true" for r in ("streaming", "serving", "stream-exec", "kafka")
+        f"bigd.role/{r}=true" for r in ("streaming", "serving", "stream-exec", "kafka", "minio")
     } | {"bigd.role/batch-"}
-    assert labels["u1@h1"] == {"bigd.role/storage=true", "bigd.role/kafka=true"}
+    assert labels["u1@h1"] == {
+        "bigd.role/storage=true",
+        "bigd.role/kafka=true",
+        "bigd.role/minio=true",
+    }
     # VM2 và VM3 mang stream-exec; chỉ VM3 mang batch
     assert sum("bigd.role/stream-exec=true" in v for v in labels.values()) == 2
     assert sum("bigd.role/batch=true" in v for v in labels.values()) == 1
@@ -389,3 +402,94 @@ def test_ct_scored_topic_matches_pattern():
     assert spec["config"] == {"retention.ms": 24 * 3600 * 1000, "compression.type": "zstd"}
     kafka3 = _make_n("deploy-topics", "KAFKA_REPLICAS=3")
     assert "kafkatopic/ct.scored" in kafka3 and "replicas: 3" in kafka3
+
+
+def _minio_helm(*variables: str) -> str:
+    out = _make_n("deploy-minio", *variables)
+    return next(x for x in out.splitlines() if "helm upgrade" in x or x.startswith("\t-f"))
+
+
+def test_minio_standalone_is_default_and_unchanged():
+    base = _make_n("deploy-minio", "STORAGE=local-path", "NODE_PIN=on")
+    assert (
+        _make_n("deploy-minio", "STORAGE=local-path", "NODE_PIN=on", "MINIO_MODE=standalone")
+        == base
+    )
+    for marker in ("distributed", "replicas", "minio-distributed"):
+        assert marker not in base
+    assert "-f deploy/pin/minio.yaml" in base
+    assert "distributed" not in _make_n("deploy-minio", "PROFILE=demo")
+    assert "distributed" not in _make_n("vm-deploy", *VM, "MODEL_TAR=/etc/hostname")
+    full = _make_n("vm-label", *VM)
+    assert "minio" not in full
+
+
+def test_minio_distributed_flags_and_replicas():
+    out = _make_n(
+        "deploy-minio",
+        "STORAGE=local-path",
+        "NODE_PIN=on",
+        "MINIO_MODE=distributed",
+        "PROFILE=lite",
+    )
+    assert "-f deploy/pin/minio-distributed.yaml" in out and "-f deploy/pin/minio.yaml" not in out
+    assert out.index("profile/lite/minio.yaml") < out.index("deploy/minio/distributed.yaml")
+    assert "--set replicas=3" in out
+    two = _make_n(
+        "deploy-minio", "STORAGE=local-path", "MINIO_MODE=distributed", "MINIO_REPLICAS=2"
+    )
+    assert (
+        "--set replicas=2" in two and "minio-distributed" not in two
+    )  # không ghim khi NODE_PIN=off
+    bad = subprocess.run(
+        ["make", "-n", "deploy-minio", "MINIO_MODE=distributed"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert bad.returncode != 0 and "STORAGE=local-path" in bad.stderr
+
+
+def test_minio_distributed_values_drives_resources_and_anti_affinity():
+    v = yaml.safe_load((ROOT / "deploy/minio/distributed.yaml").read_text())
+    assert v["mode"] == "distributed" and v["drivesPerNode"] == 2
+    assert v["persistence"]["storageClass"] == "local-path"
+    r = v["resources"]
+    assert _mem(r["requests"]["memory"]) == 256 and _mem(r["limits"]["memory"]) == 512
+    pin = yaml.safe_load((ROOT / "deploy/pin/minio-distributed.yaml").read_text())
+    assert pin["nodeSelector"] == {"bigd.role/minio": "true"}
+    term = pin["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"][0]
+    assert term["topologyKey"] == "kubernetes.io/hostname"
+    assert term["labelSelector"]["matchLabels"] == {"app": "minio", "release": "minio"}
+    # N pod x 2 ổ: 2 pod = 4 ổ, 3 pod = 6 ổ (erasure coding cần tối thiểu 4 ổ)
+    assert 2 * v["drivesPerNode"] >= 4
+
+
+def test_vm_minio_vms_limits_labels_and_replicas():
+    out = _make_n(
+        "vm-deploy", *VM, "VM_PROFILE=lite", "VM_MINIO_VMS=2 3", "MODEL_TAR=/etc/hostname"
+    )
+    assert "MINIO_REPLICAS=2" in out
+    labels = _make_n("vm-label", *VM, "VM_PROFILE=lite", "VM_MINIO_VMS=2 3")
+    lines = [x for x in labels.splitlines() if "kubectl label node" in x]
+    assert "bigd.role/minio-" in lines[0] and "bigd.role/minio=true" not in lines[0]
+    assert all("bigd.role/minio=true" in x for x in lines[1:])
+
+
+def test_vm_lite_stream_executors_default_follows_minio_mode():
+    dist = _make_n("vm-deploy", *VM, "VM_PROFILE=lite", "MODEL_TAR=/etc/hostname")
+    assert "STREAM_EXECUTORS=2" in dist
+    std = _make_n(
+        "vm-deploy", *VM, "VM_PROFILE=lite", "VM_MINIO_MODE=standalone", "MODEL_TAR=/etc/hostname"
+    )
+    assert "STREAM_EXECUTORS=3" in std and "MINIO_MODE" not in std
+
+
+def test_lite_minio_distributed_fits_vm_serving_and_batch():
+    vms = _per_vm()
+    for vm in ("VM1", "VM2", "VM3"):
+        assert vms[vm]["minio"][2] == 256 and vms[vm]["minio"][3] == 512
+    # VM3 (batch) trước đây 4864 MiB, sát trần 4900: thêm MinIO 256 MiB mà vẫn 2 executor thì vượt
+    executor = vms["VM3"]["stream-detect executor"][2]
+    assert 4864 + 256 > 4900
+    assert sum(p[2] for p in vms["VM3"].values()) == 4864 + 256 - executor
