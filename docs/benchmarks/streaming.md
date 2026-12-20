@@ -69,7 +69,7 @@ Kafka timestamp of the alert in `alerts.lat` minus Kafka timestamp of the certif
   so an alert is visible in MongoDB roughly 1 s after it is in Kafka. We did not timestamp MongoDB writes
   per document (the `alerts` and `domains` contracts have no field for it), so this is a per-batch figure.
 - The goal "within a few seconds" is **not met**: 12 s at light load. Sustained capacity of one core with this
-  job is roughly 10-30 certificates/s, while `ct.raw` carries about 320/s live (`docs/report/data-source.md`).
+  job is roughly 10-30 certificates/s, while `ct.raw` carries about 320/s live (report, Table 1).
   The live job therefore needs more executors, and scoring once instead of twice, before the latency figure
   would hold at the real rate. Not done.
 
