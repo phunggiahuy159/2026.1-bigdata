@@ -13,4 +13,4 @@ Hệ thống theo kiến trúc Lambda, phát hiện website lừa đảo mạo d
 - **Batch layer:** Spark batch xây dựng bảng Iceberg (bronze/silver/gold) trên MinIO, tính đặc trưng, đồ thị và mô hình để hiệu chỉnh điểm.
 - **Serving:** MongoDB và Redis phục vụ tra cứu, giao diện Streamlit hiển thị cảnh báo.
 
-Toàn bộ chạy trên cụm Kubernetes (kind).
+Toàn bộ chạy trên cụm Kubernetes (kind) khi phát triển. Bản trình diễn chạy trên cụm k3s 3 VM: xem [docs/deploy/multinode.md](docs/deploy/multinode.md) (`make vm-deploy VM_PROFILE=lite`).

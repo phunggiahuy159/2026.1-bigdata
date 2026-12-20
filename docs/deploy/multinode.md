@@ -1,6 +1,6 @@
 # Chạy trên nhiều máy (k3s, Tailscale) – kế hoạch
 
-Trạng thái: **kế hoạch**, chưa cài gì. Cụm kind `bigd` vẫn là môi trường chính và chạy như cũ.
+Trạng thái: cụm k3s 3 VM đã dựng và chạy speed layer ngày 19/12 (xem mục "Sự cố khi dựng thật"); batch layer đã chạy một lần, trừ bước chấm điểm ML. Cụm kind `bigd` vẫn là môi trường phát triển.
 Yêu cầu của thầy: demo trên ít nhất 2 máy vật lý với nhiều VM.
 
 ## Mô hình
@@ -621,7 +621,8 @@ Chuyển sang chấm điểm một lần (P3): query score đọc `ct.raw` rồi
 
 ## Việc còn lại
 
-- Dựng thật k3s trên VM, kiểm `STORAGE=local-path`, `KAFKA_REPLICAS=3` và registry (chưa chạy trên cụm nào).
+- Đo lại speed layer sau #84 và #85 (`ct.scored`, nhiều executor).
+- Thử tắt hẳn một VM (đã thử xoá pod broker: ISR đủ lại sau 137 giây).
 - Prometheus, Grafana, Spark Operator, Strimzi operator chưa ghim (chạy ở node nào cũng được); quyết định đặt ở VM1.
 - Cập nhật `docs/benchmarks/scaling.md` bằng số đo trên cụm mới; đo độ trễ mạng Tailscale giữa các VM.
 - Ngân sách RAM 26 GiB (test trong `tests/deploy`) tách thành ngân sách theo VM.

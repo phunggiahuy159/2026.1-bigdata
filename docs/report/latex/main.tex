@@ -82,8 +82,8 @@ Source code: \url{https://github.com/phunggiahuy159/2026.1-bigdata}\par
 \noindent
 ScamRadar VN detects phishing websites that impersonate Vietnamese brands from the public Certificate
 Transparency (CT) logs, where a certificate often appears before a fake site goes live. A self-hosted
-CertStream server delivers about 320 certificates per second into Kafka. A Lambda architecture on a
-single-node Kubernetes (kind) cluster scores them with Spark Structured Streaming and recomputes features,
+CertStream server delivers about 320 certificates per second into Kafka. A Lambda architecture, developed on a
+single-node Kubernetes (kind) cluster and demonstrated on a three-VM k3s cluster on two laptops, scores them with Spark Structured Streaming and recomputes features,
 campaign graphs and models in daily batch jobs over Iceberg tables on MinIO, serving results from MongoDB,
 Redis and Streamlit. Measured results: the bronze table lost and duplicated nothing across four driver kills
 (240,000 rows equal 240,000 Kafka records); a 1, 5 and 15 minute watermark drops 4.46\%, 2.17\% and 0.23\% of

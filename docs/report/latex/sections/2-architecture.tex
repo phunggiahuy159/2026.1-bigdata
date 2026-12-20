@@ -53,7 +53,7 @@ Every service is pinned to an exact chart and image version in \path{deploy/serv
 \textbf{Component} & \textbf{Role} & \textbf{Version} & \textbf{RAM req.} & \textbf{RAM limit}\\
 \midrule
 Strimzi operator & Manages the Kafka cluster as a Kubernetes resource & chart 1.3.0 & 384 MiB & 384 MiB\\
-Kafka (KRaft) & Durable log between collector and Spark; one node is controller and broker & Kafka 4.2.2 & 3.25 GiB & 3.25 GiB\\
+Kafka (KRaft) & Durable log between collector and Spark; one node is controller and broker on kind; three brokers on the VM cluster & Kafka 4.2.2 & 3.25 GiB & 3.25 GiB\\
 MinIO & S3-compatible object store for tables, checkpoints and models & chart 5.4.0 & 1 GiB & 2 GiB\\
 Lakekeeper + PostgreSQL & Iceberg REST catalog (warehouse \texttt{bigd}) and its metadata database & Lakekeeper 0.13.3, PostgreSQL 18.6 & 512 MiB & 1 GiB\\
 MongoDB & Current state per domain, alerts, campaigns (database \texttt{scamradar}) & 8.3.18 & 1 GiB & 1.5 GiB\\

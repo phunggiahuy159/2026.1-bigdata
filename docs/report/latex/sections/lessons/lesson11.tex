@@ -6,7 +6,7 @@
 \textbf{Context and background.} \texttt{stream\_bronze} appends each micro-batch of \texttt{ct.raw} to an
 Iceberg table inside \texttt{foreachBatch}. After a failure, Spark may replay the last micro-batch, because
 the write to Iceberg and the commit of the offsets to the checkpoint are two separate steps. The goal of the
-course project is a bronze table with no lost and no duplicated certificates, on a single-node cluster whose
+course project is a bronze table with no lost and no duplicated certificates, on a single-node (kind) cluster, later a three-VM cluster, whose
 RAM is shared with another important project.
 
 \textbf{Challenges encountered.} (1) Idempotent writes. The first design identified a batch by
@@ -127,7 +127,7 @@ the same 768~MiB and 256~MiB. Before the experiment the real \texttt{stream-bron
 Topic & State in this project & Evidence\\
 \midrule
 Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. & Table~\ref{tab:l11-eos}; \path{ingestion/certstream/client.py:25}\\
-Replication & None. One Kafka broker, replication factor 1 on every topic; single MinIO and MongoDB. & \path{ingestion/kafka/topics.yaml:16,33,50}\\
+Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL still have one copy each and are single points of failure. On kind (earlier state): one broker, replication factor 1 on every topic. & \path{ingestion/kafka/topics.yaml:16,33,50}\\
 Backup & None. No backup of MinIO, the checkpoint or MongoDB. Kafka keeps at most 48 h and 5.25 GiB of \texttt{ct.raw}, which bounds how far a failed job can replay. & \path{ingestion/kafka/topics.yaml:18-20}\\
 Disaster recovery & Not designed or tested. The bronze table cannot be rebuilt from \texttt{ct.raw} beyond that window, and the historical backfill is not built. & ---\\
 \bottomrule
