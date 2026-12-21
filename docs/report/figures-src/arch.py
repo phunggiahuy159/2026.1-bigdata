@@ -224,9 +224,9 @@ def topology(
 
 
 def ingestion(out: Path, name: str, scale: float = 1.0, png: bool = False) -> None:
-    """Slide: the ingestion path with the measured size and rate at each step."""
-    c = Canvas(142, 46, scale)
-    cy, h = 24, 13
+    """Slide: the ingestion path, from the feed to the bronze table, without measured notes."""
+    c = Canvas(142, 34, scale)
+    cy, h = 12, 13
     cs = c.card(12.5, cy, 25, h, "certstream", logo="rust", sub="server, self-hosted")
     col = c.card(41, cy, 20, h, "collector", logo="python", sub="Python")
     raw = c.card(
@@ -237,7 +237,7 @@ def ingestion(out: Path, name: str, scale: float = 1.0, png: bool = False) -> No
         "ct.raw",
         logo="kafka",
         mono=True,
-        sub="6 partitions",
+        sub="Kafka topic",
         fill=TOPIC_FILL,
         edge=TOPIC_EDGE,
     )
@@ -247,20 +247,9 @@ def ingestion(out: Path, name: str, scale: float = 1.0, png: bool = False) -> No
     )
     for a, b in ((cs, col), (col, raw), (raw, sb), (sb, br)):
         c.arrow(a.r(), b.l())
-    dlq = c.topic(93, 40, 18, 8, "ct.dlq")
+    dlq = c.topic(93, 28, 18, 8, "ct.dlq")
     c.arrow(sb.t(), dlq.b(), dashed=True)
-    c.label(94.5, 33.3, "invalid", ha="left")
-    c.label(103.5, 40, "0.9\u20131.2% of the first\nbatches: no names", ha="left")
-    c.label(66, 40, "cap 6 \u00d7 (768 + 128) MiB\n= 5.25 GiB, about 17 h")
-    notes = [
-        (cs, "2.05 MB/s in\n3 log reads per cert"),
-        (col, "01:00\u201307:00 VN\n1,457 B per cert"),
-        (raw, "about 320/s\n287 B each (zstd)"),
-        (sb, "4 driver kills:\n0 lost, 0 duplicated"),
-        (br, "126 B per row\nParquet, zstd"),
-    ]
-    for box, text in notes:
-        c.text(box.cx, 9.5, text, size=8, color="#1F2329", fit=None)
+    c.label(94.5, 21.3, "invalid", ha="left")
     c.save(out, name, png)
 
 

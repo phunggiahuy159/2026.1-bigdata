@@ -85,6 +85,7 @@
   Lecturer: Trần Việt Trung}}
 \date[IT4043E]{}
 
+
 \begin{document}
 
 % ============================================================
@@ -92,53 +93,34 @@
   \titlepage
 \end{frame}
 
-% ============================================================
-\begin{frame}{Executive Summary: What We Built and Measured}
-  \stat[cgreen]{0 / 0}{records lost / duplicated in bronze across four driver kills}\hfill
-  \stat[cgreen]{2 of 3}{Kafka brokers kept \code{ct.raw} writable when a whole VM was lost}\hfill
-  \stat{2--12.6$\times$}{faster with broadcast, bucketing, pruning, caching (synthetic data)}
-
-  \vspace{2.5mm}
-  \stat{5.2$\times$}{faster scoring with a JVM prefilter; 0 of 862 brand matches lost}\hfill
-  \stat{0.379}{PR-AUC without rule signals, about 220$\times$ a random ranking}\hfill
-  \stat{3 VMs}{k3s on two laptops hosted every layer; developed on one kind node}
-
-  \vspace{3.5mm}
-  \strip{\textbf{\textcolor{cred}{Not yet proven:}} detection quality (alert precision 0.21, 95\% interval
-    0.15--0.29), alerts within seconds (p50 12\,s only at 10 certificates/s), and following the live feed
-    with one executor.}
-\end{frame}
-
 \section{Problem and Data}
 % ============================================================
-\begin{frame}{Problem: Phishing Sites Get a Certificate Before They Go Live}
+\begin{frame}{Problem: Scammers Need a Certificate, and Every Certificate Is Public}
   \begingroup\centering
-  \begin{tikzpicture}
-    \node[stage, fill=lightgraybox] (a) {\textbf{Look-alike domain}\\registered};
-    \node[stage, fill=lightgraybox, right=0.5cm of a] (b) {\textbf{TLS certificate}\\added to the public CT logs};
-    \node[stage, fill=lightred, right=0.5cm of b] (c) {\textbf{Speed layer}\\scores the name in seconds to minutes};
-    \node[stage, fill=lightblue, right=0.5cm of c] (d) {\textbf{Batch layer}\\re-scores it nightly with history};
+  \begin{tikzpicture}[st/.style={stage, text width=2.75cm, minimum height=1.6cm}]
+    \node[st, fill=lightgraybox] (a) {\textbf{1. Register a look-alike}\\{\scriptsize\code{vietcornbank[.]top}}};
+    \node[st, fill=lightgraybox, right=0.45cm of a] (b) {\textbf{2. Get a certificate}\\so the browser shows a padlock};
+    \node[st, fill=lightyellow, right=0.45cm of b] (c) {\textbf{3. It is published}\\in the public CT logs};
+    \node[st, fill=lightgreen, right=0.45cm of c] (d) {\textbf{4. We flag the name}\\before victims arrive};
     \draw[arr] (a) -- (b);
     \draw[arr] (b) -- (c);
     \draw[arr] (c) -- (d);
   \end{tikzpicture}\par\endgroup
 
-  \vspace{1.4em}
+  \vspace{1.1em}
   \begin{columns}[T]
     \begin{column}{0.48\textwidth}
-      \textbf{\textcolor{cblue}{What ScamRadar VN does}}
+      \textbf{\textcolor{cblue}{The idea}}
       \begin{itemize}\small
-        \item Reads the public Certificate Transparency (CT) stream
-        \item Flags names that imitate 111 Vietnamese brands: banks, e-wallets, shops, government, logistics
-        \item Gives an analyst a ranked list with the reasons for each score
+        \item Certificate Transparency (CT) logs list every new HTTPS certificate, for anyone to read
+        \item A phishing site appears there \textbf{before} it is used
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
-      \textbf{\textcolor{cred}{What it does not do}}
+      \textbf{\textcolor{cred}{What we deliver}}
       \begin{itemize}\small
-        \item Give a verdict: an alert is a candidate for review
-        \item Open, fetch or resolve a domain: names are matched in memory and shown defanged,
-          e.g.\ \code{hxxps://abc-bank[.]top}
+        \item A ranked list of names that imitate Vietnamese banks, e-wallets and shops, with the reason
+        \item A candidate for a person to check, not a verdict; we never open the site
       \end{itemize}
     \end{column}
   \end{columns}
@@ -147,24 +129,20 @@
 % ============================================================
 \begin{frame}{Data: A Fast Stream with a Tiny Signal}
   \begingroup\small
-  \renewcommand{\arraystretch}{1.2}
+  \renewcommand{\arraystretch}{1.3}
   \begin{tabularx}{\linewidth}{@{}>{\bfseries}P{2.4cm}L@{}}
     \toprule
-    Dimension & \textbf{Measured on our cluster}\\
-    \midrule
-    Velocity & about \textbf{320 certificates/s} into Kafka, about 27.6\,M per day; later 760--1,300/s\\
-    Volume in & 2.05\,MB/s, about \textbf{177\,GB/day}: about 3 log entries are read per certificate delivered\\
-    Volume stored & raw JSON 1,457\,B $\rightarrow$ Kafka (zstd) 287\,B $\rightarrow$ bronze Parquet 126\,B per certificate\\
-    Variety & nested X.509 JSON, brand list, rule and Safe Browsing labels, alerts, campaign graphs\\
-    Sparsity & \textcolor{cred}{\textbf{0.09\%}} of certificates had a \code{.vn} name (20 of 22,114);
-      \textcolor{cred}{\textbf{0.16\%}} of rule-labelled domains are phishing (292 of 177,541)\\
+    Velocity & about \textbf{320 certificates per second}, later up to 1,300\\
+    Volume & about \textbf{177\,GB per day} read from the feed\\
+    Variety & nested certificate JSON, brand list, labels, alerts, campaign graphs\\
+    Signal & only \textcolor{cred}{\textbf{0.16\%}} of labelled domains are phishing\\
     \bottomrule
   \end{tabularx}\par\endgroup
 
-  \vspace{1.2em}
-  \strip{\centering\textbf{The tension:} an alert helps only within \textcolor{cred}{\textbf{seconds}}, but the
-    best evidence (domain age, repeated issuance, shared hosting) needs \textcolor{cblue}{\textbf{days}} of
-    history\\[3pt]
+  \vspace{1.4em}
+  \strip{\centering\textbf{The tension:} an alert helps only within \textcolor{cred}{\textbf{minutes}}, but the
+    best evidence (domain age, repeated certificates, shared hosting) needs \textcolor{cblue}{\textbf{days}}
+    of history\\[3pt]
     $\Rightarrow$ \textbf{Lambda: a light score now, a history-aware score every night}}
 \end{frame}
 
@@ -175,82 +153,67 @@
   \includegraphics[width=0.86\linewidth]{sl-lambda.pdf}\par\endgroup
 
   \vspace{0.8em}
-  \strip[lightgraybox]{\textbf{\textcolor{cred}{Why not Kappa?}}\enspace
-    Kafka keeps \code{ct.raw} 48\,h at most; campaign graphs and the model need a whole day at once; one
-    core scores 10--30 of about 320 certificates/s, so the fast path stays light and the batch score
-    overrides it.}
+  \strip[lightgraybox]{\textbf{\textcolor{cred}{Why not only streaming?}}\enspace
+    Kafka keeps the raw stream for about two days, while campaigns and the model need a whole day at
+    once; so the fast path stays light and the nightly score replaces it.}
 \end{frame}
 
 
 \section{Implementation}
 % ============================================================
-\begin{frame}{Ingestion: A Self-Hosted Feed, Bounded by Bytes}
+\begin{frame}{Ingestion: Our Own Feed, Limited by Disk}
   \begingroup\centering
-  \includegraphics[width=0.84\linewidth]{sl-ingestion.pdf}\par\endgroup
+  \includegraphics[width=0.9\linewidth]{sl-ingestion.pdf}\par\endgroup
 
   \vspace{0.6em}
   \begin{columns}[T]
     \begin{column}{0.48\textwidth}
       \textbf{\textcolor{cblue}{Source}}
       \begin{itemize}\small
-        \item Hosted feed closed: now \code{certstream-server-rust} in the cluster
-        \item Same message format; key: certificate SHA-256; idempotent producer, \code{acks=all}
+        \item The public feed closed, so we run a CT feed server in the cluster
+        \item Each certificate is written to Kafka once, keyed by its fingerprint
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
-      \textbf{\textcolor{cred}{Bytes, not hours, decide retention}}
+      \textbf{\textcolor{cred}{Disk, not time, limits what we keep}}
       \begin{itemize}\small
-        \item Collecting 01:00--07:00 VN time: 177 $\rightarrow$ about 44\,GB/day
-        \item \code{ct.raw} capped at 5.25\,GiB, about 17\,h
+        \item Collect 01:00--07:00 Vietnam time: 177 $\rightarrow$ about 44\,GB a day
+        \item Kafka keeps about 17\,h of raw certificates
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ============================================================
-\begin{frame}{Speed Layer: Score Once, One Output Mode per Consumer}
+\begin{frame}{Speed Layer: Score Each Name Once}
   \begingroup\centering
   \begin{tikzpicture}[topic/.style={box, fill=lightyellow, text width=1.9cm, minimum height=1.35cm}]
-    \node[topic] (raw) {\code{ct.raw}\\6 partitions};
-    \node[box, fill=lightred, text width=7.4cm, minimum height=1.35cm, right=0.5cm of raw] (score)
-      {\textbf{Score query}, once per name\\parse, 5-min watermark, drop duplicate SHA-256,\\
-       explode names, Python UDF, keep score $\geq$ 40};
-    \node[topic, right=0.5cm of score] (scored) {\code{ct.scored}\\key: domain};
+    \node[topic] (raw) {\code{ct.raw}\\raw certificates};
+    \node[box, fill=lightred, text width=6.6cm, minimum height=1.35cm, right=0.5cm of raw] (score)
+      {\textbf{Score query}\\drop duplicates, split names, score 0--100,\\keep scores of 40 or more};
+    \node[topic, right=0.5cm of score] (scored) {\code{ct.scored}\\scored names};
     \draw[arr] (raw) -- (score);
     \draw[arr] (score) -- (scored);
   \end{tikzpicture}\par\endgroup
 
-  \vspace{1.1em}
+  \vspace{1.2em}
   \begin{columns}[T]
     \begin{column}{0.31\textwidth}
-      \textbf{\textcolor{cblue}{append:}} alerts
-      \begin{itemize}\small
-        \item One per new domain or higher score: \code{alerts.v1}, MongoDB, Redis
-      \end{itemize}
+      \textbf{\textcolor{cblue}{Alerts}}\\[2pt]
+      {\small One alert per new domain or higher score $\rightarrow$ Kafka, MongoDB, Redis\par}
     \end{column}
     \begin{column}{0.31\textwidth}
-      \textbf{\textcolor{cblue}{update:}} counts per minute
-      \begin{itemize}\small
-        \item Per brand into Redis: \code{SET} with 48\,h expiry, never \code{INCR}
-      \end{itemize}
+      \textbf{\textcolor{cblue}{Counts}}\\[2pt]
+      {\small Certificates per brand per minute $\rightarrow$ Redis\par}
     \end{column}
     \begin{column}{0.31\textwidth}
-      \textbf{\textcolor{cblue}{complete:}} totals per hour
-      \begin{itemize}\small
-        \item Per brand, top 10 in the driver log; at most about 2,700 groups per day
-      \end{itemize}
+      \textbf{\textcolor{cblue}{Totals}}\\[2pt]
+      {\small Per brand per hour, for the log\par}
     \end{column}
   \end{columns}
 
-  \vspace{0.9em}
-  \strip{State per registered domain (24\,h timeout). \textbf{Exactly-once in effect:} one checkpoint per query,
-    and sinks where a replay changes nothing (upsert, ``newer wins'', \code{SET}).}
-
-  \vspace{0.6em}
-  \begin{itemize}\small
-    \item Main cost: the row-at-a-time Python UDF; the brand list is broadcast as text, one scorer per worker
-    \item 28 tests for the job (transforms, state, sinks with fake clients), 126 for the scoring library
-  \end{itemize}
+  \vspace{1.2em}
+  \strip{\centering Every write can be repeated safely, so a restart never creates a double alert.}
 \end{frame}
 
 % ============================================================
@@ -260,11 +223,9 @@
 
   \vspace{0.7em}
   \begin{itemize}\small
-    \item \textbf{Airflow DAG} \code{scamradar\_daily}: silver $\rightarrow$ features $\rightarrow$ gold
-      $\rightarrow$ graph $\rightarrow$ score $\rightarrow$ campaigns $\rightarrow$ timeseries; one 1\,GB
-      driver and one 1\,GB executor per step
-    \item \textbf{The layout decides the write:} day partitions are overwritten per day, bucket-only tables
-      are merged by key, so every run can be repeated
+    \item \textbf{Airflow DAG}: silver $\rightarrow$ features $\rightarrow$ gold $\rightarrow$ graph
+      $\rightarrow$ score $\rightarrow$ campaigns $\rightarrow$ time series
+    \item Each day is overwritten as a whole, so any run can be repeated
   \end{itemize}
 \end{frame}
 
@@ -272,12 +233,11 @@
 \begin{frame}{Campaigns with GraphFrames}
   \begin{columns}[T]
     \begin{column}{0.42\textwidth}
-      \textbf{\textcolor{cblue}{Graph}}
+      \textbf{\textcolor{cblue}{Idea}}
       \begin{itemize}\small
-        \item Domains link to shared nodes: same brand, CA and first-seen day (the DNS/ASN table was empty)
-        \item Nodes of degree below 2 or above 50 pruned
-        \item \code{connectedComponents()}, \code{pageRank}
-        \item One day of data: \textbf{74 campaigns}, 773 domains, 116\,s
+        \item Link domains that share a brand, certificate issuer and first-seen day
+        \item Each connected group is one campaign
+        \item One day of data: \textbf{74 campaigns}
       \end{itemize}
     \end{column}
     \begin{column}{0.55\textwidth}
@@ -285,26 +245,23 @@
       {\small
       \begin{tabular}{@{}lrl@{}}
         \toprule
-        Brand & Domains & Example (defanged)\\
+        Brand & Domains & Example\\
         \midrule
         namabank & 41 & \code{arenamanager[.]com[.]tr}\\
         timo & 40 & \code{agentimo[.]com}\\
         lazada & 39 & \code{lazada-gov-se[.]com[.]ph}\\
         \bottomrule
       \end{tabular}\par}
-      \vspace{0.8em}
-      {\small Three VMs: 72 campaigns in 548\,s (one run)\par}
     \end{column}
   \end{columns}
 
   \vspace{1.6em}
-  \strip{\centering Only \textcolor{cgreen}{\textbf{lazada}} looks genuine (same name pattern, same
-    \code{.com.ph} suffix); \textcolor{cred}{\textbf{namabank}} and \textcolor{cred}{\textbf{timo}} are
-    mostly false matches of short brand keywords.}
+  \strip{\centering Only \textcolor{cgreen}{\textbf{lazada}} looks genuine; \textcolor{cred}{\textbf{namabank}}
+    and \textcolor{cred}{\textbf{timo}} are mostly false matches of short brand names.}
 \end{frame}
 
 % ============================================================
-\begin{frame}{Serving: MongoDB Merges Both Layers, Redis Keeps the Last Hour}
+\begin{frame}{Serving: One Dashboard for Both Layers}
   \begingroup\centering
   {\setlength{\fboxsep}{0pt}\fcolorbox{lightgray}{white}{\includegraphics[width=0.94\linewidth]{sl-dash-feed.png}}}\par
   \vspace{2pt}{\scriptsize\color{gray} Alert feed of the Streamlit dashboard on real data\par}\endgroup
@@ -312,17 +269,16 @@
   \vspace{0.6em}
   \begin{columns}[T]
     \begin{column}{0.48\textwidth}
-      \textbf{\textcolor{cblue}{MongoDB: one document per domain}}
+      \textbf{\textcolor{cblue}{MongoDB}}
       \begin{itemize}\small
-        \item Speed block from \code{stream\_detect}, batch block from \code{batch\_ml}; newer wins
-        \item Shown score: batch score once it exists, else the speed score
+        \item One record per domain with the live and the nightly score
+        \item The nightly score wins once it exists
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
-      \textbf{\textcolor{cgreen}{Redis: live section on the feed page}}
+      \textbf{\textcolor{cgreen}{Redis}}
       \begin{itemize}\small
-        \item Top 10 suspicious domains of the last hour
-        \item Certificates per brand over the last 60 minutes
+        \item Live view: top suspicious domains and counts per brand in the last hour
       \end{itemize}
     \end{column}
   \end{columns}
@@ -334,9 +290,9 @@
   \includegraphics[width=0.8\linewidth]{sl-topology.pdf}\par\endgroup
 
   \vspace{0.3em}
-  \strip[lightgraybox]{\centering k3s v1.37.4+k3s1 \textbullet{} about 4.9\,GB of RAM and 4 vCPU per VM
-    \textbullet{} \code{PROFILE=lite} for small VMs\\
-    developed on one kind node (12 threads, 30\,GB of RAM) \textbullet{} a test keeps all requests under 26\,GiB}
+  \strip[lightgraybox]{\centering Kubernetes (k3s) on three VMs of about 5\,GB each \textbullet{} labels
+    place each service on its VM\\
+    the same \code{make} commands build the one-node development cluster and the three VMs}
 \end{frame}
 
 \section{Demo}
@@ -345,25 +301,23 @@
   \begin{columns}[T]
     \begin{column}{0.42\textwidth}
       \begin{enumerate}\small
-        \setlength{\itemsep}{2pt}
-        \item \textbf{Feed:} MongoDB alerts, filters; live section from Redis
-        \item \textbf{Domain, Campaigns} pages
-        \item \textbf{Cluster:} 3 nodes, roles by label, a broker per VM
-        \item \textbf{\textcolor{cred}{Fault:}} delete the broker pod on the serving VM: \code{ct.raw} keeps
-          growing, \code{stream\_detect} keeps running
-        \item \textbf{Recovery:} in-sync replicas back to 3
+        \setlength{\itemsep}{3pt}
+        \item \textbf{Feed}, \textbf{Domain} and \textbf{Campaigns} pages
+        \item \textbf{Cluster:} 3 nodes, one Kafka broker per VM
+        \item \textbf{\textcolor{cred}{Fault:}} delete a Kafka broker; data keeps flowing
+        \item \textbf{Recovery:} the broker catches up
       \end{enumerate}
       \vspace{0.3em}
-      \strip{Last run: \textbf{24,773 records} in 76\,s without the broker; in sync again after
+      \strip{Last run: \textbf{24,773 records} written without the broker; back in sync after
         \textbf{137\,s}}
     \end{column}
     \begin{column}{0.55\textwidth}
       {\setlength{\fboxsep}{0pt}%
       \fcolorbox{lightgray}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-domain.png}}\\[2pt]
-      {\scriptsize\color{gray} Domain page: batch score 97 overrides speed score 70\par}
+      {\scriptsize\color{gray} Domain page: nightly score 97 replaces live score 70\par}
       \vspace{0.7em}
       \fcolorbox{lightgray}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-campaign.png}}\\[2pt]
-      {\scriptsize\color{gray} Campaigns page, largest first (74 campaigns)\par}}
+      {\scriptsize\color{gray} Campaigns page, largest first\par}}
     \end{column}
   \end{columns}
 \end{frame}
@@ -373,38 +327,30 @@
 \begin{frame}{Exactly-Once into Iceberg: Four Driver Kills}
   \begingroup\centering
   \begin{tikzpicture}
-    \node[stage, fill=lightgraybox] (a) {Read micro-batch \emph{N} from Kafka};
-    \node[stage, fill=lightblue, right=0.5cm of a] (b) {Append; tag the snapshot (job, query id, \emph{N})};
-    \node[stage, fill=lightred, right=0.5cm of b] (c) {\textbf{Kill the driver} before the checkpoint};
-    \node[stage, fill=lightgreen, right=0.5cm of c] (d) {Restart replays \emph{N}: tag found, skip};
+    \node[stage, fill=lightgraybox] (a) {Read batch \emph{N} from Kafka};
+    \node[stage, fill=lightblue, right=0.5cm of a] (b) {Write it and mark it with \emph{N}};
+    \node[stage, fill=lightred, right=0.5cm of b] (c) {\textbf{Kill the driver} before it saves progress};
+    \node[stage, fill=lightgreen, right=0.5cm of c] (d) {Restart sees the mark and skips \emph{N}};
     \draw[arr] (a) -- (b);
     \draw[arr] (b) -- (c);
     \draw[arr] (c) -- (d);
   \end{tikzpicture}\par\endgroup
 
-  \vspace{1em}
-  \stat[cgreen]{240,000}{table rows = Kafka records, matched by (partition, offset)}\hfill
-  \stat[cgreen]{0 / 0}{SHA-256 values missing / extra}\hfill
-  \stat[cgreen]{0}{batches committed twice (25 snapshots, one query id)}
-
-  \vspace{0.8em}
-  \begin{itemize}\small
-    \item The first key, (job, batch id), would skip a new checkpoint's batches as done and lose data
-      silently: rejected in review, now pinned by a test
-    \item One run, four kills, static data; the DLQ path stays at-least-once
-  \end{itemize}
+  \vspace{1.2em}
+  \stat[cgreen]{240,000}{rows in the table, one per Kafka record}\hfill
+  \stat[cgreen]{0}{records lost}\hfill
+  \stat[cgreen]{0}{records duplicated}
 \end{frame}
 
 % ============================================================
-\begin{frame}{Watermark: 5 Minutes Drops 2.17\% and Waits 5 Minutes}
+\begin{frame}{Watermark: How Long to Wait for Late Data}
   \begingroup\centering
   \includegraphics[width=0.74\linewidth]{sl-watermark.pdf}\par\endgroup
 
   \vspace{0.8em}
   \begin{itemize}\small
-    \item 1.3\,M real records replayed locally; \textbf{5\% delayed by 0--20 minutes on purpose}
-    \item Longer watermark: fewer drops, later windows, about 4.3$\times$ the state from 1 to 15 minutes
-    \item Observed lateness was at most about 2 minutes: 5 minutes is a middle choice, not a tuned optimum
+    \item Real records replayed with 5\% made late on purpose
+    \item Waiting 5 minutes drops 2.17\%; waiting longer drops less but keeps more in memory
   \end{itemize}
 \end{frame}
 
@@ -415,34 +361,30 @@
       \includegraphics[width=\linewidth]{sl-latency.pdf}
     \end{column}
     \begin{column}{0.47\textwidth}
-      \textbf{\textcolor{cred}{Goal ``within a few seconds'': not met}}
+      \textbf{\textcolor{cred}{Goal ``within seconds'': not met}}
       \begin{itemize}\small
-        \item Best case p50 12\,s, p95 17\,s: close to the 10\,s trigger plus a batch of about 7\,s
-        \item At 100 certificates/s batches outlast the trigger: we measure queueing
-        \item One core sustains 10--30 certificates/s; the feed carried about 320/s
+        \item Best case: half of the alerts within 12\,s
+        \item One core scores 10--30 certificates/s; the feed sends about 320/s
       \end{itemize}
       \vspace{0.4em}
       \textbf{\textcolor{cblue}{What we changed}}
       \begin{itemize}\small
-        \item Score each name once into \code{ct.scored} (\#84)
-        \item JVM prefilter: 5.2$\times$ faster scoring in local tests (off by default)
+        \item Score each name once, not once per query
+        \item A cheap filter before scoring: 5.2$\times$ faster in local tests
       \end{itemize}
     \end{column}
   \end{columns}
 \end{frame}
 
 % ============================================================
-\begin{frame}{Spark Optimisations: Fewer Shuffles and Scans, 2--12.6\texorpdfstring{$\times$}{x} Faster}
+\begin{frame}{Spark Optimisations: 2--12.6\texorpdfstring{$\times$}{x} Faster}
   \begingroup\centering
   \includegraphics[width=0.86\linewidth]{sl-sparkopt.pdf}\par\endgroup
 
   \vspace{0.6em}
   \begin{itemize}\small
-    \item Synthetic data (3\,M rows, 600,000 domains, 14 days), \code{local[2]}, AQE off, median of 3:
-      \textbf{we trust the trend, not the absolute values}
-    \item \code{explain("formatted")}: one \code{BroadcastExchange} instead of a shuffle per side; no
-      \code{Exchange} below the bucketed join
-    \item Our first benchmark was wrong: Spark reused shuffle files between actions (Lesson 6)
+    \item Broadcasting the small table and bucketing remove shuffles; pruning and caching remove scans
+    \item Synthetic data on one machine: \textbf{trust the trend, not the exact numbers}
   \end{itemize}
 \end{frame}
 
@@ -454,14 +396,10 @@
     \end{column}
     \begin{column}{0.45\textwidth}
       \begin{itemize}\small
-        \setlength{\itemsep}{3pt}
-        \item Labels come from rules: 292 positives in 177,541 domains
-        \item Pipeline with logistic regression (LR) or GBT, 3-fold cross-validation by PR-AUC
-        \item Full features contain the rule conditions: 0.997--1.000 is a
-          \textcolor{cred}{\textbf{label-leak check}}, not accuracy
-        \item Without them, LR ranks about \textcolor{cblue}{\textbf{220$\times$}} better than chance:
-          recall 0.21 at precision 0.93
-        \item Safe Browsing flagged 11 of 11,419 domains: too few to test recall
+        \setlength{\itemsep}{4pt}
+        \item Labels come from rules: 292 phishing in 177,541 domains
+        \item With the rule signals as features, the score of 1.0 only shows a \textcolor{cred}{\textbf{label leak}}
+        \item Without them: about \textcolor{cblue}{\textbf{220$\times$}} better than random
       \end{itemize}
     \end{column}
   \end{columns}
@@ -475,12 +413,10 @@
     \end{column}
     \begin{column}{0.49\textwidth}
       \begin{itemize}\small
-        \setlength{\itemsep}{3pt}
-        \item 200 domains: \textbf{120 random alerts}, 80 domains with both scores
-        \item Labelled by an LLM from the name only; one team member reviewed all 200; no second annotator
-        \item 24 of 31 phishing labels: one Lotte look-alike series under \code{.ph}
-        \item Speed scores of 60+ among the 120 alerts: 0 of 6 phishing
-        \item On the 80 domains \textcolor{cred}{\textbf{neither score ranks far above chance}}
+        \setlength{\itemsep}{4pt}
+        \item 120 random alerts checked by hand
+        \item Most phishing labels come from one look-alike series
+        \item Neither score ranks far above chance yet
       \end{itemize}
     \end{column}
   \end{columns}
@@ -489,73 +425,42 @@
 % ============================================================
 \begin{frame}{Three VMs: Kafka Survived Faults, the Serving Layer Did Not}
   \begingroup\small
-  \renewcommand{\arraystretch}{1.25}
+  \renewcommand{\arraystretch}{1.35}
   \begin{tabularx}{\linewidth}{@{}P{3.6cm}L@{}}
     \toprule
     \textbf{Test} & \textbf{Result}\\
     \midrule
-    \textcolor{cgreen}{\textbf{Broker pod deleted}} & Collector kept writing (24,773 records in 76\,s);
-      \code{stream\_detect} kept running; replicas in sync again after 137\,s\\
-    \textcolor{cgreen}{\textbf{Serving VM lost}} & Kafka writable on 2 of 3 brokers, about 1,050 records/s\\
-    \textcolor{cred}{\textbf{Serving VM lost}} & MongoDB, Redis and Streamlit down: single copies on that VM\\
-    \textcolor{cred}{\textbf{Batch jobs}} & About 5$\times$ slower than on kind (features 1,816\,s
-      against 353\,s)\\
-    \textcolor{cred}{\textbf{Speed layer, one site}} & One executor scored 640--878 of 904--1,097 records/s;
-      p50 latency 4,055.6\,s after 2\,h\,54\,min\\
+    \textcolor{cgreen}{\textbf{Kafka broker deleted}} & Data kept flowing; back in sync after 137\,s\\
+    \textcolor{cgreen}{\textbf{Serving VM lost}} & Kafka kept writing on 2 of 3 brokers\\
+    \textcolor{cred}{\textbf{Serving VM lost}} & Database, cache and dashboard down: one copy each, on that VM\\
+    \textcolor{cred}{\textbf{Batch jobs}} & About 5$\times$ slower than on the development server\\
+    \textcolor{cred}{\textbf{Speed layer}} & One executor fell behind the live feed\\
     \bottomrule
   \end{tabularx}\par\endgroup
 
-  \vspace{1em}
-  \strip{\centering More nodes gave the log \textbf{availability}, not \textbf{throughput}.}
-\end{frame}
-
-
-\section{Lessons and Team}
-% ============================================================
-\begin{frame}{Lessons Learned: Three Practices Behind Most Incidents}
-  \begin{columns}[T]
-    \begin{column}{0.31\textwidth}
-      \textbf{\textcolor{cred}{Size memory from measurements}}\\[2pt]
-      {\small Exit 137 killed executors, drivers and the Spark Operator; the batch executor needed 1\,GiB
-      of overhead.\par}
-    \end{column}
-    \begin{column}{0.31\textwidth}
-      \textbf{\textcolor{cblue}{Replays are normal}}\\[2pt]
-      {\small Every write path must be idempotent, and tested where it would lose data silently.\par}
-    \end{column}
-    \begin{column}{0.31\textwidth}
-      \textbf{\textcolor{cgreen}{Keep the heavy path together}}\\[2pt]
-      {\small Behind a 25\,KiB/s relay, \code{ct.raw} fell from 602 to 48 records/s until the collector
-      moved back next to its source.\par}
-    \end{column}
-  \end{columns}
-
   \vspace{1.2em}
-  {\setlength{\fboxsep}{5pt}\colorbox{lightgraybox}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\small
-    \textbf{Eleven lessons, one per course category}, each as Problem, Approaches Tried, Final Solution,
-    Key Takeaways (report, Section 4)\\[3pt]
-    \renewcommand{\arraystretch}{1.05}%
-    \begin{tabularx}{\linewidth}{@{}LLL@{}}
-      1 Data ingestion & 5 System integration & 9 Data quality \& testing\\
-      2 Spark processing & 6 Performance & 10 Security \& governance\\
-      3 Stream processing & 7 Monitoring \& debugging & 11 Fault tolerance\\
-      4 Data storage & 8 Scaling & \\
-    \end{tabularx}}}}
+  \strip{\centering More nodes gave \textbf{availability}, not \textbf{speed}.}
 \end{frame}
 
+
+\section{Lessons}
 % ============================================================
-\begin{frame}{Team: Five Roles, One Layer Each}
-  \begingroup\small
-  \renewcommand{\arraystretch}{1.25}
-  \begin{tabularx}{\linewidth}{@{}P{3.4cm}P{3.3cm}LP{1.25cm}@{}}
+\begin{frame}{Lessons Learned}
+  \begingroup
+  \renewcommand{\arraystretch}{1.6}
+  \begin{tabularx}{\linewidth}{@{}P{4.2cm}L@{}}
     \toprule
-    \textbf{Member} & \textbf{Role} & \textbf{Built} & \textbf{Lessons}\\
+    \textbf{Lesson} & \textbf{What happened}\\
     \midrule
-    Phùng Gia Huy & P1 Platform \& DevOps & kind and k3s clusters, all services, monitoring, CI, RAM budget & 7, 8\\
-    Chu Xuân Minh & P2 Ingestion \& bronze & collector, self-hosted feed, Kafka topics, exactly-once bronze, enrichment & 1, 11\\
-    Nguyễn Đình Trường & P3 Speed layer \& detection & brand list, scoring library, \code{stream\_detect}, sinks, regression tests & 3, 9\\
-    Vũ Hải An & P4 Batch layer \& graph & silver and gold tables, features, Spark benchmark, GraphFrames, Airflow DAG & 2, 4, 6\\
-    Nguyễn Bình Anh & P5 Labeling, ML \& serving & labels, Safe Browsing, MLlib, time series, Streamlit, alert sample & 5, 10\\
+    \textbf{1.\ Small numbers can hide big costs}
+      & The feed looked small, 320 certificates a second, but we downloaded 177\,GB a day to get them.
+        We now check the real download size first.\\
+    \textbf{2.\ The worst bugs give no error}
+      & Our first check after a restart would have marked new data as ``already saved'' and quietly thrown
+        it away. We now test the case where data could disappear without a sound.\\
+    \textbf{3.\ Distance beats more machines}
+      & With our laptops in two places, data crossed a slow internet link and fell from 602 to 48 records a
+        second. Parts that move a lot of data must sit together.\\
     \bottomrule
   \end{tabularx}\par\endgroup
 \end{frame}
@@ -565,36 +470,33 @@
 \begin{frame}{Conclusion: End to End on Kubernetes; Detection Quality Not Yet Proven}
   \begin{columns}[T]
     \begin{column}{0.31\textwidth}
-      \textbf{\textcolor{cgreen}{Works, measured}}
+      \textbf{\textcolor{cgreen}{Works}}
       \begin{itemize}\small
-        \item End to end on one kind node; every layer deployed on three VMs
-        \item Bronze exactly-once through four driver kills
-        \item Kafka kept writing through a lost broker and a lost VM
-        \item 74 campaigns; dashboard on real data
+        \item Every layer runs on three VMs
+        \item No data lost or duplicated through driver kills
+        \item Kafka survived a lost VM
       \end{itemize}
     \end{column}
     \begin{column}{0.31\textwidth}
       \textbf{\textcolor{cred}{Not yet}}
       \begin{itemize}\small
-        \item Latency 12\,s only at 10/s; one executor cannot follow the feed
-        \item Alert precision 0.21 (0.15--0.29)
-        \item Batch score ranks no better than the rule score
-        \item Serving stores are single copies
+        \item Alerts within seconds
+        \item Good alert precision (0.21)
+        \item A second copy of the serving data
       \end{itemize}
     \end{column}
     \begin{column}{0.31\textwidth}
       \textbf{\textcolor{cblue}{Next}}
       \begin{itemize}\small
-        \item A second, independent annotator
-        \item Query Safe Browsing again after some days
-        \item Store only domains above a score floor
-        \item Measure 1, 2, 3 executors before promising a rate
+        \item More executors, measured
+        \item A second person to label alerts
+        \item Replicated database and cache
       \end{itemize}
     \end{column}
   \end{columns}
 
-  \vspace{1em}
-  {\centering\small Code, report and measurements: \code{github.com/phunggiahuy159/2026.1-bigdata}\par}
+  \vspace{1.5em}
+  {\centering\small \code{github.com/phunggiahuy159/2026.1-bigdata}\par}
 \end{frame}
 
 \end{document}
