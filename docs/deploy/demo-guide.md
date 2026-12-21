@@ -10,8 +10,7 @@ has no clickable links.
 
 Every UI is a Kubernetes `NodePort`, so it answers on **any** VM address, on the same port.
 
-- Use a machine that can reach the VMs: one on the same LAN as the VMs, or one in the same Tailscale
-  tailnet.
+- Open the links from a laptop browser on the same LAN as the VMs (or in the same Tailscale tailnet).
 - A phone or laptop outside the tailnet cannot open the links.
 - Below, `<VM>` stands for the LAN or Tailscale address of any of the three VMs.
 
@@ -31,23 +30,14 @@ kubectl get secret grafana-admin -n monitoring -o jsonpath='{.data.password}' | 
 
 ## 2. Before the audience arrives (about 15 minutes)
 
-1. Power on the VMs (storage, then batch, then serving). `kubectl get nodes` must show three nodes `Ready`.
-2. If the VMs were off for hours, make the feed live again instead of letting it replay the gap:
+Follow [`vm-operations.md`](vm-operations.md), Section 2. In short:
 
-   ```bash
-   kubectl rollout restart deploy/certstream-server -n ingestion   # start at the current end of each CT log
-   kubectl delete sparkapplication stream-detect -n spark
-   # delete s3a://checkpoints/stream_detect/ (mc rm --recursive --force inside the MinIO pod), then:
-   make vm-stream-resume VM_PROFILE=lite VM_MINIO_MODE=standalone
-   ```
-
-   Without this step, the CT server reads back every certificate it missed, at about 2,500 per second. The
-   speed layer then falls minutes behind, and new alerts stop appearing.
-3. Wait about 5 minutes, then check that each link in Section 1 opens.
-   - The feed should show alerts from the last few minutes.
-   - Grafana's graphs only cover the time since Prometheus started, since its data is not kept across restarts.
-4. Check that all three Kafka brokers are `1/1` (`kubectl get pods -n kafka`). If one stays `0/1`, run
-   `kubectl delete pod <broker> -n kafka` once. It rejoins when the VMs share a fast network.
+1. Power on vm1, then vm2, then vm3.
+2. On any VM, run `~/scamradar/demo-up.sh`. It makes the CT feed and the speed layer live again after the
+   shutdown.
+3. Run `~/scamradar/status.sh`, then open each link in Section 1.
+   - Wait until the feed shows alerts from the last few minutes.
+   - Grafana's graphs only start when Prometheus starts, because its data is not kept across restarts.
 
 ## 3. Streamlit dashboard (`:30851`)
 
