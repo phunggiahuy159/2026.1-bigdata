@@ -1,0 +1,481 @@
+% ScamRadar VN: defense slides, IT4043E Big Data Storage and Processing, Group 19.
+% Style: a plain Madrid deck (white pages, navy title bar, few colours, short bullets, one figure where the idea is hard).
+% Build: make slides (repository root) or make -C docs/slides/latex slides; both run tectonic.
+% Every number comes from docs/report/ or docs/benchmarks/; figures are made by docs/slides/figures-src/.
+\documentclass[aspectratio=169]{beamer}
+\usetheme{Madrid}
+\usecolortheme{default}
+
+\usepackage{fontspec}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage{tabularx}
+\usetikzlibrary{arrows.meta, positioning, calc}
+\graphicspath{{figures/}}
+
+\setbeamertemplate{navigation symbols}{}
+
+\definecolor{navy}{RGB}{43,49,70}
+\definecolor{cblue}{RGB}{66,133,244}
+\definecolor{cred}{RGB}{234,67,53}
+\definecolor{cyellow}{RGB}{251,188,4}
+\definecolor{cgreen}{RGB}{52,168,83}
+\definecolor{lightblue}{RGB}{219,234,254}
+\definecolor{lightgreen}{RGB}{220,252,231}
+\definecolor{lightyellow}{RGB}{254,249,195}
+\definecolor{lightred}{RGB}{254,226,226}
+\definecolor{lightgraybox}{RGB}{245,245,245}
+\setbeamercolor{structure}{fg=navy}
+\setbeamercolor{title}{bg=navy, fg=white}
+\setbeamercolor{frametitle}{bg=navy, fg=white}
+
+\tikzset{
+  box/.style={draw, thick, rounded corners, align=center, font=\small,
+    execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+  arr/.style={-{Stealth}, thick},
+  stage/.style={box, text width=2.8cm, minimum height=1.35cm},
+}
+
+% Footline of the Madrid (infolines) theme, with a strip above it for the source of the numbers on the slide.
+% \source{...} anywhere in a frame fills the strip of that page; the strip is part of the footline height,
+% so content that reaches it is reported as an overfull \vbox.
+\makeatletter
+\newcommand*\srsource{}
+\newcommand{\source}[1]{\gdef\srsource{#1}}
+\setbeamertemplate{footline}{%
+  \leavevmode\vbox{\offinterlineskip
+    \hbox{%
+      \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{author in head/foot}%
+        \usebeamerfont{author in head/foot}\insertshortauthor~~(\insertshortinstitute)
+      \end{beamercolorbox}%
+      \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{title in head/foot}%
+        \usebeamerfont{title in head/foot}\insertshorttitle
+      \end{beamercolorbox}%
+      \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,leftskip=2ex,rightskip=2ex,sep=0pt]{date in head/foot}%
+        \hfill\usebeamerfont{date in head/foot}\insertshortdate{}\hfill
+        \usebeamercolor[fg]{page number in head/foot}\usebeamerfont{page number in head/foot}%
+        \usebeamertemplate{page number in head/foot}%
+      \end{beamercolorbox}}}%
+  \gdef\srsource{}}
+\makeatother
+
+% a measured number with a short caption, on a light box: \stat[colour]{number}{caption}
+\newcommand{\stat}[3][cblue]{{\setlength{\fboxsep}{5pt}\colorbox{lightgraybox}{%
+  \begin{minipage}[t][1.72cm][t]{\dimexpr0.3333\linewidth-10pt-2mm\relax}
+    \vspace{0pt}{\LARGE\bfseries\textcolor{#1}{#2}\par}\vspace{3pt}
+    {\small\raggedright #3\par}
+  \end{minipage}}}}
+% a full-width highlight strip, as in the template
+\newcommand{\strip}[2][lightyellow]{{\setlength{\fboxsep}{5pt}\colorbox{#1}{%
+  \parbox{\dimexpr\linewidth-2\fboxsep\relax}{\small #2}}}}
+\newcommand{\ok}{\textcolor{cgreen}{$\checkmark$}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title[ScamRadar VN]{ScamRadar VN: Real-time Detection of Phishing Websites\\Impersonating Vietnamese Brands}
+\author[Group 19]{Phùng Gia Huy \and Chu Xuân Minh \and Nguyễn Đình Trường\texorpdfstring{\\}{, }
+  Vũ Hải An \and Nguyễn Bình Anh}
+\institute[HUST]{Hanoi University of Science and Technology\\[0.3em]
+  {\scriptsize IT4043E Big Data Storage and Processing --- Final project, Group 19\\
+  Lecturer: Trần Việt Trung}}
+\date[IT4043E]{}
+
+
+\begin{document}
+
+% ============================================================
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\section{Problem and Data}
+% ============================================================
+\begin{frame}{Problem: Scammers Need a Certificate, and Every Certificate Is Public}
+  \begingroup\centering
+  \begin{tikzpicture}[st/.style={stage, text width=2.75cm, minimum height=1.6cm}]
+    \node[st, fill=lightgraybox] (a) {\textbf{1. Register a look-alike}\\{\scriptsize\code{vietcornbank[.]top}}};
+    \node[st, fill=lightgraybox, right=0.45cm of a] (b) {\textbf{2. Get a certificate}\\so the browser shows a padlock};
+    \node[st, fill=lightyellow, right=0.45cm of b] (c) {\textbf{3. It is published}\\in the public CT logs};
+    \node[st, fill=lightgreen, right=0.45cm of c] (d) {\textbf{4. We flag the name}\\before victims arrive};
+    \draw[arr] (a) -- (b);
+    \draw[arr] (b) -- (c);
+    \draw[arr] (c) -- (d);
+  \end{tikzpicture}\par\endgroup
+
+  \vspace{1.1em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{cblue}{The idea}}
+      \begin{itemize}\small
+        \item Certificate Transparency (CT) logs list every new HTTPS certificate, for anyone to read
+        \item A phishing site appears there \textbf{before} it is used
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{cred}{What we deliver}}
+      \begin{itemize}\small
+        \item A ranked list of names that imitate Vietnamese banks, e-wallets and shops, with the reason
+        \item A candidate for a person to check, not a verdict; we never open the site
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Data: A Fast Stream with a Tiny Signal}
+  \begingroup\small
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabularx}{\linewidth}{@{}>{\bfseries}P{2.4cm}L@{}}
+    \toprule
+    Velocity & about \textbf{320 certificates per second}, later up to 1,300\\
+    Volume & about \textbf{177\,GB per day} read from the feed\\
+    Variety & nested certificate JSON, brand list, labels, alerts, campaign graphs\\
+    Signal & only \textcolor{cred}{\textbf{0.16\%}} of labelled domains are phishing\\
+    \bottomrule
+  \end{tabularx}\par\endgroup
+
+  \vspace{1.4em}
+  \strip{\centering\textbf{The tension:} an alert helps only within \textcolor{cred}{\textbf{minutes}}, but the
+    best evidence (domain age, repeated certificates, shared hosting) needs \textcolor{cblue}{\textbf{days}}
+    of history\\[3pt]
+    $\Rightarrow$ \textbf{Lambda: a light score now, a history-aware score every night}}
+\end{frame}
+
+\section{Architecture}
+% ============================================================
+\begin{frame}{Lambda: Speed Layer for Minutes, Batch Layer for History}
+  \begingroup\centering
+  \includegraphics[width=0.86\linewidth]{sl-lambda.pdf}\par\endgroup
+
+  \vspace{0.8em}
+  \strip[lightgraybox]{\textbf{\textcolor{cred}{Why not only streaming?}}\enspace
+    Kafka keeps the raw stream for about two days, while campaigns and the model need a whole day at
+    once; so the fast path stays light and the nightly score replaces it.}
+\end{frame}
+
+
+\section{Implementation}
+% ============================================================
+\begin{frame}{Ingestion: Our Own Feed, Limited by Disk}
+  \begingroup\centering
+  \includegraphics[width=0.9\linewidth]{sl-ingestion.pdf}\par\endgroup
+
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{cblue}{Source}}
+      \begin{itemize}\small
+        \item The public feed closed, so we run a CT feed server in the cluster
+        \item Each certificate is written to Kafka once, keyed by its fingerprint
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{cred}{Disk, not time, limits what we keep}}
+      \begin{itemize}\small
+        \item Optional schedule, 01:00--07:00 Vietnam time: 177 $\rightarrow$ about 44\,GB a day;
+          the demo collects all day
+        \item Kafka keeps the newest 4.5\,GiB: about 6\,h at today's 900 certificates/s
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Speed Layer: Score Each Name Once}
+  \begingroup\centering
+  \begin{tikzpicture}[topic/.style={box, fill=lightyellow, text width=1.9cm, minimum height=1.35cm}]
+    \node[topic] (raw) {\code{ct.raw}\\raw certificates};
+    \node[box, fill=lightred, text width=6.6cm, minimum height=1.35cm, right=0.5cm of raw] (score)
+      {\textbf{Score query}\\drop duplicates, split names, score 0--100,\\keep scores of 40 or more};
+    \node[topic, right=0.5cm of score] (scored) {\code{ct.scored}\\scored names};
+    \draw[arr] (raw) -- (score);
+    \draw[arr] (score) -- (scored);
+  \end{tikzpicture}\par\endgroup
+
+  \vspace{1.2em}
+  \begin{columns}[T]
+    \begin{column}{0.31\textwidth}
+      \textbf{\textcolor{cblue}{Alerts}}\\[2pt]
+      {\small One alert per new domain or higher score $\rightarrow$ Kafka, MongoDB, Redis\par}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \textbf{\textcolor{cblue}{Counts}}\\[2pt]
+      {\small Certificates per brand per minute $\rightarrow$ Redis\par}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \textbf{\textcolor{cblue}{Totals}}\\[2pt]
+      {\small Per brand per hour, for the log\par}
+    \end{column}
+  \end{columns}
+
+  \vspace{1.2em}
+  \strip{\centering Every write can be repeated safely, so a restart never creates a double alert.}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Batch Layer: Iceberg Tables and a Nightly DAG}
+  \begingroup\centering
+  \includegraphics[width=0.8\linewidth]{sl-lakehouse.pdf}\par\endgroup
+
+  \vspace{0.7em}
+  \begin{itemize}\small
+    \item \textbf{Airflow DAG}: silver $\rightarrow$ features $\rightarrow$ gold $\rightarrow$ graph
+      $\rightarrow$ score $\rightarrow$ campaigns $\rightarrow$ time series
+    \item Each day is overwritten as a whole, so any run can be repeated
+  \end{itemize}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Campaigns with GraphFrames}
+  \begin{columns}[T]
+    \begin{column}{0.42\textwidth}
+      \textbf{\textcolor{cblue}{Idea}}
+      \begin{itemize}\small
+        \item Link domains that share a brand, certificate issuer and first-seen day
+        \item Each connected group is one campaign
+        \item One day of data: \textbf{74 campaigns}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.55\textwidth}
+      \textbf{Three of the largest campaigns}\\[4pt]
+      {\small
+      \begin{tabular}{@{}lrl@{}}
+        \toprule
+        Brand & Domains & Example\\
+        \midrule
+        namabank & 41 & \code{arenamanager[.]com[.]tr}\\
+        timo & 40 & \code{agentimo[.]com}\\
+        lazada & 39 & \code{lazada-gov-se[.]com[.]ph}\\
+        \bottomrule
+      \end{tabular}\par}
+    \end{column}
+  \end{columns}
+
+  \vspace{1.6em}
+  \strip{\centering Only \textcolor{cgreen}{\textbf{lazada}} looks genuine; \textcolor{cred}{\textbf{namabank}}
+    and \textcolor{cred}{\textbf{timo}} are mostly false matches of short brand names.}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Serving: One Dashboard for Both Layers}
+  \begingroup\centering
+  {\setlength{\fboxsep}{0pt}\fcolorbox{lightgray}{white}{\includegraphics[width=0.94\linewidth]{sl-dash-feed.png}}}\par
+  \vspace{2pt}{\scriptsize\color{gray} Alert feed of the Streamlit dashboard on real data\par}\endgroup
+
+  \vspace{0.6em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{cblue}{MongoDB}}
+      \begin{itemize}\small
+        \item One record per domain with the live and the nightly score
+        \item The nightly score wins once it exists
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{cgreen}{Redis}}
+      \begin{itemize}\small
+        \item Live view: top suspicious domains and counts per brand in the last hour
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Deployment: Three VMs on Two Laptops}
+  \begingroup\centering
+  \includegraphics[width=0.8\linewidth]{sl-topology-v2.pdf}\par\endgroup
+
+  \vspace{0.3em}
+  \strip[lightgraybox]{\centering Kubernetes (k3s) on three VMs of about 5\,GB each \textbullet{} labels
+    place each service on its VM}
+\end{frame}
+
+\section{Demo}
+% ============================================================
+\begin{frame}{Live Demo on the Three-VM Cluster}
+  \begin{columns}[T]
+    \begin{column}{0.42\textwidth}
+      \begin{enumerate}\small
+        \setlength{\itemsep}{3pt}
+        \item \textbf{Cluster:} 3 nodes, one Kafka broker per VM
+        \item \textbf{Feed}, \textbf{Domain} and \textbf{Campaigns} pages
+        \item \textbf{MinIO:} Iceberg files; \textbf{Airflow:} the nightly DAG
+        \item \textbf{Grafana:} feed rate, processing rate, batch time
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.55\textwidth}
+      {\setlength{\fboxsep}{0pt}%
+      \fcolorbox{lightgray}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-domain.png}}\\[2pt]
+      {\scriptsize\color{gray} Domain page: nightly score 97 replaces live score 70\par}
+      \vspace{0.7em}
+      \fcolorbox{lightgray}{white}{\includegraphics[width=\dimexpr\linewidth-0.8pt\relax]{sl-dash-campaign.png}}\\[2pt]
+      {\scriptsize\color{gray} Campaigns page, largest first\par}}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Evaluation}
+% ============================================================
+\begin{frame}{Exactly-Once into Iceberg: Four Driver Kills}
+  \begingroup\centering
+  \begin{tikzpicture}
+    \node[stage, fill=lightgraybox] (a) {Read batch \emph{N} from Kafka};
+    \node[stage, fill=lightblue, right=0.5cm of a] (b) {Write it and mark it with \emph{N}};
+    \node[stage, fill=lightred, right=0.5cm of b] (c) {\textbf{Kill the driver} before it saves progress};
+    \node[stage, fill=lightgreen, right=0.5cm of c] (d) {Restart sees the mark and skips \emph{N}};
+    \draw[arr] (a) -- (b);
+    \draw[arr] (b) -- (c);
+    \draw[arr] (c) -- (d);
+  \end{tikzpicture}\par\endgroup
+
+  \vspace{1.2em}
+  \stat[cgreen]{240,000}{rows in the table, one per Kafka record}\hfill
+  \stat[cgreen]{0}{records lost}\hfill
+  \stat[cgreen]{0}{records duplicated}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Watermark: How Long to Wait for Late Data}
+  \begingroup\centering
+  \includegraphics[width=0.74\linewidth]{sl-watermark.pdf}\par\endgroup
+
+  \vspace{0.8em}
+  \begin{itemize}\small
+    \item Real records replayed with 5\% made late on purpose
+    \item Waiting 5 minutes drops 2.17\%; waiting longer drops less but keeps more in memory
+  \end{itemize}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Spark Optimisations: 2--12.6\texorpdfstring{$\times$}{x} Faster}
+  \begingroup\centering
+  \includegraphics[width=0.86\linewidth]{sl-sparkopt.pdf}\par\endgroup
+
+  \vspace{0.6em}
+  \begin{itemize}\small
+    \item Broadcasting the small table and bucketing remove shuffles; pruning and caching remove scans
+    \item Synthetic data on one machine: \textbf{trust the trend, not the exact numbers}
+  \end{itemize}
+\end{frame}
+
+% ============================================================
+\begin{frame}{MLlib: The Honest Number Is PR-AUC 0.379, Not 1.0}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \includegraphics[width=\linewidth]{sl-ml.pdf}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \begin{itemize}\small
+        \setlength{\itemsep}{4pt}
+        \item Labels come from rules: 292 phishing in 177,541 domains
+        \item With the rule signals as features, the score of 1.0 only shows a \textcolor{cred}{\textbf{label leak}}
+        \item Without them: about \textcolor{cblue}{\textbf{220$\times$}} better than random
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Alert Quality: About One Alert in Five Is a Likely Phishing Name}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \includegraphics[width=\linewidth]{sl-alerts.pdf}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\small
+        \setlength{\itemsep}{4pt}
+        \item 120 random alerts checked by hand
+        \item Most phishing labels come from one look-alike series
+        \item Neither score ranks far above chance yet
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================
+\begin{frame}{Three VMs: Kafka Survived Faults, the Serving Layer Did Not}
+  \begingroup\small
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabularx}{\linewidth}{@{}P{3.6cm}L@{}}
+    \toprule
+    \textbf{Test} & \textbf{Result}\\
+    \midrule
+    \textcolor{cgreen}{\textbf{Kafka broker deleted}} & Data kept flowing; back in sync after 137\,s\\
+    \textcolor{cgreen}{\textbf{Serving VM lost}} & Kafka kept writing on 2 of 3 brokers\\
+    \textcolor{cred}{\textbf{Serving VM lost}} & Database, cache and dashboard down: one copy each, on that VM\\
+    \textcolor{cred}{\textbf{Batch jobs}} & 6--30 minutes per step with one 1\,GB executor; ML scoring could
+      not reach MongoDB on the serving VM\\
+    \textcolor{cred}{\textbf{Speed layer, 1--2 executors}} & Fell behind the live feed\\
+    \textcolor{cgreen}{\textbf{Speed layer, 3 executors}} & One core each: kept up with 590--910 certificates/s;
+      half of the alerts within 110\,s\\
+    \bottomrule
+  \end{tabularx}\par\endgroup
+
+  \vspace{1.2em}
+  \strip{\centering More nodes gave \textbf{availability}, and with a third executor enough \textbf{speed}
+    for the feed.}
+\end{frame}
+
+
+\section{Lessons}
+% ============================================================
+\begin{frame}{Lessons Learned}
+  \begingroup
+  \renewcommand{\arraystretch}{1.6}
+  \begin{tabularx}{\linewidth}{@{}P{4.2cm}L@{}}
+    \toprule
+    \textbf{Lesson} & \textbf{What happened}\\
+    \midrule
+    \textbf{1.\ Small numbers can hide big costs}
+      & The feed looked small, 320 certificates a second, but we downloaded 177\,GB a day to get them.
+        We now check the real download size first.\\
+    \textbf{2.\ The worst bugs give no error}
+      & Our first check after a restart would have marked new data as ``already saved'' and quietly thrown
+        it away. We now test the case where data could disappear without a sound.\\
+    \textbf{3.\ Distance beats more machines}
+      & With our laptops in two places, data crossed a slow internet link and fell from 602 to 48 records a
+        second. Parts that move a lot of data must sit together.\\
+    \bottomrule
+  \end{tabularx}\par\endgroup
+\end{frame}
+
+\section{Conclusion}
+% ============================================================
+\begin{frame}{Conclusion: End to End on Kubernetes; Detection Quality Not Yet Proven}
+  \begin{columns}[T]
+    \begin{column}{0.31\textwidth}
+      \textbf{\textcolor{cgreen}{Works}}
+      \begin{itemize}\small
+        \item Every layer runs on three VMs
+        \item No data lost or duplicated through driver kills
+        \item Kafka survived a lost VM
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \textbf{\textcolor{cred}{Not yet}}
+      \begin{itemize}\small
+        \item Alerts within seconds
+        \item Good alert precision (0.21)
+        \item A second copy of the serving data
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.31\textwidth}
+      \textbf{\textcolor{cblue}{Next}}
+      \begin{itemize}\small
+        \item Alerts in seconds: smaller batches, faster scoring
+        \item A second person to label alerts
+        \item Replicated database and cache
+      \end{itemize}
+    \end{column}
+  \end{columns}
+
+  \vspace{1.5em}
+  {\centering\small \code{github.com/phunggiahuy159/2026.1-bigdata}\par}
+\end{frame}
+
+\end{document}
