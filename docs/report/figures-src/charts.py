@@ -77,20 +77,20 @@ def latency():
 
 def batch():
     steps = ["batch_features", "batch_gold", "batch_graph"]
-    kind = [353, 71, 116]
+    dev = [353, 71, 116]
     vms = [1816, 345, 548]
     fig, ax = plt.subplots(figsize=(6.3, 1.75))
     y = np.arange(len(steps))[::-1]
     h = 0.36
     b1 = ax.barh(
         y + h / 2,
-        kind,
+        dev,
         h,
         color="#257DE0",
         edgecolor="white",
         linewidth=1.0,
         zorder=3,
-        label="single node (kind), 12 December 2026",
+        label="development cluster, 12 December 2026",
     )
     b2 = ax.barh(
         y - h / 2,
@@ -102,10 +102,10 @@ def batch():
         zorder=3,
         label="three VMs (k3s, PROFILE=lite)",
     )
-    ax.bar_label(b1, labels=[f"{v:,} s" for v in kind], padding=2, fontsize=7)
+    ax.bar_label(b1, labels=[f"{v:,} s" for v in dev], padding=2, fontsize=7)
     ax.bar_label(
         b2,
-        labels=[f"{v:,} s  (\u00d7{v / k:.1f})" for v, k in zip(vms, kind, strict=False)],
+        labels=[f"{v:,} s  (\u00d7{v / k:.1f})" for v, k in zip(vms, dev, strict=False)],
         padding=2,
         fontsize=7,
     )

@@ -5,7 +5,9 @@
 
 \path{stream_detect} scores every certificate name from \texttt{ct.raw} with the shared scoring library and
 alerts when a registered domain is new or its score rises, to Kafka \texttt{alerts.v1}, MongoDB (\texttt{alerts} and
-the \texttt{speed} block of \texttt{domains}) and Redis, which also gets per-brand counts. The base manifest has one executor of one core.
+the \texttt{speed} block of \texttt{domains}) and Redis, which also gets per-brand counts. The base manifest has one executor of one core; with
+\texttt{PROFILE=lite} the three VMs run three executors of one core each (Table~\ref{tab:sparksizes},
+Section~\ref{sec:multiexec}).
 
 \paragraph{Pipeline.}
 \label{sec:speed-pipeline}
@@ -75,7 +77,7 @@ WM & Dropped & \% & Windows & Lag p50/p95 (s) & State rows & State MB \\
 
 \paragraph{Experiment: end-to-end latency.}
 \label{sec:speed-latency}
-A benchmark script replayed real \texttt{ct.raw} records at a fixed rate into a test topic with
+On the single-node development cluster, a benchmark script replayed real \texttt{ct.raw} records at a fixed rate into a test topic with
 \texttt{MIN\_SCORE} 0, so every new domain alerts, with the production job paused and separate MongoDB collections and
 Redis database; latency is the difference of the Kafka timestamps of certificate and alert, joined on \texttt{sha256}
 (Table~\ref{tab:speed-latency}, Figure~\ref{fig:latency}). Run C, the best case, is close to the 10-second trigger plus

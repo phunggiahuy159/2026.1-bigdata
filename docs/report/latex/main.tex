@@ -85,7 +85,7 @@ second in October and about 1,000 in December, the positives are a fraction of a
 the best evidence needs days of history. ScamRadar VN resolves this tension with a Lambda architecture. A speed
 layer in Spark Structured Streaming scores each new name from Kafka; daily batch jobs over Iceberg tables on
 MinIO recompute features, campaign graphs and models; MongoDB, Redis and Streamlit serve the merged result. We
-developed the system on a single-node Kubernetes (kind) cluster and demonstrated it on a k3s cluster of three
+developed the system on a single-node Kubernetes cluster and demonstrated it on a k3s cluster of three
 virtual machines. The bronze table lost and duplicated nothing across four driver kills; a 1, 5 and 15 minute
 watermark drops 4.46\%, 2.17\% and 0.23\% of 1.3 million replayed records with injected lateness. On a random
 sample of 120 alerts, labelled by a language model and reviewed by a team member, 21\% (95\% interval
@@ -93,7 +93,8 @@ sample of 120 alerts, labelled by a language model and reviewed by a team member
 features reaches an area under the precision-recall curve of 0.379 (0.0017 by chance); with them it scores near 1.0 only because
 labels and features share the rules, and on 80 sampled domains neither the batch model nor the rule score ranks
 phishing far above chance. Alert latency is p50 12~s at 10 certificates per second, above the few-second goal,
-and the speed layer did not keep up with the full feed on our hardware. Eleven lessons document the main
+and one executor did not keep up with the full feed on our hardware; three executors of one core did, with
+alerts after about two minutes. Eleven lessons document the main
 incidents.
 \end{abstract}
 

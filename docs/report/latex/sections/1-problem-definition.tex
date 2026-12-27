@@ -26,7 +26,7 @@ are merged in MongoDB and shown to an analyst in a Streamlit dashboard.
 This report makes three contributions:
 \begin{itemize}
 \item An end-to-end Lambda pipeline on Kubernetes (Kafka, Spark Structured Streaming, Iceberg on MinIO,
-MongoDB, Redis and Streamlit), developed on a single-node kind cluster and demonstrated on a three-VM k3s
+MongoDB, Redis and Streamlit), developed on a single-node Kubernetes cluster and demonstrated on a three-VM k3s
 cluster (Sections~\ref{sec:architecture} and~\ref{sec:implementation}).
 \item Measured evidence for the Spark techniques that the course requires~\cite{course}: exactly-once ingestion tested by
 killing the driver, a watermark experiment, a benchmark of joins, bucketing, partition pruning and caching,
@@ -39,7 +39,7 @@ how the main problems were found and handled.
 
 \subsection{Analysis of suitability for big data}
 \label{sec:suitability}
-The three Vs are measured on the \texttt{bigd} cluster from October to December 2026; extrapolations are marked.
+The three Vs are measured on the single-node development cluster from October to December 2026; extrapolations are marked.
 Table~\ref{tab:three-vs} summarises them.
 
 \begin{table}[H]
@@ -93,7 +93,8 @@ train/test split falls back to a domain hash because only one feature date exist
 \item \textbf{Speed layer.} End-to-end latency is p50 12 s at 10 certificates/s, not ``a few seconds''; one
 core sustains 10--30 certificates/s against about 320 certificates/s on the live feed. On the three VMs the
 alert latency was p50 567~s with one two-core executor; after pull requests \#84 and \#85, one executor at one
-site still fell behind the feed (Section~\ref{sec:onesite}). The watermark table uses injected lateness.
+site still fell behind the feed (Section~\ref{sec:onesite}). Three executors of one core on two VMs kept up with
+590--910 records/s, with alert latency p50 109.4~s (Section~\ref{sec:multiexec}). The watermark table uses injected lateness.
 \item \textbf{Batch and orchestration.} Airflow is off by default (replicas 0); its DAG has run end to end
 once, on a 6-minute slice, and the batch jobs ran on a few tens of minutes of bronze data. The campaign graph
 links domains by token (same brand, certificate authority (CA), first-seen day), not by shared hosting.

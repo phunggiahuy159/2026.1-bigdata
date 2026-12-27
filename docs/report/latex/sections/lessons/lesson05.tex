@@ -4,7 +4,7 @@
 \textbf{Context and background.} The P5 jobs run inside the shared Spark image and write to MongoDB, where
 the speed layer (P3) writes too, so the same \path{domains} document has two writers. The batch scorer is a
 PySpark job whose image, Python version and memory limits are fixed by other people. Numbers below come from
-the job logs on the \texttt{bigd} cluster (December 2026).
+the job logs on the single-node development cluster (December 2026).
 
 \textbf{Challenges encountered.} (1) The image runs Python 3.10 and the repository 3.11, so \texttt{datetime.UTC}
 passed local tests and would have failed only on the cluster (Lesson~2). (2) Two writers

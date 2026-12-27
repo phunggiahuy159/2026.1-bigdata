@@ -1,9 +1,9 @@
-% P2: ingestion and bronze layer. All figures: docs/benchmarks/ingestion.md (bigd cluster, December 2026).
+% P2: ingestion and bronze layer. All figures: docs/benchmarks/ingestion.md (single-node development cluster, December 2026).
 \begingroup\sloppy
 \subsubsection{Ingestion and bronze layer (P2)}
 \label{sec:ingestion}
 
-Numbers come from the kind cluster \texttt{bigd} (December 2026) unless a three-VM
+Numbers were measured on the single-node development cluster (December 2026) unless a three-VM
 run is named; extrapolations are marked, and certificate names are only counted and matched in memory, never opened.
 
 \paragraph{Source and collector.}
@@ -45,7 +45,7 @@ between 1 and 0, cutting inbound traffic from about 177 to about 44~GB/day (comp
 partition and 128~MiB segments, so it is capped at
 $6 \times (768 + 128)$~MiB = 5.25~GiB, about 17 hours at 90~KB/s: bytes, not time, decide retention. \texttt{ct.dlq}
 and \texttt{alerts.v1} keep 256~MiB per partition and 7 days, \texttt{ct.scored} (6 partitions) 24 hours with zstd;
-the replication factor is 1 on kind and 3 on the three VMs.
+the replication factor is 3 on the three VMs.
 
 \paragraph{Pod placement and the two-site incident (19 December 2026).}
 In the afternoon measurements on the three VMs (Section~\ref{sec:env}) the collector was pinned to the serving VM and

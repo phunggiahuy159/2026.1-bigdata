@@ -140,7 +140,7 @@ def dataflow(out: Path, name: str, scale: float = 1.0, png: bool = False) -> Non
 def topology(
     out: Path, name: str, scale: float = 1.0, png: bool = False, slide: bool = False
 ) -> None:
-    """Figure 8: the three-VM k3s cluster as measured on 19 December 2026."""
+    """Figure 8: the three-VM k3s cluster as deployed for the demonstration (PROFILE=lite)."""
     c = Canvas(142, 62, scale)
     c.show_sub = False  # overview: only component names (Minh #587)
     top = 62
@@ -166,7 +166,7 @@ def topology(
             "k3s agent, labels: batch,\nstreaming, stream-exec, kafka",
             [
                 ("Kafka broker 2 of 3", ("kafka",), None),
-                ("stream_detect\nexecutor", ("spark",), "executor, 2 cores"),
+                ("stream_detect\n2 executors", ("spark",), "1 core each"),
                 ("batch jobs", ("spark",), "stream_detect paused"),
             ],
         ),
@@ -174,10 +174,10 @@ def topology(
             98.5,
             41.5,
             "Serving VM",
-            "k3s agent, labels:\nserving, streaming, kafka",
+            "k3s agent, labels: serving,\nstreaming, stream-exec, kafka",
             [
                 ("Kafka broker 3 of 3", ("kafka",), None),
-                ("stream_detect\ndriver", ("spark",), "driver"),
+                ("stream_detect\ndriver, executor", ("spark",), "1 core"),
                 ("MongoDB, Redis", ("mongodb", "redis"), "single copies"),
                 ("Streamlit", ("streamlit",), "dashboard"),
             ],
