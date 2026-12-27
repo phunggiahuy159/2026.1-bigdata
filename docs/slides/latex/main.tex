@@ -355,28 +355,6 @@
 \end{frame}
 
 % ============================================================
-\begin{frame}{Latency: 12\,s at Light Load; One Executor Cannot Follow the Feed}
-  \begin{columns}[T]
-    \begin{column}{0.5\textwidth}
-      \includegraphics[width=\linewidth]{sl-latency.pdf}
-    \end{column}
-    \begin{column}{0.47\textwidth}
-      \textbf{\textcolor{cred}{Goal ``within seconds'': not met}}
-      \begin{itemize}\small
-        \item Best case: half of the alerts within 12\,s
-        \item One core scores 10--30 certificates/s; the feed sends about 320/s
-      \end{itemize}
-      \vspace{0.4em}
-      \textbf{\textcolor{cblue}{What we changed}}
-      \begin{itemize}\small
-        \item Score each name once, not once per query
-        \item A cheap filter before scoring: 5.2$\times$ faster in local tests
-      \end{itemize}
-    \end{column}
-  \end{columns}
-\end{frame}
-
-% ============================================================
 \begin{frame}{Spark Optimisations: 2--12.6\texorpdfstring{$\times$}{x} Faster}
   \begingroup\centering
   \includegraphics[width=0.86\linewidth]{sl-sparkopt.pdf}\par\endgroup
