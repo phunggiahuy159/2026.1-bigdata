@@ -6,14 +6,14 @@
 \textbf{Context and background.} \texttt{stream\_bronze} appends each micro-batch of \texttt{ct.raw} to an
 Iceberg table inside \texttt{foreachBatch}. The Iceberg write and the commit of the offsets to the checkpoint
 are two separate steps, so after a failure Spark may replay the last micro-batch. The goal is a bronze table
-with no lost and no duplicated certificates, first on the single-node (kind) cluster, whose RAM is shared
+with no lost and no duplicated certificates, first on the single-node development cluster, whose RAM is shared
 with another important project, later on three VMs.
 
 \textbf{Challenges encountered.} (1) Idempotent writes. The first design identified a batch by
 \texttt{(job, batch\_id)}. Code review found that a new checkpoint restarts \texttt{batch\_id} at 0, so every
 batch of the new run looked ``already committed'' and was skipped: silent data loss, with no error. (2) The
 out-of-memory killer stopped the driver about every 15 minutes (Section~\ref{sec:ingestion}), and raising its
-memory was not allowed. (3) The cluster has one Kafka broker, one MinIO and one MongoDB, so most components
+memory was not allowed. (3) The development cluster has one Kafka broker, one MinIO and one MongoDB, so most components
 have no replica to fail over to.
 
 \textbf{System impact.} A wrong idempotency key loses data without any signal. A driver that restarts every
@@ -95,7 +95,7 @@ Kill & Time & Killed after Iceberg commit no. & Next run\\
 Topic & State in this project & Evidence\\
 \midrule
 Failure recovery & Driver restarts from checkpoint; 4 kills, 0 lost, 0 duplicated. Collector reconnects in about 20 s after the server pod is deleted. & Table~\ref{tab:eos}; Section~\ref{sec:ingestion}\\
-Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL have one copy each and are single points of failure. On kind (earlier state): one broker, replication factor 1 on every topic. & Kafka topic settings; Section~\ref{sec:env}\\
+Replication & On the three-VM cluster Kafka has 3 brokers with rack awareness, replication factor 3 and \texttt{min.insync.replicas} 2; after a broker pod was deleted the in-sync replicas were complete again after 137~s. MinIO, MongoDB, Redis and Lakekeeper with PostgreSQL have one copy each and are single points of failure. On the development cluster (earlier state): one broker, replication factor 1 on every topic. & Kafka topic settings; Section~\ref{sec:env}\\
 Backup & None for MinIO, the checkpoints or MongoDB. Kafka keeps at most 48 h and 5.25 GiB of \texttt{ct.raw}, which bounds how far a failed job can replay. & Kafka topic settings (Section~\ref{sec:ingestion})\\
 Disaster recovery & None. The bronze table cannot be rebuilt from \texttt{ct.raw} beyond that window. & ---\\
 \bottomrule

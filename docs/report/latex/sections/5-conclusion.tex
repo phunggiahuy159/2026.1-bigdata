@@ -13,7 +13,8 @@ same rules back, while the 200 labelled domains, few as they are, give a test th
 rules.
 
 Throughput is the second limit. The per-name Python UDF dominates the cost of the speed layer; scoring each name
-once and the pre-filter cut that work, yet one executor still fell behind the feed in the three-VM runs, so the
-measured latency of 12~s holds only at light load. Across the eleven lessons, three practices mattered most on
+once and the pre-filter cut that work, yet one executor still fell behind the feed in the three-VM runs. Three
+executors of one core keep up with it, but alerts still take about two minutes, so the measured latency of 12~s holds only at
+light load. Across the eleven lessons, three practices mattered most on
 small shared hardware: size memory from measurements, make every write idempotent, and keep the heavy data path
 on one site (Section~\ref{sec:lessons}).

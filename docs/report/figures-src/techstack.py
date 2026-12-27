@@ -76,7 +76,6 @@ ROWS = [
         [
             ("k3s", "k3s, three VMs\non two laptops"),
             ("tailscale", "Tailscale\nnode network"),
-            ("k8s", "kind, one node\n(development)"),
             ("github", "GitHub Actions: ruff,\npytest, gitleaks"),
         ],
     ),

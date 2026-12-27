@@ -2,9 +2,9 @@
 \begingroup\emergencystretch=3em
 
 \lessonpart{Problem Description}
-\textbf{Context and background.} The live feed delivers about 320 certificates per second into \path{ct.raw} (Table~\ref{tab:ingest-measured}). Streaming jobs must keep up, batch jobs must finish a day in bounded time, and on the development cluster everything must fit on one server with 12 threads and 30~GB of RAM that another project also uses, so ``scaling'' means choosing where one node's resources go.
+\textbf{Context and background.} The live feed delivers about 320 certificates per second into \path{ct.raw} (Table~\ref{tab:ingest-measured}). Streaming jobs must keep up, batch jobs must finish a day in bounded time, and on the single-node development cluster everything must fit on one server that another project also uses, so ``scaling'' means choosing where one node's resources go.
 
-\textbf{Challenges encountered.} (1) On one node a second executor adds no hardware; it competes for the same cores and RAM. (2) With one core the detection job sustains only about 10--30 certificates per second (Section~\ref{sec:speed-latency}). (3) Memory is where scaling failed: executors killed with exit 137 when overhead was too small, the \path{stream_bronze} driver killed after 15 minutes (Lesson~11), and the Spark Operator controller killed when two jobs were submitted together (Lesson~7). (4) The shared disk was 86--92\% full, so retention must follow bytes per record.
+\textbf{Challenges encountered.} (1) On one node a second executor adds no hardware; it competes for the same cores and RAM. (2) With one core the detection job sustains only about 10--30 certificates per second (Section~\ref{sec:speed-latency}). (3) Memory is where scaling failed: executors killed with exit 137 when overhead was too small, the \path{stream_bronze} driver killed after 15 minutes (Lesson~11), and the Spark Operator controller killed when two jobs were submitted together. (4) The shared disk was 86--92\% full, so retention must follow bytes per record.
 
 \textbf{System impact.} Alerts do not arrive ``within a few seconds'', the current job cannot score the full feed, and the collector is off for 18 hours a day.
 
@@ -13,7 +13,7 @@
 \emph{Trade-offs:} works at once without code changes, but every gibibyte leaves the shared budget.
 
 \textbf{Approach 2: more executors and partitions.} \path{ct.raw} and \path{ct.dlq} have six partitions and \path{alerts.v1} three, so up to six tasks can read in parallel.\\
-\emph{Trade-offs:} parallelism without a new data layout, but on kind the single broker has replication factor 1, so there is no fault tolerance, and executors share one CPU pool. Scoring 320 certificates per second at 10--30 per core would need roughly 11 to 32 cores, the whole machine.
+\emph{Trade-offs:} parallelism without a new data layout, but on the development cluster the single broker has replication factor 1, so there is no fault tolerance, and executors share one CPU pool. Scoring 320 certificates per second at 10--30 per core would need roughly 11 to 32 cores, the whole machine.
 
 \textbf{Approach 3: auto-scaling} (Spark dynamic allocation, HorizontalPodAutoscaler, KEDA).\\
 \emph{Trade-offs:} automatic, but extra components and no spare capacity. Not used; the streaming manifests set \texttt{spark.dynamicAllocation.enabled} to \texttt{"false"}, so executors stay fixed.
@@ -21,11 +21,14 @@
 \textbf{Approach 4: manual switches.} Collection, Airflow (replicas 0 by default) and the batch chain are switched by \texttt{make} targets, CronJobs and the 8~GB memory guard (Section~\ref{sec:deploy}).\\
 \emph{Trade-offs:} cheap and visible, but a person or a schedule decides, and nothing reacts to a spike.
 
-\textbf{Approach 5: a tested resource budget.} Every pod has requests and limits in the service manifest, and a test fails above 26~GiB (Section~\ref{sec:arch-components}); retention follows measured bytes.\\
+\textbf{Approach 5: a tested resource budget.} Every pod has requests and limits in the service manifest, and a test fails above a fixed RAM budget (Section~\ref{sec:arch-components}); retention follows measured bytes.\\
 \emph{Trade-offs:} the budget is a conservative ceiling of requests that must follow every manifest change.
 
 \textbf{Approach 6: real horizontal scaling on three VMs,} with executors, brokers and serving pods on different machines. The measured bottleneck was one two-core executor whose two queries each read and scored all of \path{ct.raw}; pull request \#84 makes one query score each name once into \path{ct.scored}, and \#85 allows several executors (Section~\ref{sec:env}).\\
 \emph{Trade-offs:} more hardware and a topic that survives a broker failure (replication factor 3), but each VM holds only about 4.9~GB. After these changes a one-site run with one executor still fell behind: the score query processed 461--878 records/s against 760--1,300 arriving, so latency grew without bound (p50 4,055.6~s at the end of a run of about 2~h 54~min; Section~\ref{sec:onesite}).
+With the three VMs on one LAN, three executors of one core (two on the batch VM, one on the serving VM) processed
+1,613--1,653 records/s and kept up with 590--910 arriving, while two executors managed about 700
+(Section~\ref{sec:multiexec}).
 
 \textbf{Approach 7: a second site.} On the evening of 19 December the serving VM moved to another place. Tailscale could not connect directly and used a DERP relay (a relay server of Tailscale): ping was 1--2~s and throughput about 25~KiB/s.\\
 \emph{Trade-offs:} the serving part, with little traffic, tolerates a far site; the data path does not.

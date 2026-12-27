@@ -28,14 +28,14 @@ graph (GraphFrames connected components) and the supervised model need all domai
 once, which is a batch computation. Third, one streaming core
 sustained only about 10--30 certificates per second while the live feed carried about 320 per second, and even after
 scoring each name once, one executor fell behind the feed of about 1,000 per second in December
-(Section~\ref{sec:onesite}). The real-time path is therefore deliberately a lighter approximation that the
+(Section~\ref{sec:onesite}); three executors of one core keep up, but alerts still take about two minutes
+(Section~\ref{sec:multiexec}). The real-time path is therefore deliberately a lighter approximation that the
 batch layer later corrects.
 
-Table~\ref{tab:layers} maps the layers to the components that implement them. We developed the system on a
-single-node Kubernetes cluster (kind, cluster name \texttt{bigd}) on a shared server with 12 threads and
-30~GB of RAM. The demonstration runs on a k3s cluster of three VMs whose node roles are fixed by labels
-(Table~\ref{tab:vmroles}). Section~\ref{sec:env} describes both environments, and Section~\ref{sec:deploy}
-how they are deployed and monitored.
+Table~\ref{tab:layers} maps the layers to the components that implement them. The demonstration runs on a
+k3s cluster of three VMs whose node roles are fixed by labels (Table~\ref{tab:vmroles}).
+Section~\ref{sec:env} describes this environment, and Section~\ref{sec:deploy} how it is deployed and
+monitored.
 
 \begin{table}[H]
 \centering\small
@@ -57,14 +57,14 @@ Operations & Spark Operator, Airflow, Prometheus, Grafana, continuous integratio
 
 \begin{table}[H]
 \centering\small
-\caption{Node roles of the three-VM demonstration cluster with \texttt{PROFILE=lite} in the measurements of 19 December (label \protect\path{bigd.role/*}).}\label{tab:vmroles}
+\caption{Node roles of the three-VM demonstration cluster with \texttt{PROFILE=lite} (label \protect\path{bigd.role/*}).}\label{tab:vmroles}
 \begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
 Node & Labels & What ran there\\
 \midrule
 Storage VM & storage, kafka & MinIO, Lakekeeper and PostgreSQL, \texttt{certstream-server}, the Strimzi and Spark operators, the Kafka exporter, one Kafka broker; the collector from the evening of 19 December\\
-Batch VM & batch, streaming, stream-exec, kafka & the \path{stream_detect} executor (two cores), the batch jobs, one Kafka broker\\
-Serving VM & streaming, serving, kafka & MongoDB, Redis, Streamlit, the \path{stream_detect} driver, one Kafka broker; the collector in the afternoon of 19 December\\
+Batch VM & batch, streaming, stream-exec, kafka & two \path{stream_detect} executors (one core each), the batch jobs, one Kafka broker\\
+Serving VM & streaming, serving, stream-exec, kafka & MongoDB, Redis, Streamlit, the \path{stream_detect} driver and one executor, one Kafka broker; the collector in the afternoon of 19 December\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -72,28 +72,29 @@ Serving VM & streaming, serving, kafka & MongoDB, Redis, Streamlit, the \path{st
 \subsection{Components and their roles}
 \label{sec:arch-components}
 
-Every service is pinned to an exact chart and image version in one service manifest, which is also
-the single source for the resource figures below. A test fails when a
-version is floating, when requests exceed limits, or when the total requests exceed the budget of 26~GiB
-(30~GiB minus 4~GiB reserved for the operating system and kind). Table~\ref{tab:components} lists the
-platform services, their roles, and the requests and limits declared in that file.
+Every service is pinned to an exact chart and image version in one service manifest. A test fails when a
+version is floating, when requests exceed limits, or when the total requests exceed a fixed RAM budget.
+Table~\ref{tab:components} lists the platform services, their roles, and the requests and limits that
+\texttt{PROFILE=lite} declares for the three VMs.
 Figure~\ref{fig:techstack} places every technology in its layer, with a version only where the repository
 pins one.
 
 \begin{table}[H]
 \centering\small
-\caption{Platform components, pinned versions and declared resources.}\label{tab:components}
+\caption{Platform components, pinned versions and resources declared with \texttt{PROFILE=lite} on the three
+VMs. Airflow and Prometheus + Grafana have no lite values, so their base values apply; the Kafka topic operator
+adds 256~MiB.}\label{tab:components}
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.3cm}rr@{}}
 \toprule
 Component & Role & Version & RAM req. & RAM limit\\
 \midrule
 Strimzi operator & Manages the Kafka cluster as a Kubernetes resource & chart 1.3.0 & 384 MiB & 384 MiB\\
-Kafka (KRaft) & Durable log~\cite{kreps2011} between collector and Spark, in KRaft mode (no ZooKeeper); one node is controller and broker on kind; three brokers on the VM cluster & Kafka 4.2.2 & 3.25 GiB & 3.25 GiB\\
-MinIO & S3-compatible object store for tables, checkpoints and models & chart 5.4.0 & 1 GiB & 2 GiB\\
-Lakekeeper + PostgreSQL & Iceberg~\cite{iceberg} REST catalog (warehouse \texttt{bigd}) and its metadata database & Lakekeeper 0.13.3, PostgreSQL 18.6 & 512 MiB & 1 GiB\\
-MongoDB & Current state per domain, alerts, campaigns (database \texttt{scamradar}) & 8.3.18 & 1 GiB & 1.5 GiB\\
-Redis & Short-lived counters and top-k lists (policy \texttt{volatile-lru}) & 8.10.2 & 256 MiB & 512 MiB\\
-Spark Operator & Runs \texttt{SparkApplication} resources (streaming and batch jobs) & chart 2.5.2 & 640 MiB & 1.5 GiB\\
+Kafka (KRaft) & Durable log~\cite{kreps2011} between collector and Spark, in KRaft mode (no ZooKeeper); three brokers, each also a controller; resources per broker & Kafka 4.2.2 & 768 MiB & 768 MiB\\
+MinIO & S3-compatible object store for tables, checkpoints and models & chart 5.4.0 & 384 MiB & 512 MiB\\
+Lakekeeper + PostgreSQL & Iceberg~\cite{iceberg} REST catalog (warehouse \texttt{bigd}) and its metadata database & Lakekeeper 0.13.3, PostgreSQL 18.6 & 256 MiB & 512 MiB\\
+MongoDB & Current state per domain, alerts, campaigns (database \texttt{scamradar}) & 8.3.18 & 384 MiB & 768 MiB\\
+Redis & Short-lived counters and top-k lists (policy \texttt{volatile-lru}) & 8.10.2 & 128 MiB & 192 MiB\\
+Spark Operator & Runs \texttt{SparkApplication} resources (streaming and batch jobs) & chart 2.5.2 & 384 MiB & 768 MiB\\
 Airflow & Runs the nightly batch chain as a directed acyclic graph (DAG) of tasks; one pod, off by default & 3.2.2 & 1 GiB & 1.5 GiB\\
 Prometheus + Grafana & Metrics and the operations dashboard & v3.17.0, 13.2.8 & 384 MiB & 896 MiB\\
 \bottomrule
@@ -129,7 +130,7 @@ gives, for each arrow, the interface and the contract that both sides rely on.
 \begin{figure}[tb]
 \centering
 \includegraphics[width=\textwidth]{dataflow.pdf}
-\caption{Data flow of ScamRadar VN. Arrows are data movement; every Spark job is a \texttt{SparkApplication} created by the Spark Operator. Airflow starts the batch jobs; Prometheus scrapes the collector, the Spark drivers and the Kafka exporter. Kafka (Strimzi, KRaft) runs one broker on kind and three brokers on the VM cluster, with replication factor 3 and \texttt{min.insync.replicas} 2.}\label{fig:dataflow}
+\caption{Data flow of ScamRadar VN. Arrows are data movement; every Spark job is a \texttt{SparkApplication} created by the Spark Operator. Airflow starts the batch jobs; Prometheus scrapes the collector, the Spark drivers and the Kafka exporter. Kafka (Strimzi, KRaft) runs three brokers, with replication factor 3 and \texttt{min.insync.replicas} 2.}\label{fig:dataflow}
 \end{figure}
 
 The flow in Figure~\ref{fig:dataflow} reads as follows.
@@ -162,7 +163,7 @@ Drivers, collector $\to$ Prometheus & HTTP \path{/metrics/prometheus}, \path{/me
 \end{tabularx}
 \end{table}
 
-\paragraph{Measured limits of the design.} On test topics, the end-to-end latency from a certificate in
+\paragraph{Measured limits of the design.} On test topics on the single-node development cluster, the end-to-end latency from a certificate in
 \path{ct.lat} to its alert in \path{alerts.lat} had a median of 12~s (p95 17~s) at 10 certificates per second
 and 17~s (p95 27~s) at 30 per second. At 100 per second the job was overloaded, with a median of 67~s
 (Table~\ref{tab:speed-latency}). The goal of ``a few seconds'' is therefore not met.
