@@ -1,7 +1,9 @@
 # Streaming benchmarks (P3, `stream_detect`)
 
-Only the experiment below has been run so far. The watermark 1/5/15 min table, the kill-the-driver
-recovery log and the p50/p95 latency measurement are **not done yet**.
+Sections are in the order the runs were made, so later sections correct earlier ones. The capacity of the live
+job on the three VMs, after scoring once and the pre-filter, is in the last section,
+[Live job on the three VMs](#live-job-on-the-three-vms-20-and-27-december-2026); it supersedes the
+"one core, 10-30 certificates/s" conclusions above it.
 
 ## Late data vs watermark (local, no Kafka)
 
@@ -71,7 +73,7 @@ Kafka timestamp of the alert in `alerts.lat` minus Kafka timestamp of the certif
 - The goal "within a few seconds" is **not met**: 12 s at light load. Sustained capacity of one core with this
   job is roughly 10-30 certificates/s, while `ct.raw` carries about 320/s live (report, Table 1).
   The live job therefore needs more executors, and scoring once instead of twice, before the latency figure
-  would hold at the real rate. Not done.
+  would hold at the real rate. Done later: see the last section (three executors keep up, alert p50 109 s).
 
 ## Cheap pre-filter before the scoring UDF (`PREFILTER`, local)
 
@@ -151,8 +153,8 @@ query reads `ct.raw` once (parse, dedupe, explode, prefilter, score, `MIN_SCORE`
 (`SCORED_SCHEMA` in `transform.py`, key = registered domain) to Kafka `SCORED_TOPIC` (default `ct.scored`,
 checkpoint `{base}/score`); `alerts`, `counts` and `totals` read `ct.scored` with an explicit schema and the
 event-time watermark is rebuilt from `seen_ts`. Output modes are unchanged (append, update, complete).
-The cost is one more Kafka hop. **We have not re-measured throughput or latency after this change**; the
-figures in the sections above are from before it.
+The cost is one more Kafka hop. The figures in the sections above are from before this change; it was
+measured afterwards on the three VMs (last section).
 
 The Kafka sink is at-least-once: after a restart a scored row can be written twice. `alerts` is unaffected
 (state per domain emits only for a new domain or a higher score). `counts` drops duplicates of
@@ -195,8 +197,8 @@ started or what the job was doing before 06:44. These numbers say nothing about 
 
 **Two executors** (`PROFILE=demo STREAM_EXECUTORS=2`): one core each, 1g heap + 1280m overhead (decision and the
 OOMKilled history behind it in `docs/deploy/multinode.md`). `ct.raw` has 6 partitions, so two 1-core executors
-run two tasks at a time with three partitions each. We did not run it and did not measure the throughput of two
-executors: the figures above are for one core in local mode and for the one-executor cluster run only.
+run two tasks at a time with three partitions each. Measured later on the three VMs (last section):
+two executors processed about 700 records/s and fell behind the feed; three kept up.
 
 **All three output modes run in the deployment.** `deploy/spark/stream-detect.yaml` sets `ENABLE_TOTALS=1`
 (an independent review pointed out that without it only append and update ran). The `totals` query (complete,
@@ -204,3 +206,34 @@ brand x hour) reads `ct.scored`, so it adds little work. Its state cannot be cle
 bounded by brands x hours (at most about 2,700 per day, size not measured). `totals_stream` accepts only events
 between 24 h old and 1 h ahead (`TOTALS_KEEP_HOURS`), which stops a wrong `seen_ts` from creating groups without
 limit but does not remove old groups; clear the `totals` checkpoint to reset. Not measured on the cluster.
+
+## Live job on the three VMs (20 and 27 December 2026)
+
+Code after #84 and #85 (one `score` query writes `ct.scored`; `alerts`, `counts`, `totals` read it), settings of
+`PROFILE=lite`: `TRIGGER_SECONDS` 30, `PREFILTER` on, `ENABLE_TOTALS` 1. Score throughput is
+`processedRowsPerSecond` of the `score` query in the driver log; alert latency is `make detect-latency`.
+
+**20 December, one site** (storage and batch VMs only; MongoDB and Redis temporary, on the batch VM). One executor:
+
+| Run | Score query | Input on `ct.raw` | Alerts; latency p50 / p95 / max |
+| --- | --- | --- | --- |
+| 1: 2 cores, about 20 min | 461-602 records/s | 760-1,300/s | 3; 747.7 / 748.0 / 748.0 s |
+| 2: 3 cores, about 2 h 54 min | 640-878 records/s; batches grew to 1,544,023 rows in 2,267 s | 904-1,097/s | 1,536 in the last 15 min; 4,055.6 / 5,326.2 / 5,471.6 s |
+
+One executor did not keep up; latency grew without bound.
+
+**27 December, three VMs on one LAN** (ping 4-14 ms, 13-16 MB/s between VMs), as deployed for the demo:
+driver (1 core, 512 MiB + 384 MiB) on vm3, executors of 1 core each (768 MiB + 1,280 MiB). The third executor
+stayed `Pending` until vm3 got the label `bigd.role/stream-exec` at 16:56 UTC.
+
+| Executors | Score query | Input on `ct.raw` | Alerts; latency p50 / p95 / max |
+| --- | --- | --- | --- |
+| 2 (vm2), 16:16-16:56 UTC | 693-703 records/s; batches of 297,805-363,010 rows took 430-516 s and grew | about 910/s | 65 in 15 min to 16:53, including the backlog after the start; 1,692.4 / 2,313.4 / 2,581.0 s |
+| 3 (2 on vm2, 1 on vm3), from 16:56 UTC | 1,613-1,653 records/s while catching up (173,662-392,902 rows per batch); batch time fell 491 -> 238 -> 108 -> 65 -> 46 -> 33 s; then 26 batches of 11,265-30,916 rows in 17-45 s (17:07-17:20) | 587-913/s | 244 in 10 min to 17:19; 109.4 / 151.4 / 189.2 s |
+
+Three executors keep up with the feed; two do not. The gain is larger than one more core alone would give.
+Likely reasons, not tested separately: `ct.raw` has six partitions, so two cores run each batch in three waves
+of tasks and three cores in two, and the third executor ran on the VM with the most idle CPU. Alerts still take
+about two minutes: a certificate waits for a score batch (17-45 s) and then for the queries that read `ct.scored`,
+whose batches took up to about 85 s. Raw data
+of the run: driver log, offsets every 2 minutes, parser `prog.py` (kept outside the repo).

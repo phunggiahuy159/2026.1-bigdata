@@ -135,7 +135,9 @@ Run & Score query & Alerts; latency p50 / p95 / max\\
 4--14~ms, 13--16~MB/s between VMs), \path{stream_detect} ran as deployed for the demonstration
 (Table~\ref{tab:sparksizes}): the driver (one core) on the serving VM and executors of one core each, with the lite
 settings above and four queries. The batch VM holds only two executors; the third stayed \texttt{Pending} until the
-serving VM got the label \texttt{stream-exec}, as \texttt{PROFILE=lite} intends. Input on \path{ct.raw} was 590--910
+serving VM got the label \texttt{stream-exec}. Three executors are what \texttt{PROFILE=lite} plans with one
+MinIO pod (\texttt{make vm-deploy VM\_PROFILE=lite VM\_MINIO\_MODE=standalone}, as on the demonstration cluster); with
+the default distributed MinIO, one pod per VM, it plans two. Input on \path{ct.raw} was 590--910
 records/s (Table~\ref{tab:multiexec}). With two executors the score query processed about 700 records/s and its
 micro-batches grew; with three it processed 1,613--1,653 records/s while it drained the backlog, the micro-batch time
 fell from 491 to 33~s within about ten minutes, and it then stayed at 17--45~s for a 30-second trigger. The gain is larger

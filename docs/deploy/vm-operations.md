@@ -11,8 +11,8 @@ The VMs form one k3s cluster and work together; no other machine is needed.
 | VM | Laptop | Roles (node labels `bigd.role/*`) | Main pods |
 |---|---|---|---|
 | vm1 | A | k3s server (control plane), storage, kafka | Kafka broker, MinIO, Iceberg catalog, CT server and collector, Airflow, Grafana |
-| vm2 | A | streaming, stream-exec, batch, kafka | Kafka broker, `stream_detect` executors, nightly batch jobs |
-| vm3 | B | streaming, serving, kafka | Kafka broker, `stream_detect` driver, MongoDB, Redis, Streamlit, Prometheus |
+| vm2 | A | streaming, stream-exec, batch, kafka | Kafka broker, two `stream_detect` executors, nightly batch jobs |
+| vm3 | B | streaming, serving, stream-exec, kafka | Kafka broker, `stream_detect` driver and one executor, MongoDB, Redis, Streamlit, Prometheus |
 
 - Each VM runs Ubuntu 24.04 with 4 vCPU and about 4.9 GB RAM. The cluster is k3s v1.37.4.
 - The VMs reach each other over Tailscale. Flannel runs on top of it, so the cluster works whether or not
@@ -79,7 +79,7 @@ kubectl exec -n kafka bigd-kafka-broker-0 -c kafka -- \
 
 Points to make with these commands:
 - The Kafka brokers sit on three different VMs.
-- The Spark driver is on vm3 and its executors on vm2.
+- The Spark driver is on vm3. Its three executors, one core each, are two on vm2 and one on vm3.
 - MongoDB and Streamlit are on vm3.
 - MinIO and the CT feed are on vm1.
 
@@ -108,5 +108,35 @@ Prometheus keeps its data only while its pod runs, so Grafana's graphs start aga
 | The feed shows no alert newer than 15 minutes | `demo-up.sh` was not run after a long shutdown, or the speed layer is still catching up | Run `~/scamradar/demo-up.sh`, wait 5 minutes. `kubectl logs -n spark stream-detect-driver --tail=5` should show batches finishing. |
 | Streamlit shows `ServerSelectionTimeoutError` | MongoDB on vm3 is busy or just restarted | Reload the page after 30 s; check `kubectl get pods -n data`. |
 | A pod is `ImagePullBackOff` | Images were loaded onto the VMs in advance, and the VMs' own internet is too slow to pull | Check that the pod's image is one the VM has: `sudo k3s crictl images` on that VM. |
-| `stream-detect-exec-3` is `Pending` | The batch VM has memory reserved for 2 executors only | Expected with 4.9 GB VMs; two executors run. |
+| `stream-detect-exec-3` is `Pending` | vm2 has room for two executors; the third needs the label `bigd.role/stream-exec=true` on vm3 | `kubectl label node <vm3 node> bigd.role/stream-exec=true` (node name from `kubectl get nodes`). The pod starts within a minute. With two executors the speed layer falls behind the feed (Section 7). |
 | A UI link does not open | The browser's machine cannot reach the VM, or the service lost its NodePort after a redeploy | Use a laptop on the same LAN or tailnet as the VMs. Restore the port with the `kubectl patch` lines in [`demo-guide.md`](demo-guide.md), Section 8. |
+
+## 7. How this cluster was deployed
+
+The demo cluster is `make vm-deploy` with one non-default setting, plus Airflow and monitoring added by hand.
+Commands run from a machine with the VM kubeconfig ([`multinode.md`](multinode.md)):
+
+```bash
+make vm-label VM_PROFILE=lite                              # needs VM1_SSH..VM3_SSH; stream-exec on the batch and serving VMs
+make vm-deploy VM_PROFILE=lite VM_MINIO_MODE=standalone    # 3 stream_detect executors
+make PROFILE=lite deploy-monitoring airflow-up             # not part of vm-deploy
+```
+
+- **`VM_MINIO_MODE=standalone`:** one MinIO pod, on vm1. With `VM_PROFILE=lite` the default is distributed
+  MinIO, one pod per VM; that leaves room for only two `stream_detect` executors (`VM_LITE_STREAM_EXECUTORS` in
+  the `Makefile`). Standalone gives three executors of one core (768 MiB heap + 1,280 MiB overhead each). On
+  27 December two executors processed about 700 records/s and fell behind a feed of 590–910/s; three processed
+  1,613–1,653 records/s while catching up and then kept up, with alert latency p50 109 s
+  ([`docs/benchmarks/streaming.md`](../benchmarks/streaming.md), last section).
+- **Airflow and monitoring:** `vm-deploy` installs neither. After `airflow-up` and `deploy-monitoring`, the pods
+  were pinned with `kubectl patch` (`nodeSelector`): Airflow and Grafana on vm1, Prometheus on vm3, because
+  vm2 has no memory left. Grafana's limits were raised to 1 CPU and 768 MiB; with the manifest's CPU limit it
+  failed its readiness probe on the busy vm1.
+- **Web UI ports:** `vm-deploy` sets only the Streamlit NodePort (30851). The MinIO console, Airflow, Grafana
+  and Prometheus ports are the `kubectl patch` lines in [`demo-guide.md`](demo-guide.md), Section 8.
+- **Running the nightly DAG on this cluster:** Airflow was started without `NODE_PIN=on`, so the DAG does not
+  pin its jobs to the batch VM (`SPARK_NODE_PIN=off`). Its memory guard (`MIN_AVAILABLE_MB`, 2048) reads the
+  free memory of the node Airflow runs on, vm1, which is usually below that. Set `SPARK_NODE_PIN=on` and lower
+  `MIN_AVAILABLE_MB` before triggering it, and stop `stream_detect` first: each batch step needs about 3 GiB on
+  vm2. On these VMs the steps silver, features, gold and graph ran one by one on 19 December; score failed while
+  vm3 was unreachable, and campaigns and timeseries have not run here.

@@ -12,7 +12,7 @@ there is no link to click.
 
 | Time | Where | Do | Say |
 |---|---|---|---|
-| 0:00 | Terminal on a VM | `~/scamradar/status.sh` | Three VMs, one k3s cluster. Kafka has a broker on each VM. The Spark driver is on vm3, its executors on vm2. MinIO and the CT feed are on vm1. MongoDB, Redis and Streamlit are on vm3. |
+| 0:00 | Terminal on a VM | `~/scamradar/status.sh` | Three VMs, one k3s cluster. Kafka has a broker on each VM. The Spark driver is on vm3; its three one-core executors are two on vm2 and one on vm3. MinIO and the CT feed are on vm1. MongoDB, Redis and Streamlit are on vm3. |
 | 0:30 | Same terminal | Read the `ct.raw` line, or run `kafka-get-offsets.sh` twice ([`vm-operations.md`](vm-operations.md), Section 4) | Real certificates from public CT logs enter Kafka at hundreds per second. |
 | 1:00 | Streamlit, **Feed cảnh báo** | Show the hand-labelled phishing at the top, then untick the box to show the newest alerts; scroll to **Live, 1 giờ qua (Redis)** | The speed layer scores every name in seconds-to-minutes and writes MongoDB and Redis. In our measured sample, about one alert in five is phishing; these labelled ones were checked by hand. |
 | 2:30 | Streamlit, **Chi tiết domain** | Pick a labelled domain | One document merges both layers. The batch score overrides the speed score. You can see the campaign id and DNS/ASN enrichment. |
